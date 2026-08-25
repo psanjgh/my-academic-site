@@ -4,6 +4,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
+import { SITE } from './src/config/site';
 
 // https://astro.build/config
 export default defineConfig({
@@ -19,7 +20,7 @@ export default defineConfig({
   },
   
   // Site URL
-  site: 'https://peiyucai.com', 
+  site: SITE.website, 
   
   // Base path (use '/' for root)
   base: '/', 

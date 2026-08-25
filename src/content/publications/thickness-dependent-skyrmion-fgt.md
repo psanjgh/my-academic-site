@@ -1,10 +1,10 @@
 ---
 title: "Thickness-Dependent Skyrmion Evolution in Fe3GeTe2 During Magnetization Reversal"
-author: "Jennifer Garland; John Fullerton; PeiYu Cai; Rabindra Basnet; Santosh Karki Chhetri; Jin Hu; Elton J. G. Santos; Yue Li; Charudatta Phatak; Amanda Petford-Long"
+author: "Jennifer Garland; John Fullerton; PeiYu Cai; Rabindra Basnet; Santosh Karki Chhetri; Jin Hu; Elton J. G. Santos; Yue Li; Charudatta M. Phatak; Amanda Petford-Long"
 date: "2025-11-01"
 journal: "Advanced Functional Materials e18239 (2025)"
 external_url: "https://doi.org/10.1002/adfm.202518239"
-description: "Energy density analysis across multiple thicknesses quantified confinement effects on topological stability and established a theoretical thickness threshold for stable skyrmion formation."
+description: "Energy density analysis quantified confinement effects on skyrmion stability and established a theoretical thickness threshold."
 tags:
   - "Skyrmions"
   - "Fe3GeTe2"

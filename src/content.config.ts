@@ -49,7 +49,7 @@ const teaching = defineCollection({
         institution: z.string().optional(),
         description: z.string().optional(),
         tags: z.array(z.string()).optional(),
-        external_url: z.string().url().optional(),
+        external_url: z.string().optional(),
     }),
 });
 

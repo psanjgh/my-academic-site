@@ -12,10 +12,11 @@ interface Props {
     collection: "publications" | "talks" | "projects" | "posts" | "teaching";
     id: string;
     readingTime?: string;
+    entry?: any;
 }
 
-const { collection, id, readingTime } = Astro.props;
-const entry = (await getEntry(collection, id)) as any;
+const { collection, id, readingTime, entry: entryProp } = Astro.props;
+const entry = (entryProp ?? (await getEntry(collection, id))) as any;
 
 if (!entry) {
     return new Response(

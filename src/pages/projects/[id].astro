@@ -3,10 +3,6 @@ import { getCollection } from "astro:content";
 import BaseDetail from "../../layouts/BaseDetail.astro";
 import { PAGES } from "../../config";
 
-if (PAGES.projects.isActive === false) {
-    return Astro.redirect("/404");
-}
-
 export async function getStaticPaths() {
     if (PAGES.projects.isActive === false) return [];
     const projects = await getCollection("projects");
@@ -16,7 +12,7 @@ export async function getStaticPaths() {
     }));
 }
 
-const { id } = Astro.params;
+const { project } = Astro.props;
 ---
 
-<BaseDetail collection="projects" id={id} />
+<BaseDetail collection="projects" id={project.id} entry={project} />

@@ -2,6 +2,7 @@ export interface Bio {
     name: string;
     avatar: string;
     shortBio?: string;
+    shortBio_zh?: string;
     institution?: string;
 }
 
@@ -9,6 +10,7 @@ export interface CVItem {
   institution: string;
   period: string;
   description: string;
+  description_zh?: string;
 }
 
 export interface EducationItem extends CVItem {
@@ -20,11 +22,30 @@ export interface ExperienceItem extends CVItem {
   role: string;
 }
 
+export interface AwardItem {
+  title: string;
+  from: string;
+  from_zh?: string;
+  year: string;
+  detail: string;
+  detail_zh?: string;
+}
+
+export interface ConferenceItem {
+  type: string;
+  title: string;
+  event: string;
+  date: string;
+  abstract?: string;
+}
+
 export interface CV {
   name: string;
   title: string;
-  experience: ExperienceItem[];
-  education: EducationItem[];
+  experience?: ExperienceItem[];
+  education?: EducationItem[];
+  awards?: AwardItem[];
+  conferences?: ConferenceItem[];
 }
 
 export interface BasePage {

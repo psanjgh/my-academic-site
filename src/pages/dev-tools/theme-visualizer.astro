@@ -1,5 +1,6 @@
 ---
 import { THEMES, SETTINGS } from "../../config";
+import { toBaseHref } from "../../utils/url";
 import DevToolsLayout from "../../layouts/DevToolsLayout.astro";
 
 const redirect: boolean = import.meta.env.PROD && !SETTINGS.addDevToolsInProduction;
@@ -29,7 +30,7 @@ const darkThemes = Object.entries(THEMES).filter(([_, t]) => t.isDark);
                                     </h3>
                                     <div class="iframe-container">
                                         <iframe
-                                            src={`/?force_mode=light`}
+                                            src={toBaseHref("/")}
                                             title={`${themeName} Light Preview`}
                                             loading="lazy"
                                             onload={`
@@ -67,7 +68,7 @@ const darkThemes = Object.entries(THEMES).filter(([_, t]) => t.isDark);
                                     </h3>
                                     <div class="iframe-container">
                                         <iframe
-                                            src={`/?force_mode=dark`}
+                                            src={toBaseHref("/")}
                                             title={`${themeName} Dark Preview`}
                                             loading="lazy"
                                             onload={`

@@ -76,8 +76,8 @@ awards:
 
 ## Publication Metrics
 
-- Published: **7 peer-reviewed journal articles** (Nature Communications, Advanced Materials ×2, Advanced Functional Materials, ACS Nano, npj Spintronics, Physical Review A)
-- Joint first-author contributions: **2 papers** (Advanced Materials 2026, Physical Review A 2021)
+- Published: **9 peer-reviewed journal articles** (Nature Communications, Advanced Materials ×3, Advanced Functional Materials, ACS Nano, npj Spintronics, Physical Review A, Advanced Electronic Materials)
+- Joint first-author contributions: **4 papers** (Advanced Materials 2026 ×2, Advanced Electronic Materials 2026, Physical Review A 2021)
 - Journal Cover feature: Advanced Materials 2311591 (2024)
 - Total citations: rapidly growing across computational magnetism and 2D spintronics communities
 
@@ -106,8 +106,8 @@ I actively collaborate with international groups at Argonne National Laboratory,
 
 ## 发表概况
 
-- 已发表同行评审期刊论文：**7 篇**（含 *Nature Communications*、*Advanced Materials* ×2、*Advanced Functional Materials*、*ACS Nano*、*npj Spintronics*、*Physical Review A*）
-- 联合第一作者贡献：**2 篇**（*Advanced Materials* 2026、*Physical Review A* 2021）
+- 已发表同行评审期刊论文：**9 篇**（含 *Nature Communications*、*Advanced Materials* ×3、*Advanced Functional Materials*、*ACS Nano*、*npj Spintronics*、*Physical Review A*、*Advanced Electronic Materials*）
+- 联合第一作者贡献：**4 篇**（*Advanced Materials* 2026 ×2、*Advanced Electronic Materials* 2026、*Physical Review A* 2021）
 - 入选期刊封面：*Advanced Materials* 2311591（2024）
 - 引用量在计算磁学与二维自旋电子学领域持续快速增长
 

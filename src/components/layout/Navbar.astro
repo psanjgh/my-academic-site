@@ -20,18 +20,27 @@ const routeToKey: Record<string, string> = {
     "/tags": "nav.tags",
     "/cv": "nav.cv",
 };
+
+// Route → PAGES key mapping (PAGES uses "blog" for /posts)
+const routeToPageKey: Record<string, string> = {
+    "/": "home",
+    "/publications": "publications",
+    "/talks": "talks",
+    "/teaching": "teaching",
+    "/projects": "projects",
+    "/posts": "blog",
+    "/tags": "tags",
+    "/cv": "cv",
+};
 ---
 
 <nav class="navbar">
     <ul class="nav-links">
         {
             NAV_LINKS.filter((link) => {
-                const isHome = link.href === "/";
-                const pageKey = isHome
-                    ? "home"
-                    : link.href.split("/").filter(Boolean)[0];
-                const pageConfig = (PAGES as any)[pageKey];
-                return link.isActive !== false && pageConfig?.active !== false;
+                const pageKey = routeToPageKey[link.href];
+                const pageConfig = pageKey ? (PAGES as any)[pageKey] : undefined;
+                return link.isActive !== false && pageConfig?.isActive !== false;
             }).map((link) => {
                 const i18nKey = routeToKey[link.href];
                 const translations = i18nKey

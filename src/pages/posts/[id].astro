@@ -3,11 +3,8 @@ import { getCollection } from "astro:content";
 import BaseDetail from "../../layouts/BaseDetail.astro";
 import ShareButtons from "../../components/ui/ShareButtons.astro";
 import { getReadingTime } from "../../utils/readingTime";
+import { toBaseHref } from "../../utils/url";
 import { PAGES, SITE } from "../../config";
-
-if (PAGES.blog.isActive === false) {
-    return Astro.redirect("/404");
-}
 
 export async function getStaticPaths() {
     if (PAGES.blog.isActive === false) return [];
@@ -31,7 +28,7 @@ const readingTime = `${getReadingTime(post.body || "")} min read`;
 const postUrl = new URL(`/posts/${post.id}`, SITE.website).href;
 ---
 
-<BaseDetail collection="posts" id={post.id} readingTime={readingTime}>
+<BaseDetail collection="posts" id={post.id} readingTime={readingTime} entry={post}>
     <nav
         slot="footer"
         class="post-navigation container-narrow flex justify-between mt-24 pt-12 gap-8"
@@ -39,7 +36,7 @@ const postUrl = new URL(`/posts/${post.id}`, SITE.website).href;
         {
             prevPost && (
                 <a
-                    href={`/posts/${prevPost.id}`}
+                    href={toBaseHref(`/posts/${prevPost.id}`)}
                     class="nav-prev flex flex-col group max-w-[45%] no-underline"
                 >
                     <span class="nav-label text-[0.8rem] uppercase tracking-wider opacity-75 font-bold mb-2">
@@ -55,7 +52,7 @@ const postUrl = new URL(`/posts/${post.id}`, SITE.website).href;
         {
             nextPost && (
                 <a
-                    href={`/posts/${nextPost.id}`}
+                    href={toBaseHref(`/posts/${nextPost.id}`)}
                     class="nav-next flex flex-col items-end text-right group max-w-[45%] no-underline"
                 >
                     <span class="nav-label text-[0.8rem] uppercase tracking-wider opacity-75 font-bold mb-2">

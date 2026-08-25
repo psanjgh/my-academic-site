@@ -2,8 +2,9 @@
 title: "Optimal Control Drives Ultrafast and Energy-Efficient Magnetization Switching in van der Waals Magnets"
 author: "Mohammad H. Badarneh†; PeiYu Cai†; Elton J. G. Santos"
 date: "2026-07-01"
-journal: "Advanced Materials (Accepted)"
-description: "Co-first author. Conducted atomistic spin dynamics simulations on CrSBr to benchmark the energy costs of static-field reversal and calibrate the baseline for Optimal Control Theory (OCT) protocols, which achieve sub-picosecond switching with femtojoule energy costs in vdW magnets."
+journal: "Advanced Materials e23059 (2026)"
+external_url: "https://doi.org/10.1002/adma.202523059"
+description: "Co-first author. Atomistic spin dynamics simulations on CrSBr benchmarked static-field reversal energy costs to baseline Optimal Control Theory (OCT) protocols."
 tags:
   - "Optimal Control"
   - "Atomistic"

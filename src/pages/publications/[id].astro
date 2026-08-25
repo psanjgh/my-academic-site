@@ -3,10 +3,6 @@ import { getCollection } from "astro:content";
 import BaseDetail from "../../layouts/BaseDetail.astro";
 import { PAGES } from "../../config";
 
-if (PAGES.publications.isActive === false) {
-    return Astro.redirect("/404");
-}
-
 export async function getStaticPaths() {
     if (PAGES.publications.isActive === false) return [];
     const publications = await getCollection("publications");
@@ -16,7 +12,7 @@ export async function getStaticPaths() {
     }));
 }
 
-const { id } = Astro.params;
+const { pub } = Astro.props;
 ---
 
-<BaseDetail collection="publications" id={id} />
+<BaseDetail collection="publications" id={pub.id} entry={pub} />

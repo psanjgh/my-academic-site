@@ -1,9 +1,10 @@
 ---
 import BaseListing from "../../layouts/BaseListing.astro";
 import { PAGES, PAGES_ZH } from "../../config";
+import { notFound } from "../../utils/response";
 
 if (PAGES.teaching.isActive === false) {
-    return Astro.redirect("/404");
+    return notFound();
 }
 ---
 

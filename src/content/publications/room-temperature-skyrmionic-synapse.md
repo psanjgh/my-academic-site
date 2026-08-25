@@ -4,7 +4,7 @@ author: "Jixiang Huang†; Tongji Zhu†; PeiYu Cai†; Xiaoming Ma†; Zhen Wan
 date: "2026-05-14"
 journal: "Advanced Materials e20288 (2026)"
 external_url: "https://doi.org/10.1002/adma.202520288"
-description: "Co-first author. GPU-accelerated micromagnetic simulations validated the deterministic, collective skyrmion-to-stripe transformation in Fe3GaTe2 for neuromorphic synaptic devices, achieving 0.66 pJ per operation and 96.1% MNIST accuracy."
+description: "Co-first author. GPU-accelerated micromagnetic simulations validated collective skyrmion-to-stripe switching in Fe3GaTe2 for neuromorphic synapses (0.66 pJ, 96.1% MNIST)."
 tags:
   - "Skyrmionic Devices"
   - "Fe3GaTe2"

@@ -4,7 +4,7 @@ author: "Charlie W. F. Freeman; Woohyun Cho; Paul S. Keatley; PeiYu Cai; Elton J
 date: "2026-06-01"
 journal: "npj Spintronics 4, 24 (2026)"
 external_url: "https://doi.org/10.1038/s44306-026-00139-x"
-description: "Micromagnetic simulations validated the mechanism for all-optical toggle switching, demonstrating laser-induced heating and rapid quenching of magnetic order enables skyrmion bubble formation at record-low 5 mT fields."
+description: "Micromagnetic simulations validated all-optical toggle switching, showing laser-induced heating and quenching enables skyrmion bubbles at record-low 5 mT fields."
 tags:
   - "Spintronics"
   - "Skyrmions"

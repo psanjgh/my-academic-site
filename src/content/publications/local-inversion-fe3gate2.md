@@ -4,7 +4,7 @@ author: "Sang-Eon Lee; Yue Li; Yeonkyu Lee; W. Kice Brown; PeiYu Cai; Jinyoung Y
 date: "2025-07-30"
 journal: "ACS Nano 19, 28702-28718 (2025)"
 external_url: "https://doi.org/10.1021/acsnano.5c08312"
-description: "Theoretical confirmation of how local symmetry breaking stabilizes Néel and Bloch-hybrid skyrmions in centrosymmetric Fe3GaTe2, bridging structural disorder analysis with chiral texture observations."
+description: "Theoretical confirmation of how local symmetry breaking stabilizes Néel and Bloch-hybrid skyrmions in centrosymmetric Fe3GaTe2."
 tags:
   - "Fe3GaTe2"
   - "Ferrimagnetism"

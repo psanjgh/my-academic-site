@@ -3,6 +3,8 @@ export type {
     CVItem,
     EducationItem,
     ExperienceItem,
+    AwardItem,
+    ConferenceItem,
     CV,
     BasePage,
     Blog,

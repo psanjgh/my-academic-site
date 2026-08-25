@@ -264,6 +264,21 @@ a:hover,
     margin-bottom: 0.75rem;
 }
 
+.card-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--foreground);
+    opacity: 0.75;
+}
+
+.card-fields svg {
+    flex-shrink: 0;
+}
+
 .card-desc {
     font-size: 0.9rem;
     color: var(--foreground);
