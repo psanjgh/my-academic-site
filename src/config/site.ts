@@ -6,9 +6,9 @@ export const SITE: SiteConfig = {
     desc: "PhD Candidate in Condensed Matter Physics at the University of Edinburgh",
     title: "PeiYu Cai | Academic Portfolio",
     ogImage: "ogImage.jpg",
-    postPerPage: 5,
     favicon: "/favicon.svg",
     lang: "en",
+    twitterCard: "summary",
 };
 
 export const THEME_CONFIG: ThemeConfig = {
@@ -18,9 +18,7 @@ export const THEME_CONFIG: ThemeConfig = {
 };
 
 export const SETTINGS: SettingsConfig = {
-    showTagsInNavbar: true,
     showRSSInFooter: false,
-    addDevToolsInProduction: false,
 };
 
 const umami: UmamiAnalyticsConfig = {

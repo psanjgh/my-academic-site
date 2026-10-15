@@ -9,11 +9,24 @@ interface Props {
     date?: string;
     authors?: string;
     extraInput?: string;
+    extraIcon?: string;
+    actionLabel?: string;
     tags?: string[];
     externalUrl?: string;
 }
 
-const { title, href, description, date, authors, extraInput, tags, externalUrl } = Astro.props;
+const {
+    title,
+    href,
+    description,
+    date,
+    authors,
+    extraInput,
+    extraIcon = "Institution",
+    actionLabel = "Read Paper ↗",
+    tags,
+    externalUrl,
+} = Astro.props;
 ---
 
 <article class="card">
@@ -35,7 +48,7 @@ const { title, href, description, date, authors, extraInput, tags, externalUrl }
             )}
             {extraInput && (
                 <span class="flex items-start gap-1">
-                    <Icon name="Institution" size={24} />
+                    <Icon name={extraIcon} size={24} />
                     <span>{extraInput}</span>
                 </span>
             )}
@@ -57,8 +70,14 @@ const { title, href, description, date, authors, extraInput, tags, externalUrl }
     {
         externalUrl && (
             <div class="flex-shrink-0">
-                <a href={externalUrl} target="_blank" rel="noopener noreferrer" class="card-link" aria-label="Read full paper on publisher's site">
-                    Read Paper ↗
+                <a
+                    href={externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="card-link"
+                    aria-label={`${actionLabel.replace(' ↗', '')}: ${title}`}
+                >
+                    {actionLabel}
                 </a>
             </div>
         )

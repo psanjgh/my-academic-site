@@ -15,6 +15,8 @@ export interface ListingItem {
     date?: string;
     authors?: string;
     extraInput?: string;
+    extraIcon?: string;
+    actionLabel?: string;
     tags: string[];
     externalUrl?: string;
     image?: string;

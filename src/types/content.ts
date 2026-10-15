@@ -78,6 +78,7 @@ export interface Talk extends BasePage {
 }
 
 export interface Teaching extends BasePage {
+  date?: string;
   institution?: string;
   external_url?: string;
 }

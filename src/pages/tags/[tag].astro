@@ -26,7 +26,7 @@ const content = await getContentByTag(tagName);
 
     <section class="item-list">
         {content.map((item) => {
-            const listingItem = getListingItem(item);
+            const listingItem = getListingItem(item, (item as any).collection);
             const href = toBaseHref(`/${(item as any).collection}/${item.id}`);
             return <BaseItemCard {...listingItem} href={href} />;
         })}

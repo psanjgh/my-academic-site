@@ -4,9 +4,9 @@ export interface SiteConfig {
     desc: string;
     title: string;
     ogImage: string;
-    postPerPage: number;
     favicon: string;
     lang: string;
+    twitterCard?: "summary" | "summary_large_image";
 }
 
 export interface ThemeConfig {
@@ -16,9 +16,7 @@ export interface ThemeConfig {
 }
 
 export interface SettingsConfig {
-    showTagsInNavbar: boolean;
     showRSSInFooter: boolean;
-    addDevToolsInProduction: boolean;
 }
 
 export interface UmamiAnalyticsConfig {

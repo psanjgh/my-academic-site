@@ -1,5 +1,6 @@
 ---
 title: "Teaching Assistant, Physics and Computer Simulation"
+date: "2023-09-01"
 institution: "University of Edinburgh"
 description: "Host and assist with physics and computer simulation workshops. Lead sessions for Computer Simulation (PHYS08026), Computer Modelling (PHYS09057), and Physics 1A Foundations (PHYS08016)."
 tags:

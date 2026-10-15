@@ -880,49 +880,6 @@ a:hover,
     }
 }
 
-/* ===========================================
-   DEV TOOLS SPECIFIC
-   =========================================== */
-
-.viewport-frame {
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
-    background: var(--surface);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-}
-
-.viewport-header {
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--background);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.iframe-container {
-    position: relative;
-    width: 100%;
-    padding-top: 56.25%;
-    /* 16:9 */
-    overflow: hidden;
-    border-radius: 0.5rem;
-    border: 1px solid var(--border);
-    background: var(--background);
-}
-
-.iframe-container iframe {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 200%;
-    height: 200%;
-    transform: scale(0.5);
-    transform-origin: 0 0;
-    border: none;
-}
 
 
 /* ===========================================

@@ -1,5 +1,6 @@
 ---
 title: "Learning Assistant, College Physics II (PHYC 2054)"
+date: "2020-01-15"
 institution: "University of Central Florida"
 description: "Facilitated recitations and problem-solving sessions for introductory physics covering electricity, magnetism, circuits, optics, and modern physics."
 tags:

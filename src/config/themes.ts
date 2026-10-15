@@ -1,6 +1,4 @@
-import type { Theme, ThemeColors, ThemeName } from "../types/themes";
-
-export { type Theme, type ThemeName, type ThemeColors };
+import type { Theme } from "../types/themes";
 
 export const THEMES: Record<string, Theme> = {
     light_default: {

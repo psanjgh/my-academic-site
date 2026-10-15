@@ -3,8 +3,9 @@ import BaseListing from "../../layouts/BaseListing.astro";
 import { PAGES, PAGES_ZH } from "../../config";
 import { notFound } from "../../utils/response";
 
-if (PAGES.publications.isActive === false) {
-    return notFound();
+const notFoundResponse = PAGES.publications.isActive === false ? notFound() : null;
+if (notFoundResponse) {
+    return notFoundResponse;
 }
 ---
 

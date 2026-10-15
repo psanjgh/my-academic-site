@@ -29,7 +29,7 @@ export const SOCIALS: SocialLink[] = [
 
 export const SOCIAL_ICONS: Record<string, string> = {
     Mail: "Mail",
-    Linkedin: "LinkedIn",
+    LinkedIn: "LinkedIn",
     "Google Scholar": "GoogleScholar",
     ORCID: "ORCID",
 };

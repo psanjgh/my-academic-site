@@ -1,5 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import sitemap from '@astrojs/sitemap';
@@ -9,8 +10,10 @@ import { SITE } from './src/config/site';
 // https://astro.build/config
 export default defineConfig({
   markdown: {
-    remarkPlugins: [remarkMath],
-    rehypePlugins: [rehypeKatex],
+    processor: unified({
+      remarkPlugins: [remarkMath],
+      rehypePlugins: [rehypeKatex],
+    }),
   },
   build: {
     inlineStylesheets: 'always'
@@ -28,7 +31,5 @@ export default defineConfig({
   // Force static output
   output: 'static',
 
-  integrations: [sitemap({
-    filter: (page) => !page.includes('/dev-tools/'),
-  })],
+  integrations: [sitemap()],
 });

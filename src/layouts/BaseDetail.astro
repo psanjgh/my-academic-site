@@ -5,24 +5,21 @@ import BackLink from "../components/ui/BackLink.astro";
 import Tag from "../components/ui/Tag.astro";
 import Icon from "../components/ui/Icon.astro";
 import { getDetailItem } from "../utils/adapters";
-import { toBaseHref } from "../utils/url";
+import { notFound } from "../utils/response";
 import { SITE } from "../config";
 
 interface Props {
     collection: "publications" | "talks" | "projects" | "posts" | "teaching";
     id: string;
-    readingTime?: string;
     entry?: any;
 }
 
-const { collection, id, readingTime, entry: entryProp } = Astro.props;
+const { collection, id, entry: entryProp } = Astro.props;
 const entry = (entryProp ?? (await getEntry(collection, id))) as any;
 
-if (!entry) {
-    return new Response(
-        `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><title>404 - Not Found</title></head><body><h1>404 - Content Not Found</h1><p>The requested ${collection} entry "${id}" does not exist.</p><a href="${toBaseHref("/")}">Go back to Home</a></body></html>`,
-        { status: 404, headers: { "Content-Type": "text/html" } },
-    );
+const notFoundResponse = !entry ? notFound(`The requested ${collection} entry "${id}" does not exist.`) : null;
+if (notFoundResponse) {
+    return notFoundResponse;
 }
 
 const { Content } = await render(entry);
@@ -32,11 +29,10 @@ const meta = [];
 if (detail.date) meta.push({ label: "Date", value: detail.date, icon: "Calendar" });
 if (detail.authors) meta.push({ label: "Author", value: detail.authors, icon: "User" });
 if (detail.extraInput) {
-    const icon = "Institution";
+    const icon = detail.extraIcon || (collection === "publications" ? "Book" : collection === "talks" ? "Presentation" : "Institution");
     const label = collection === "publications" ? "Journal" : collection === "talks" ? "Event" : collection === "teaching" ? "Institution" : "Info";
     meta.push({ label, value: detail.extraInput, icon });
 }
-if (readingTime) meta.push({ label: "Reading time", value: readingTime, icon: "Clock" });
 
 const description = entry.data.description || detail.description || SITE.desc;
 const ogImage = entry.data.image || SITE.ogImage;

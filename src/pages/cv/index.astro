@@ -5,8 +5,9 @@ import Timeline from "../../components/ui/Timeline.astro";
 import { PAGES, PAGES_ZH } from "../../config";
 import { notFound } from "../../utils/response";
 
-if (PAGES.cv.isActive === false) {
-    return notFound();
+const notFoundResponse = PAGES.cv.isActive === false ? notFound() : null;
+if (notFoundResponse) {
+    return notFoundResponse;
 }
 
 const cvEntry = await getEntry("cv", "cv");
@@ -16,8 +17,6 @@ if (!cvEntry) {
 
 const { Content } = await render(cvEntry);
 const {
-    name,
-    title,
     experience = [],
     education = [],
     awards = [],

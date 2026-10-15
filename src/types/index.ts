@@ -22,7 +22,10 @@ export type {
     SettingsConfig,
     UmamiAnalyticsConfig,
     AnalyticsConfig,
+    PageConfig,
     PagesConfig,
     NavLink,
     SocialLink,
 } from "./config";
+
+export type { Theme, ThemeColors, ThemeName } from "./themes";

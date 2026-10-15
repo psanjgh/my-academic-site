@@ -25,6 +25,7 @@ interface Props {
     ogImage?: string;
     ogType?: "website" | "article";
     robots?: "index, follow" | "noindex, nofollow";
+    twitterCard?: "summary" | "summary_large_image";
 }
 
 const {
@@ -32,12 +33,16 @@ const {
     description = SITE.desc,
     ogImage = SITE.ogImage,
     ogType = "website",
-    robots = "index, follow"
+    robots = "index, follow",
+    twitterCard = SITE.twitterCard || "summary",
 } = Astro.props;
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site || SITE.website);
 const faviconHref = resolveFaviconHref(SITE.favicon);
 const ogImageUrl = new URL(ogImage, Astro.site || SITE.website).toString();
+
+const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
+const pageTitle = title === SITE.title || title.includes(siteSuffix) ? title : `${title} | ${siteSuffix}`;
 
 const jsonLd = {
     "@context": "https://schema.org",
@@ -94,8 +99,8 @@ const jsonLd = {
         <link rel="canonical" href={canonicalURL} />
 
         <!-- General Meta Tags -->
-        <title>{title} | {SITE.title}</title>
-        <meta name="title" content={`${title} | ${SITE.title}`} />
+        <title>{pageTitle}</title>
+        <meta name="title" content={pageTitle} />
         <meta name="description" content={description} />
         <meta name="author" content={SITE.author} />
 
@@ -107,14 +112,14 @@ const jsonLd = {
         <meta property="og:image" content={ogImageUrl} />
 
         <!-- Twitter -->
-        <meta property="twitter:card" content="summary_large_image" />
+        <meta property="twitter:card" content={twitterCard} />
         <meta property="twitter:url" content={Astro.url} />
         <meta property="twitter:title" content={title} />
         <meta property="twitter:description" content={description} />
         <meta property="twitter:image" content={ogImageUrl} />
 
         <!-- Structured Data (JSON-LD) -->
-        <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
 
         <ClientRouter />
 
