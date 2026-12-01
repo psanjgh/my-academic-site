@@ -20,14 +20,17 @@
 - **Assets:** `src/assets/icons.ts` (`src/assets/icons/*.svg` central icon mappings) and `src/assets/images/` (images optimized via `astro:assets`).
 
 ## Key Constraints & Coding Standards
+- **Visual Design Reference:** Read `DESIGN-GUIDE.md` only when modifying visual styles, themes, or layout components.
 - **No `<style>` in `.astro` files:** Use Tailwind utility classes directly in templates or maintain shared styles in `src/styles/global.css`.
-- **Static First:** Default to pure HTML/CSS. Use standard `<script>` tags for lightweight interactions (e.g., theme/language toggle) rather than importing external UI framework islands.
+- **Tailwind v4 Cascade Layers:** All base element and component rules in `src/styles/global.css` MUST stay inside `@layer base` or `@layer components` (never add unlayered element or spacing utility overrides).
+- **Static First & View Transitions:** Default to pure HTML/CSS with lightweight `<script>` tags rather than external UI framework islands; preserve `data-theme` and `lang` on `ev.newDocument.documentElement` in `astro:before-swap` for `<ClientRouter />`.
 - **Two-Column Layout:** Maintain the structural split: Left sidebar (sticky profile) and Right main container (scrollable `<main>` content).
 - **Theme Configuration:** All appearance changes must reference `THEME_CONFIG` in `src/config/site.ts`.
 - **Tool Usage & Inspection:** Use internal workspace search and file reading tools to inspect repository code. Do not run terminal discovery cmdlets (`Get-ChildItem`, `Select-String`, `Get-Content`, `dir`) purely to read or search files; reserve terminal execution strictly for project scripts (`npm run build`, `npm run typecheck`, `npm run dev`).
 
 ## Content Authoring Rules
 - Inspect existing `.md` files and `src/content.config.ts` (`src/types/content.ts`) to mirror frontmatter fields and ISO `YYYY-MM-DD` date formatting before creating new entries.
+- Keep author strings compatible with `src/utils/adapters.ts` (`PeiYu Cai` / `PeiYu Cai†`), store CV/bio Chinese translations in frontmatter `*_zh` fields (never hardcoded JS lookup maps), and keep chemical formulas as plain ASCII in titles/frontmatter or KaTeX `$...$` in Markdown prose (never Unicode subscripts).
 - Never run `git commit` or destructive git commands; present generated content for user verification.
 
 ## Build & Tech Stack Notes

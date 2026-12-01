@@ -9,13 +9,14 @@ npm install
 npm run dev
 ```
 
-## Build
+## Build & Typecheck
 
 ```bash
+npm run typecheck
 npm run build
 npm run preview
 ```
 
 ## Deploy
 
-This site is deployed with GitHub Pages using a GitHub Actions workflow.
+Deployed on **Cloudflare Pages** using build command `npm run typecheck && npm run build` (output directory `dist`).

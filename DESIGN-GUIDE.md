@@ -94,12 +94,12 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 - Themes configured in `src/config/themes.ts` - unified `THEMES` object with `isDark` flag
 - Each theme defines 6 tokens: `background`, `foreground`, `accent`, `muted`, `border`, `surface`
 - Theme resolution is centralized in `src/utils/theme.ts` (`resolveThemes`, `themeToCSSVars`)
-- All CSS variables injected into `src/styles/global.css`
+- Theme custom properties (`--lightBg`, `--darkBg`, etc.) are injected once on `<html style={...}>` in `src/layouts/BaseLayout.astro` and mapped to `:root` / `[data-theme="dark"]` inside `src/styles/global.css`
 - Users select active light/dark themes via `src/config/site.ts` (`THEME_CONFIG.themeLight`, `THEME_CONFIG.themeDark`)
 
 ### Contrast (non-negotiable)
-- Text must pass WCAG AAA contrast in both light and dark modes.
-- Minimum 7:1 contrast ratio for body text.
+- Primary body text (`foreground` on `background`) must pass **`>= 7:1` (WCAG AAA)** in both light and dark modes.
+- UI `accent` and `muted` tokens must pass **`>= 4.5:1` (WCAG AA)** against `background` in both light and dark modes.
 
 ---
 
@@ -155,85 +155,25 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Implementation Notes
 
 - **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; routing and asset exclusions live in `public/_redirects` and `public/.assetsignore`.
-- **No `<style>` in `.astro` files.** All styles in `global.css` or via Tailwind classes.
-- **Tailwind v4:** Uses `@tailwindcss/vite` plugin (no `tailwind.config.js`).
-- Tailwind utilities allowed for layout, but prefer unified CSS classes.
+- **No `<style>` in `.astro` files.** All styles live in `src/styles/global.css` or via Tailwind utility classes.
+- **Tailwind v4 & Cascade Layers:** Bundled via `@tailwindcss/vite` (no `tailwind.config.js`). Custom rules in `src/styles/global.css` are scoped inside `@layer base` and `@layer components` so `@layer utilities` always takes precedence cleanly.
 - Use CSS variables (e.g., `var(--foreground)`, `var(--accent)`) for theming.
 
 ---
 
-## File Structure
+## Directory Overview
 
 ```
-public/
-├── .assetsignore                 (Cloudflare Pages asset exclusions)
-├── _redirects                    (Cloudflare Pages 301 redirect rules)
-├── favicon.svg
-├── ogImage.jpg
-└── robots.txt
+public/          Static root files, Cloudflare _redirects & .assetsignore
 src/
-├── assets/
-│   ├── icons/                    (Outline SVG icon files)
-│   ├── images/                   (Images optimized via astro:assets)
-│   └── icons.ts                  (Central SVG icon registry)
-├── components/
-│   ├── layout/
-│   │   ├── LeftSidebar.astro     (uses .sidebar, .sidebar-avatar, .sidebar-name, .social-link)
-│   │   ├── Navbar.astro          (uses .navbar, .nav-links, .nav-link)
-│   │   ├── RightMain.astro       (uses .main-content, <main class="main-body">)
-│   │   └── Footer.astro          (uses .footer, .btn-icon)
-│   └── ui/
-│       ├── BaseItemCard.astro    (uses .card, .card-title, .card-fields, .card-desc)
-│       ├── Tag.astro             (uses .tag; renders <span> when /tags is inactive)
-│       ├── BackLink.astro        (uses .back-link)
-│       ├── Timeline.astro
-│       └── Icon.astro
-├── config/
-│   ├── index.ts                  (barrel export)
-│   ├── site.ts                   (SITE, THEME_CONFIG, SETTINGS, ANALYTICS)
-│   ├── navigation.ts             (NAV_LINKS)
-│   ├── pages.ts                  (PAGES, PAGES_ZH)
-│   ├── social.ts                 (SOCIALS, SOCIAL_ICONS)
-│   └── themes.ts                 (THEMES)
-├── content/
-│   ├── bio.md
-│   ├── cv.md
-│   ├── posts/                    (blog posts — .md files)
-│   ├── projects/                 (project entries — .md files)
-│   ├── publications/             (publication entries — .md files)
-│   ├── talks/                    (talk entries — .md files)
-│   └── teaching/                 (teaching entries — .md files)
-├── content.config.ts             (Astro Content Layer collections & Zod schemas)
-├── i18n/
-│   └── translations.ts           (Bilingual UI labels)
-├── layouts/
-│   ├── BaseLayout.astro          (main layout: sidebar + main content, SEO, conditional KaTeX)
-│   ├── BaseDetail.astro          (detail page layout + ScholarlyArticle JSON-LD)
-│   └── BaseListing.astro         (listing page layout)
-├── pages/
-│   ├── index.astro               (home / about)
-│   ├── 404.astro
-│   ├── rss.xml.ts
-│   ├── cv/index.astro
-│   ├── posts/                    ([...page].astro, [id].astro)
-│   ├── projects/                 ([...index].astro, [id].astro)
-│   ├── publications/             (index.astro, [id].astro)
-│   ├── tags/                     ([...index].astro, [tag].astro)
-│   ├── talks/                    (index.astro, [id].astro)
-│   └── teaching/                 (index.astro, [id].astro)
-├── styles/
-│   ├── global.css                (unified CSS classes, theme variables, animations)
-│   └── i18n.css                  (html[lang] bilingual visibility rules)
-├── types/
-│   ├── index.ts                  (barrel export)
-│   ├── config.ts                 (SiteConfig, SiteVerificationConfig, NavLink, etc.)
-│   ├── content.ts                (CollectionEntry-derived Bio, CV, Publication, etc.)
-│   ├── display.ts                (ListingItem, DetailItem)
-│   └── themes.ts                 (Theme, ThemeColors)
-└── utils/
-    ├── adapters.ts               (getListingItem, getDetailItem, hasLatexMath)
-    ├── response.ts               (notFound)
-    ├── tags.ts                   (slugifyTag, getAllTags, getContentByTag)
-    ├── theme.ts                  (resolveThemes, themeToCSSVars)
-    └── url.ts                    (getBaseUrl, getBasePath, toBaseHref, resolveFaviconHref)
+├── assets/      Central SVG icon registry (icons.ts) & astro:assets images
+├── components/  Layout sections (layout/) & reusable UI primitives (ui/)
+├── config/      Site, theme, navigation, page, and social configuration (barrel-exported)
+├── content/     Markdown singletons (bio.md, cv.md) & content collections
+├── i18n/        Bilingual UI label dictionary
+├── layouts/     BaseLayout, BaseListing, and BaseDetail page shells
+├── pages/       Astro file-based routes and RSS endpoint
+├── styles/      Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
+├── types/       TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
+└── utils/       Content adapters, tag helpers, theme resolution, and base-URL utilities
 ```
