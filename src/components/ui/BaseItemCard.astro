@@ -35,13 +35,13 @@ const {
 
         <div class="card-fields">
             {date && (
-                <span class="flex items-start gap-1">
+                <span class="flex items-start gap-2">
                     <Icon name="Calendar" size={24} />
                     <span>{date}</span>
                 </span>
             )}
             {authors && (
-                <span class="flex items-start gap-1">
+                <span class="flex items-start gap-2">
                     <Icon name="User" size={24} />
                     <span>
                         {authors.split(/(PeiYu Cai)/g).map((part) =>
@@ -51,7 +51,7 @@ const {
                 </span>
             )}
             {extraInput && (
-                <span class="flex items-start gap-1">
+                <span class="flex items-start gap-2">
                     <Icon name={extraIcon} size={24} />
                     <span>{extraInput}</span>
                 </span>
@@ -60,7 +60,7 @@ const {
 
         {
             tags && tags.length > 0 && (
-                <div class="flex gap-2 flex-wrap mb-3">
+                <div class="flex gap-4 flex-wrap mb-3">
                     {tags.map((tag) => (
                         <Tag name={tag} size="sm" />
                     ))}

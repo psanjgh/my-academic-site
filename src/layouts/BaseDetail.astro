@@ -95,7 +95,7 @@ const structuredData =
         {meta.length > 0 && (
             <div class="card-meta mb-4">
                 {meta.map((m: any) => (
-                    <span class="flex items-center gap-1">
+                    <span class="flex items-center gap-2">
                         <Icon name={m.icon} size={14} />
                         <span>
                             {m.label === "Author"
@@ -112,7 +112,7 @@ const structuredData =
         )}
 
         {detail.tags && detail.tags.length > 0 && (
-            <div class="flex gap-2 flex-wrap mb-4">
+            <div class="flex gap-4 flex-wrap mb-4">
                 {detail.tags.map((tag: string) => (
                     <Tag name={tag} size="sm" />
                 ))}

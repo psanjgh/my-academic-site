@@ -24,23 +24,23 @@ export function resolveThemes(config: typeof THEME_CONFIG): ResolvedThemes {
 }
 
 /**
- * Converts Theme objects into CSS custom property namespaced keys.
- * Produces the object format expected by Astro's define:vars.
+ * Converts Theme objects into CSS custom property declarations
+ * for inline style injection on the root <html> element.
  */
-export function themeToCSSVars(themeLight: Theme, themeDark: Theme) {
+export function themeToCSSVars(themeLight: Theme, themeDark: Theme): Record<string, string> {
     return {
-        lightBg: themeLight.background,
-        lightFg: themeLight.foreground,
-        lightAccent: themeLight.accent,
-        lightMuted: themeLight.muted,
-        lightBorder: themeLight.border,
-        lightSurface: themeLight.surface,
+        "--lightBg": themeLight.background,
+        "--lightFg": themeLight.foreground,
+        "--lightAccent": themeLight.accent,
+        "--lightMuted": themeLight.muted,
+        "--lightBorder": themeLight.border,
+        "--lightSurface": themeLight.surface,
 
-        darkBg: themeDark.background,
-        darkFg: themeDark.foreground,
-        darkAccent: themeDark.accent,
-        darkMuted: themeDark.muted,
-        darkBorder: themeDark.border,
-        darkSurface: themeDark.surface,
+        "--darkBg": themeDark.background,
+        "--darkFg": themeDark.foreground,
+        "--darkAccent": themeDark.accent,
+        "--darkMuted": themeDark.muted,
+        "--darkBorder": themeDark.border,
+        "--darkSurface": themeDark.surface,
     };
 }

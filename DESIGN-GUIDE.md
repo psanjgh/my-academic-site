@@ -15,20 +15,15 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ### Typography Classes
 | Class | Description |
 |-------|-------------|
-| `title-xl` | Page title (1.5rem, 800) |
-| `title-lg` | Section title (1.25rem, 700) |
 | `title-md` | Subsection (1.1rem, 700) |
 | `body` | Body text (0.95rem, 1.65 line-height) |
 | `body-sm` | Small text (0.85rem) |
 | `body-xs` | Tiny text (0.75rem) |
-| `mono` | Code/text (JetBrains Mono) |
 
 ### Layout Classes
 | Class | Description |
 |-------|-------------|
 | `container-narrow` | Max-width 800px |
-| `space-y-1` to `space-y-4` | Margin bottom scale (0.5-2rem) |
-| `gap-1` to `gap-4` | Gap scale |
 
 ### Component Classes
 | Class | Description |
@@ -40,8 +35,6 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | `card-desc` | Description with 2-line clamp |
 | `card-link` | External link button |
 | `tag` | Minimal accent-colored badge |
-| `btn` | Standard button |
-| `btn-sm` | Small button |
 | `btn-icon` | Icon-only circular button |
 | `social-link` | Social icon links |
 | `link` | Text link with underline |

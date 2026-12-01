@@ -59,7 +59,7 @@ const jsonLd = structuredData ?? {
 ---
 
 <!doctype html>
-<html lang={SITE.lang}>
+<html lang={SITE.lang} style={themeVars}>
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -89,27 +89,6 @@ const jsonLd = structuredData ?? {
         }
 
         {hasMath && <link rel="stylesheet" href={katexCssHref} />}
-
-        <style is:global define:vars={themeVars}>
-            :root {
-                --background: var(--lightBg);
-                --foreground: var(--lightFg);
-                --accent: var(--lightAccent);
-                --text-muted: var(--lightMuted);
-                --border: var(--lightBorder);
-                --surface: var(--lightSurface);
-                scrollbar-gutter: stable;
-            }
-
-            [data-theme="dark"] {
-                --background: var(--darkBg);
-                --foreground: var(--darkFg);
-                --accent: var(--darkAccent);
-                --text-muted: var(--darkMuted);
-                --border: var(--darkBorder);
-                --surface: var(--darkSurface);
-            }
-        </style>
 
         <!-- Canonical URL -->
         <link rel="canonical" href={canonicalURL} />

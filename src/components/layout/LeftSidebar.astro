@@ -36,7 +36,7 @@ const shortBioZh = bio?.shortBio_zh || bio?.shortBio;
                 <span class="lang-en" lang="en">{bio?.shortBio}</span>
                 <span class="lang-zh" lang="zh-CN">{shortBioZh}</span>
             </p>
-            <div class="flex gap-1 flex-wrap items-center justify-center max-lg:justify-start mt-3">
+            <div class="flex gap-2 flex-wrap items-center justify-center max-lg:justify-start mt-3">
                 {activeSocials.map((social) => {
                     const isMailto = social.href.startsWith("mailto:");
                     return (
