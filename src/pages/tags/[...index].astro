@@ -2,11 +2,17 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { getAllTags } from "../../utils/tags";
 import Tag from "../../components/ui/Tag.astro";
+import { PAGES, PAGES_ZH } from "../../config";
+
+export function getStaticPaths() {
+    if (PAGES.tags.isActive === false) return [];
+    return [{ params: { index: undefined } }];
+}
 
 const tags = await getAllTags();
 
-const maxCount = Math.max(...tags.map((t) => t.count));
-const minCount = Math.min(...tags.map((t) => t.count));
+const maxCount = tags.length > 0 ? Math.max(...tags.map((t) => t.count)) : 0;
+const minCount = tags.length > 0 ? Math.min(...tags.map((t) => t.count)) : 0;
 
 function getTagSize(count: number): "sm" | "md" | "lg" {
     if (tags.length < 5) return "md";
@@ -20,9 +26,12 @@ function getTagSize(count: number): "sm" | "md" | "lg" {
 }
 ---
 
-<BaseLayout title="Tags">
+<BaseLayout title={PAGES.tags.title}>
     <header class="page-header">
-        <h1 class="page-title">Tags</h1>
+        <h1 class="page-title">
+            <span class="lang-en">{PAGES.tags.title}</span>
+            <span class="lang-zh">{PAGES_ZH.tags?.title || PAGES.tags.title}</span>
+        </h1>
         <p class="page-subtitle">{tags.length} unique topics</p>
     </header>
 

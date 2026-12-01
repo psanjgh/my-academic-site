@@ -31,21 +31,12 @@ export interface AwardItem {
   detail_zh?: string;
 }
 
-export interface ConferenceItem {
-  type: string;
-  title: string;
-  event: string;
-  date: string;
-  abstract?: string;
-}
-
 export interface CV {
   name: string;
   title: string;
   experience?: ExperienceItem[];
   education?: EducationItem[];
   awards?: AwardItem[];
-  conferences?: ConferenceItem[];
 }
 
 export interface BasePage {

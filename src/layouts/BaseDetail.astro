@@ -56,7 +56,15 @@ const ogImage = entry.data.image || SITE.ogImage;
                 {meta.map((m: any) => (
                     <span class="flex items-center gap-1">
                         <Icon name={m.icon} size={14} />
-                        <span set:html={m.value} />
+                        <span>
+                            {m.label === "Author"
+                                ? String(m.value)
+                                      .split(/(PeiYu Cai)/g)
+                                      .map((part) =>
+                                          part === "PeiYu Cai" ? <strong>{part}</strong> : part
+                                      )
+                                : m.value}
+                        </span>
                     </span>
                 ))}
             </div>
@@ -74,7 +82,6 @@ const ogImage = entry.data.image || SITE.ogImage;
             <Content />
         </div>
 
-        <slot name="share" />
         <slot name="footer" />
     </article>
 </BaseLayout>

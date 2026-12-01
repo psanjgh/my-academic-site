@@ -4,20 +4,11 @@ function formatDate(dateValue: string | Date | undefined): string | undefined {
     if (!dateValue) return undefined;
     const date = typeof dateValue === 'string' ? new Date(dateValue) : dateValue;
     if (isNaN(date.getTime())) return undefined;
-    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long' });
-}
-
-/**
- * Wraps "PeiYu Cai" (optionally followed by a † marker) in <strong> for visual emphasis
- * while keeping the † visible after the tag.
- * e.g. "PeiYu Cai†" → "<strong>PeiYu Cai</strong>†"
- *      "PeiYu Cai"  → "<strong>PeiYu Cai</strong>"
- */
-function boldAuthor(authorString: string): string {
-    return authorString.replace(
-        /PeiYu Cai(†?)/g,
-        '<strong>PeiYu Cai</strong>$1',
-    );
+    return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        timeZone: 'UTC',
+    });
 }
 
 export function getListingItem(entry: any, collectionName?: string): ListingItem {
@@ -42,7 +33,7 @@ export function getListingItem(entry: any, collectionName?: string): ListingItem
         title: d.title,
         description: d.description,
         date: formatDate(d.date),
-        authors: d.author ? boldAuthor(d.author) : undefined,
+        authors: d.author || undefined,
         extraInput: d.journal || d.event || d.institution,
         extraIcon,
         actionLabel,

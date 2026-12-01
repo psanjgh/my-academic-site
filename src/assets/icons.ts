@@ -10,7 +10,11 @@ export const ICONS: Record<string, string> = Object.keys(rawIcons).reduce((acc, 
         .replace('./icons/', '')
         .replace('.svg', '');
 
-    acc[fileName] = rawIcons[filePath];
+    acc[fileName] = rawIcons[filePath]
+        .trim()
+        .replace(/^<svg[^>]*>/i, '')
+        .replace(/<\/svg>\s*$/i, '')
+        .trim();
     return acc;
 }, {} as Record<string, string>);
 

@@ -1,17 +1,17 @@
 ---
-import { SITE, THEME_CONFIG, ANALYTICS } from "../config";
+import { SITE, THEME_CONFIG, SETTINGS, ANALYTICS } from "../config";
 import { ClientRouter } from "astro:transitions";
 import LeftSidebar from "../components/layout/LeftSidebar.astro";
 import RightMain from "../components/layout/RightMain.astro";
-import { resolveFaviconHref } from "../utils/url";
+import { resolveFaviconHref, toBaseHref } from "../utils/url";
 import { resolveThemes, themeToCSSVars } from "../utils/theme";
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/500.css";
-import "@fontsource/inter/600.css";
-import "@fontsource/inter/700.css";
-import "@fontsource/inter/800.css";
-import "@fontsource/jetbrains-mono/400.css";
-import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
+import "@fontsource/inter/latin-800.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
 import "katex/dist/katex.min.css";
 import "../styles/global.css";
 import "../styles/i18n.css";
@@ -72,7 +72,11 @@ const jsonLd = {
         <meta name="msvalidate.01" content="3B9C5301A5EF4E636BA7E8FB07F11AB4" />
 
         <!-- RSS Feed Auto-discovery -->
-        <link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">
+        {
+            SETTINGS.showRSSInFooter && (
+                <link rel="alternate" type="application/rss+xml" title="RSS" href={toBaseHref("/rss.xml")} />
+            )
+        }
 
         <style is:global define:vars={themeVars}>
             :root {
@@ -164,30 +168,20 @@ const jsonLd = {
             )
         }
         <script is:inline>
-            function setTheme() {
-                const theme = (() => {
-                    if (
-                        typeof localStorage !== "undefined" &&
-                        localStorage.getItem("theme")
-                    ) {
-                        return localStorage.getItem("theme");
-                    }
-                    if (
-                        window.matchMedia("(prefers-color-scheme: dark)")
-                            .matches
-                    ) {
-                        return "dark";
-                    }
-                    return "light";
-                })();
-
-                document.documentElement.setAttribute("data-theme", theme);
-                localStorage.setItem("theme", theme);
+            function getTheme() {
+                if (typeof localStorage !== "undefined") {
+                    const stored = localStorage.getItem("theme");
+                    if (stored === "dark" || stored === "light") return stored;
+                }
+                return window.matchMedia("(prefers-color-scheme: dark)").matches
+                    ? "dark"
+                    : "light";
             }
 
             function getLocale() {
-                if (typeof localStorage !== "undefined" && localStorage.getItem("lang")) {
-                    return localStorage.getItem("lang");
+                if (typeof localStorage !== "undefined") {
+                    const stored = localStorage.getItem("lang");
+                    if (stored) return stored;
                 }
                 if (typeof navigator !== "undefined" && navigator.language) {
                     return navigator.language.startsWith("zh") ? "zh-CN" : "en";
@@ -195,12 +189,22 @@ const jsonLd = {
                 return "en";
             }
 
-            const currentLang = getLocale();
-            document.documentElement.setAttribute("lang", currentLang);
-            if (typeof localStorage !== "undefined") localStorage.setItem("lang", currentLang);
+            function applyPreferences(doc) {
+                const theme = getTheme();
+                const lang = getLocale();
+                doc.documentElement.setAttribute("data-theme", theme);
+                doc.documentElement.setAttribute("lang", lang);
+                if (typeof localStorage !== "undefined") {
+                    localStorage.setItem("theme", theme);
+                    localStorage.setItem("lang", lang);
+                }
+            }
 
-            setTheme();
-            document.addEventListener("astro:after-swap", setTheme);
+            applyPreferences(document);
+
+            document.addEventListener("astro:before-swap", (ev) => {
+                applyPreferences(ev.newDocument);
+            });
 
             const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
             darkModeQuery.addEventListener("change", (e) => {
@@ -211,43 +215,32 @@ const jsonLd = {
                 }
             });
 
-            function initToggle() {
+            function initControls() {
                 const toggle = document.getElementById("theme-toggle");
-                if (toggle) {
+                if (toggle && !toggle.dataset.bound) {
+                    toggle.dataset.bound = "true";
                     toggle.addEventListener("click", () => {
-                        const current =
-                            document.documentElement.getAttribute("data-theme");
+                        const current = document.documentElement.getAttribute("data-theme");
                         const next = current === "dark" ? "light" : "dark";
-                        document.documentElement.setAttribute(
-                            "data-theme",
-                            next,
-                        );
+                        document.documentElement.setAttribute("data-theme", next);
                         localStorage.setItem("theme", next);
                         localStorage.setItem("theme-manual", "true");
                     });
                 }
-            }
 
-            document.addEventListener("astro:page-load", initToggle);
-
-            function initLangToggle() {
-                var btn = document.getElementById("lang-toggle");
-                if (btn) {
-                    btn.addEventListener("click", function() {
-                        var cur = document.documentElement.getAttribute("lang");
-                        var next = (cur === "zh-CN") ? "en" : "zh-CN";
+                const langBtn = document.getElementById("lang-toggle");
+                if (langBtn && !langBtn.dataset.bound) {
+                    langBtn.dataset.bound = "true";
+                    langBtn.addEventListener("click", () => {
+                        const cur = document.documentElement.getAttribute("lang");
+                        const next = cur === "zh-CN" ? "en" : "zh-CN";
                         document.documentElement.setAttribute("lang", next);
-                        if (typeof localStorage !== "undefined") localStorage.setItem("lang", next);
+                        localStorage.setItem("lang", next);
                     });
                 }
             }
 
-            document.addEventListener("astro:after-swap", function() {
-                document.documentElement.setAttribute("lang", getLocale());
-            });
-
-            initLangToggle();
-            document.addEventListener("astro:page-load", initLangToggle);
+            document.addEventListener("astro:page-load", initControls);
         </script>
     </head>
     <body

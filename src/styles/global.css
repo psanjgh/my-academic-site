@@ -316,7 +316,7 @@ a:hover,
     transition: opacity 0.2s ease;
 }
 
-.tag:hover {
+a.tag:hover {
     opacity: 1;
     text-decoration: underline;
 }
@@ -461,6 +461,7 @@ a:hover,
     letter-spacing: -0.02em;
     line-height: 1.2;
     color: var(--foreground);
+    opacity: 1;
 }
 
 .sidebar-info {

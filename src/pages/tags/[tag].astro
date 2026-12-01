@@ -4,11 +4,13 @@ import BaseItemCard from "../../components/ui/BaseItemCard.astro";
 import { getAllTags, getContentByTag } from "../../utils/tags";
 import { getListingItem } from "../../utils/adapters";
 import { toBaseHref } from "../../utils/url";
+import { PAGES } from "../../config";
 
 export async function getStaticPaths() {
+    if (PAGES.tags.isActive === false) return [];
     const tags = await getAllTags();
     return tags.map((tag) => ({
-        params: { tag: tag.name },
+        params: { tag: tag.slug },
         props: { tagName: tag.name },
     }));
 }

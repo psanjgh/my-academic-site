@@ -1,24 +1,20 @@
 ---
 import { SOCIALS, SOCIAL_ICONS } from "../../config";
 import { getCollection } from "astro:content";
-import { getBaseUrl } from "../../utils/url";
 import Icon from "../ui/Icon.astro";
 import { Image } from 'astro:assets';
 
 const activeSocials = SOCIALS.filter((s) => s.isActive);
 const bioCollection = await getCollection("bio");
 const bio = bioCollection[0]?.data;
-const baseUrl = getBaseUrl();
-const avatarPath = bio?.avatar?.replace(/^\//, "");
-const avatarSrc = avatarPath ? `${baseUrl}${avatarPath}` : undefined;
 const shortBioZh = bio?.shortBio_zh || '爱丁堡大学物理学博士研究生 | 计算磁学与自旋电子学';
 ---
 
 <aside class="sidebar max-lg:flex-row max-lg:flex-wrap max-lg:gap-3 max-md:gap-2">
     <div class="flex flex-col items-center text-center max-lg:flex-row max-lg:text-left max-lg:gap-3 max-lg:items-center max-md:gap-2">
-        {avatarSrc && (
+        {bio?.avatar && (
             <Image
-                src={avatarSrc}
+                src={bio.avatar}
                 alt={`Avatar of ${bio.name}`}
                 width={160}
                 height={160}
@@ -29,7 +25,7 @@ const shortBioZh = bio?.shortBio_zh || '爱丁堡大学物理学博士研究生 
             />
         )}
         <div class="flex flex-col items-center max-lg:items-start">
-            {bio?.name && <h1 class="sidebar-name">{bio.name}</h1>}
+            {bio?.name && <p class="sidebar-name">{bio.name}</p>}
             {bio?.institution && (
                 <p class="sidebar-info">
                     <Icon name="Institution" size={24} />
@@ -41,18 +37,21 @@ const shortBioZh = bio?.shortBio_zh || '爱丁堡大学物理学博士研究生 
                 <span class="lang-zh">{shortBioZh}</span>
             </p>
             <div class="flex gap-1 flex-wrap items-center justify-center max-lg:justify-start mt-3">
-                {activeSocials.map((social) => (
-                    <a
-                        href={social.href}
-                        aria-label={social.linkTitle}
-                        title={social.linkTitle}
-                        target="_blank"
-                        rel="noreferrer"
-                        class="social-link"
-                    >
-                        <Icon name={SOCIAL_ICONS[social.name] || social.name} size={24} />
-                    </a>
-                ))}
+                {activeSocials.map((social) => {
+                    const isMailto = social.href.startsWith("mailto:");
+                    return (
+                        <a
+                            href={social.href}
+                            aria-label={social.linkTitle}
+                            title={social.linkTitle}
+                            target={isMailto ? undefined : "_blank"}
+                            rel={isMailto ? undefined : "noopener noreferrer"}
+                            class="social-link"
+                        >
+                            <Icon name={SOCIAL_ICONS[social.name] || social.name} size={24} />
+                        </a>
+                    );
+                })}
             </div>
         </div>
     </div>

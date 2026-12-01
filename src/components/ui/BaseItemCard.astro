@@ -43,7 +43,11 @@ const {
             {authors && (
                 <span class="flex items-start gap-1">
                     <Icon name="User" size={24} />
-                    <span set:html={authors} />
+                    <span>
+                        {authors.split(/(PeiYu Cai)/g).map((part) =>
+                            part === "PeiYu Cai" ? <strong>{part}</strong> : part
+                        )}
+                    </span>
                 </span>
             )}
             {extraInput && (
@@ -69,7 +73,7 @@ const {
 
     {
         externalUrl && (
-            <div class="flex-shrink-0">
+            <div class="shrink-0">
                 <a
                     href={externalUrl}
                     target="_blank"

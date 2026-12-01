@@ -56,9 +56,9 @@ const teaching = defineCollection({
 
 const bio = defineCollection({
     loader: glob({ pattern: "bio.md", base: "./src/content" }),
-    schema: z.object({
+    schema: ({ image }) => z.object({
         name: z.string(),
-        avatar: z.string(),
+        avatar: image(),
         shortBio: z.string().optional(),
         shortBio_zh: z.string().optional(),
         institution: z.string().optional(),
@@ -103,13 +103,6 @@ const cv = defineCollection({
             year: z.string(),
             detail: z.string(),
             detail_zh: z.string().optional(),
-        })).optional(),
-        conferences: z.array(z.object({
-            type: z.string(),
-            title: z.string(),
-            event: z.string(),
-            date: z.string(),
-            abstract: z.string().optional(),
         })).optional(),
     }),
 });

@@ -25,37 +25,48 @@ async function getActiveCollections() {
     return collections;
 }
 
+export function slugifyTag(tag: string): string {
+    return tag
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '-');
+}
+
 export async function getAllTags() {
     const { publications, talks, projects, posts, teaching }
         = await getActiveCollections();
 
     const allEntries = [...publications, ...talks, ...projects, ...posts, ...teaching];
-    const tags: Record<string, number> = {};
+    const tags: Record<string, { name: string; count: number }> = {};
 
     allEntries.forEach(entry => {
         const entryTags = (entry.data as any).tags || [];
         entryTags.forEach((tag: string) => {
-            const normalizedTag = tag.trim().toLowerCase();
-            if (normalizedTag) {
-                tags[normalizedTag] = (tags[normalizedTag] || 0) + 1;
+            const slug = slugifyTag(tag);
+            const display = tag.trim().toLowerCase();
+            if (slug) {
+                if (!tags[slug]) {
+                    tags[slug] = { name: display, count: 0 };
+                }
+                tags[slug].count += 1;
             }
         });
     });
 
     return Object.entries(tags)
-        .map(([name, count]) => ({ name, count }))
+        .map(([slug, { name, count }]) => ({ name, slug, count }))
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 export async function getContentByTag(tag: string) {
-    const normalizedSearchTag = tag.toLowerCase();
+    const targetSlug = slugifyTag(tag);
 
     const { publications, talks, projects, posts, teaching }
         = await getActiveCollections();
 
     const filterFn = (entry: any) => {
         const entryTags = (entry.data as any).tags || [];
-        return entryTags.some((t: string) => t.toLowerCase() === normalizedSearchTag);
+        return entryTags.some((t: string) => slugifyTag(t) === targetSlug);
     };
 
     return [

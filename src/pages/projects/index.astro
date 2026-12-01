@@ -1,0 +1,18 @@
+---
+import BaseListing from "../../layouts/BaseListing.astro";
+import { PAGES, PAGES_ZH } from "../../config";
+import { notFound } from "../../utils/response";
+
+const notFoundResponse = PAGES.projects.isActive === false ? notFound() : null;
+if (notFoundResponse) {
+    return notFoundResponse;
+}
+---
+
+<BaseListing
+    collection="projects"
+    title={PAGES.projects.title}
+    subtitle={PAGES.projects.subtitle}
+    titleZh={PAGES_ZH.projects?.title}
+    subtitleZh={PAGES_ZH.projects?.subtitle}
+/>

@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import { toBaseHref } from "../utils/url";
 ---
 
 <BaseLayout title="404: Page Not Found" robots="noindex, nofollow">
@@ -17,11 +18,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         >
             Page Not Found
         </p>
-        <button
-            onclick="history.back()"
-            class="text-lg font-semibold text-accent hover:underline decoration-2 underline-offset-8 transition-all duration-200 cursor-pointer bg-transparent border-none p-0"
+        <a
+            href={toBaseHref("/")}
+            class="link text-lg"
         >
-            Go back
-        </button>
+            Go back home
+        </a>
     </div>
 </BaseLayout>

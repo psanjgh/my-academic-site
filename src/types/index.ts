@@ -4,7 +4,6 @@ export type {
     EducationItem,
     ExperienceItem,
     AwardItem,
-    ConferenceItem,
     CV,
     BasePage,
     Blog,

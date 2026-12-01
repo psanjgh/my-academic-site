@@ -31,8 +31,8 @@ const sortedEntries = [...entries].sort((a: any, b: any) => {
 <BaseLayout title={title}>
     {(title || subtitle) && (
         <header class="page-header">
-            {title && <h1 class="page-title"><span class="lang-en">{title}</span>{titleZh && <span class="lang-zh">{titleZh}</span>}</h1>}
-            {subtitle && <p class="page-subtitle"><span class="lang-en">{subtitle}</span>{subtitleZh && <span class="lang-zh">{subtitleZh}</span>}</p>}
+            {title && <h1 class="page-title"><span class="lang-en">{title}</span><span class="lang-zh">{titleZh || title}</span></h1>}
+            {subtitle && <p class="page-subtitle"><span class="lang-en">{subtitle}</span><span class="lang-zh">{subtitleZh || subtitle}</span></p>}
         </header>
     )}
 
