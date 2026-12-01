@@ -14,11 +14,13 @@ const pages: Record<string, PageConfig> = {
     publications: {
         title: "Publications",
         subtitle: "A collection of research papers and scientific articles.",
+        description: "Peer-reviewed publications by PeiYu Cai: 9 articles in Nature Communications, Advanced Materials, and ACS Nano on 2D magnets and spin dynamics.",
         isActive: true,
     },
     talks: {
         title: "Talks & Presentations",
         subtitle: "Public lectures, colloquia, and conference presentations.",
+        description: "Conference oral presentations, posters, and invited workshops by PeiYu Cai, including MMM 2026, INTERMAG 2026, IEEE ATC-ATG 2025, and VAMPIRE Workshop.",
         isActive: true,
     },
     projects: {
@@ -29,6 +31,7 @@ const pages: Record<string, PageConfig> = {
     teaching: {
         title: "Teaching",
         subtitle: "Academic courses and educational materials.",
+        description: "Physics workshop teaching and learning assistant experience by PeiYu Cai across undergraduate courses at the University of Edinburgh and UCF.",
         isActive: true,
     },
     tags: {
@@ -39,6 +42,7 @@ const pages: Record<string, PageConfig> = {
     cv: {
         title: "Curriculum Vitae",
         subtitle: "Academic and professional history.",
+        description: "Curriculum vitae of PeiYu Cai covering physics education, research and teaching appointments, HPC and micromagnetic simulation skills, and awards.",
         isActive: true,
     },
 };

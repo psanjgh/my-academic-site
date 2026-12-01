@@ -3,7 +3,7 @@ import type { SiteConfig, ThemeConfig, SettingsConfig, UmamiAnalyticsConfig, Ana
 export const SITE: SiteConfig = {
     website: "https://peiyucai.com",
     author: "PeiYu Cai",
-    desc: "PhD Candidate in Condensed Matter Physics at the University of Edinburgh",
+    desc: "PeiYu Cai is a University of Edinburgh PhD researcher specializing in computational magnetism, 2D van der Waals spintronics, and skyrmion dynamics.",
     title: "PeiYu Cai | Academic Portfolio",
     ogImage: "ogImage.jpg",
     favicon: "/favicon.svg",
