@@ -1,7 +1,7 @@
 ---
 title: "Thickness-Dependent Skyrmion Evolution in Fe3GeTe2 during Magnetization Reversal"
 date: "2025-11-18"
-event: "IEEE ATC_ATG 2025 Conference"
+event: "IEEE Around-the-Clock Around-the-Globe Magnetics Conference (IEEE ATC-ATG 2025) (Oral Presentation)"
 description: "Micromagnetic simulations and LTEM observations of thickness-dependent domain evolution in Fe3GeTe2."
 tags:
   - "Fe3GeTe2"

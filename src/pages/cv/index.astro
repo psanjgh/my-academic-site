@@ -41,7 +41,7 @@ const hasMath = hasLatexMath(cvEntry.body);
         <div class="lang-en" lang="en">
             {experience.length > 0 && (
                 <section class="section">
-                    <h2 class="section-title border-b border-border pb-2">Professional & Teaching Experience</h2>
+                    <h2 class="section-title border-b border-border pb-2">Research, Teaching & Professional Experience</h2>
                     <Timeline items={experience.map((exp) => ({
                         title: exp.role,
                         subtitle: exp.institution,
@@ -78,7 +78,7 @@ const hasMath = hasLatexMath(cvEntry.body);
         <div class="lang-zh" lang="zh-CN">
             {experience.length > 0 && (
                 <section class="section">
-                    <h2 class="section-title border-b border-border pb-2">职业与教学经历</h2>
+                    <h2 class="section-title border-b border-border pb-2">科研、教学与职业经历</h2>
                     <Timeline items={experience.map((exp) => ({
                         title: exp.role_zh || exp.role,
                         subtitle: exp.institution_zh || exp.institution,

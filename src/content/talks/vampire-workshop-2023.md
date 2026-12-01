@@ -1,7 +1,7 @@
 ---
 title: "Tutorial: Simulating 2D van der Waals Magnets with VAMPIRE"
 date: "2023-10-01"
-event: "VAMPIRE Workshop 2023, University of York"
+event: "VAMPIRE Workshop 2023, University of York, UK (Invited Tutorial)"
 description: "Invited tutorial on atomistic simulation of 2D magnetic materials using the VAMPIRE package, covering material setup, key simulation parameters, and dynamic analysis."
 tags:
   - "VAMPIRE"

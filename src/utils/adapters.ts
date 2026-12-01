@@ -55,7 +55,11 @@ const MATH_PATTERN = /(\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$|\\\([\s\S]+?\\
 
 export function hasLatexMath(body?: string): boolean {
     if (!body) return false;
-    return MATH_PATTERN.test(body);
+    const sanitized = body
+        .replace(/```[\s\S]*?```/g, "")
+        .replace(/`[^`\n]*`/g, "")
+        .replace(/\\\$/g, "");
+    return MATH_PATTERN.test(sanitized);
 }
 
 export function getDetailItem(

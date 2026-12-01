@@ -1,8 +1,8 @@
 ---
 title: "Room-Temperature Skyrmionic Synapse in 2D Ferromagnet Fe3GaTe2 Operating via Collective Spin Texture Transformation"
-author: "Jixiang Huang†; Tongji Zhu†; PeiYu Cai†; Xiaoming Ma†; Zhen Wang†; Ruifu Zhang; Yi Hao; Jingdi Lu; Liubing He; Jun Xu; Yuejie Zhang; Wanjun Jiang; Jing Tao; Shiming Lei; Pavel Parchinskiy; Lingfei Wang; Wei Niu; Elton J. G. Santos; Xiaoqian Zhang; Peng Li"
+author: "Jixiang Huang†; Tongji Zhu†; PeiYu Cai†; Xiaoming Ma†; Zhen Wang†; Ruifu Zhang; Yi Hao; Jingdi Lu; Liubing He; Jun Xu; Yuejie Zhang; Wanjun Jiang; Jing Tao; Shiming Lei; Pavel Parchinskiy; Jing Teng; Lingfei Wang; Wei Niu; Elton J. G. Santos; Xiaoqian Zhang; Peng Li"
 date: "2026-05-14"
-journal: "Advanced Materials e20288 (2026)"
+journal: "Advanced Materials e20288 (2026) — Journal Cover"
 external_url: "https://doi.org/10.1002/adma.202520288"
 description: "Co-first author. GPU-accelerated micromagnetic simulations validated collective skyrmion-to-stripe switching in Fe3GaTe2 for neuromorphic synapses (0.66 pJ, 96.1% MNIST)."
 tags:
@@ -15,8 +15,8 @@ tags:
 
 ## My Contribution
 
-As co-first author on the theory side, I led the GPU-accelerated micromagnetic simulations using MUMAX3 to provide the theoretical foundation for the first artificial synaptic device based on a collective spin texture transformation in a 2D magnet at room temperature.
+As co-first author on the theory side, I led the GPU-accelerated micromagnetic simulations in MUMAX3 to validate the $\text{Fe}_3\text{GaTe}_2$ skyrmionic synapse—the first artificial synaptic device operating via a collective spin texture transformation in a 2D ferromagnet at room temperature.
 
-I successfully reproduced the experimentally observed current-driven skyrmion lattice → stripe domain phase transformation, and elucidated the microscopic mechanism as a thermodynamic relaxation process driven by demagnetization energy and assisted by spin-orbit torque injection. I tracked the evolution of topological charge from approximately −50 (dense skyrmion lattice) to −5 (stripe domains), providing quantitative evidence of skyrmion annihilation and stripe expansion. Critically, this analysis directly addressed key reviewer concerns by distinguishing between domain drift and true topological phase transition, confirming the non-volatility of the device operation.
+I reproduced the deterministic current-driven skyrmion-to-stripe phase transformation, quantified topological charge annihilation ($Q = -50 \to -5$), and identified the transition as an energy-injection-assisted demagnetization relaxation process. Critically, this analysis addressed reviewer questions by distinguishing true topological phase transformation from rigid domain drift, confirming non-volatile synaptic state retention and featuring on the journal cover.
 
-The simulations incorporated SOT, STT, and finite-temperature thermal fluctuations via the Landau-Lifshitz-Gilbert equation with temperature-dependent material parameters scaled via phenomenological scaling laws.
+The simulations coupled interfacial spin-orbit torque (SOT), Zhang–Li spin-transfer torque (STT), and finite-temperature thermal fluctuations within the Landau–Lifshitz–Gilbert framework using temperature-scaled material parameters.

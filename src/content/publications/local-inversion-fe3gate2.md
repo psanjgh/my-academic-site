@@ -15,6 +15,6 @@ tags:
 
 ## My Contribution
 
-I investigated how local inversion symmetry breaking affects the formation and character of topological spin textures in Fe₃GaTe₂. Using micromagnetic simulations (MUMAX3), I systematically tuned material parameters to differentiate between Néel-type and Bloch-hybrid skyrmion types, providing the theoretical confirmation for the specific chiral textures observed in Lorentz TEM experiments.
+I investigated how local vertical displacements of Fe2 atoms and inversion symmetry breaking govern the formation and helicity of topological spin textures in centrosymmetric $\text{Fe}_3\text{GaTe}_2$. Using micromagnetic simulations (MUMAX3) and simulated Lorentz TEM induction maps, I systematically tuned material parameters to differentiate between Néel-type and Bloch-hybrid skyrmion configurations observed experimentally.
 
-My simulations demonstrated that Néel-type skyrmions are stabilized by a non-zero Dzyaloshinskii-Moriya interaction (DMI) originating from the vertical displacement of Fe2 atoms, even in the presence of global inversion symmetry. I also found that enhanced saturation magnetization shifts the system toward Bloch-dominated hybrid skyrmions, reconciling apparently conflicting experimental reports in the literature. These results provide a convincing explanation for the puzzle of Néel skyrmions in centrosymmetric systems.
+My simulations demonstrated that Néel-type skyrmions are stabilized by a finite Dzyaloshinskii–Moriya interaction (DMI) arising from local Fe2 atomic displacements despite global centrosymmetry, whereas enhanced saturation magnetization drives a crossover toward Bloch-dominated hybrid skyrmions, reconciling seemingly conflicting experimental observations in the literature.

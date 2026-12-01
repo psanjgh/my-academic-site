@@ -1,6 +1,6 @@
 ---
-title: "Laser-Induced Topological Toggle Switching at Room Temperature in the van der Waals Ferromagnet Fe3GaTe2"
-author: "Charlie W. F. Freeman; Woohyun Cho; Paul S. Keatley; PeiYu Cai; Elton J. G. Santos; Robert J. Hicken; H. Yang; Hidekazu Kurebayashi; Murat Cubukcu; Maciej Dabrowski"
+title: "Laser-induced topological spin switching at room temperature in the van der Waals ferromagnet Fe3GaTe2"
+author: "Charlie W. F. Freeman; Woohyun Cho; Paul S. Keatley; PeiYu Cai; Zekun Xue; Chenghao Yang; Harry Youel; Elton J. G. Santos; Robert J. Hicken; Heejun Yang; Hidekazu Kurebayashi; Murat Cubukcu; Maciej Dąbrowski"
 date: "2026-06-01"
 journal: "npj Spintronics 4, 24 (2026)"
 external_url: "https://doi.org/10.1038/s44306-026-00139-x"
@@ -15,6 +15,6 @@ tags:
 
 ## My Contribution
 
-I simulated the thermodynamics of topological switching in Fe₃GaTe₂ using micromagnetic simulations (MUMAX3). I demonstrated the critical interplay between thermal fluctuations and external magnetic fields in the formation and deformation of skyrmion bubbles, successfully validating the underlying mechanism for all-optical toggle switching.
+I modeled non-adiabatic thermal cycling and temperature-scaled micromagnetic interactions during femtosecond laser-pulse heating in $\text{Fe}_3\text{GaTe}_2$ using MUMAX3. I demonstrated the interplay between thermal fluctuations and external magnetic fields in the nucleation and deformation of skyrmion bubbles, validating the mechanism for all-optical topological spin switching.
 
-My simulations confirmed that the process is enabled by laser-induced heating followed by the rapid quenching of magnetic order, which allows the system to access the skyrmion bubble phase at substantially lower applied fields (~5 mT) compared to conventional slow field-cooling protocols (~32–55 mT). I reproduced the key experimental observations including reversible switching between labyrinth domain and skyrmion bubble states, and mapped the topological charge as a function of applied field during the switching process.
+My simulations confirmed that laser-induced heating followed by rapid magnetic quenching enables access to the skyrmion bubble phase at fields down to $5\text{ mT}$, substantially lower than conventional slow field-cooling protocols ($32\text{–}55\text{ mT}$). I quantified the field-dependent topological charge evolution and reproduced reversible toggle switching between labyrinthine stripe and skyrmion bubble states.
