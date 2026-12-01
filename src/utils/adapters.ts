@@ -1,4 +1,9 @@
-import type { ListingItem, DetailItem } from "../types";
+import type {
+    AnyContentEntry,
+    ContentCollectionName,
+    ListingItem,
+    DetailItem,
+} from "../types";
 
 function formatDate(dateValue: string | Date | undefined): string | undefined {
     if (!dateValue) return undefined;
@@ -11,8 +16,11 @@ function formatDate(dateValue: string | Date | undefined): string | undefined {
     });
 }
 
-export function getListingItem(entry: any, collectionName?: string): ListingItem {
-    const d = entry.data;
+export function getListingItem(
+    entry: AnyContentEntry,
+    collectionName?: ContentCollectionName | string,
+): ListingItem {
+    const d = entry.data as Record<string, any>;
     const col = collectionName || entry.collection;
 
     let extraIcon = "Institution";
@@ -43,7 +51,17 @@ export function getListingItem(entry: any, collectionName?: string): ListingItem
     };
 }
 
-export function getDetailItem(entry: any, collection: string): DetailItem {
+const MATH_PATTERN = /(\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/;
+
+export function hasLatexMath(body?: string): boolean {
+    if (!body) return false;
+    return MATH_PATTERN.test(body);
+}
+
+export function getDetailItem(
+    entry: AnyContentEntry,
+    collection: ContentCollectionName,
+): DetailItem {
     const listing = getListingItem(entry, collection);
     
     return {

@@ -29,8 +29,8 @@ function getTagSize(count: number): "sm" | "md" | "lg" {
 <BaseLayout title={PAGES.tags.title}>
     <header class="page-header">
         <h1 class="page-title">
-            <span class="lang-en">{PAGES.tags.title}</span>
-            <span class="lang-zh">{PAGES_ZH.tags?.title || PAGES.tags.title}</span>
+            <span class="lang-en" lang="en">{PAGES.tags.title}</span>
+            <span class="lang-zh" lang="zh-CN">{PAGES_ZH.tags?.title || PAGES.tags.title}</span>
         </h1>
         <p class="page-subtitle">{tags.length} unique topics</p>
     </header>

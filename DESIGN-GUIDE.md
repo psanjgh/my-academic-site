@@ -33,16 +33,16 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ### Component Classes
 | Class | Description |
 |-------|-------------|
-| `card` | List item container with border-bottom |
+| `card` | List item container |
 | `card-title` | Title link with hover effect |
 | `card-meta` | Metadata row with opacity |
+| `card-fields` | Stacked metadata fields with icons |
 | `card-desc` | Description with 2-line clamp |
 | `card-link` | External link button |
 | `tag` | Minimal accent-colored badge |
 | `btn` | Standard button |
 | `btn-sm` | Small button |
 | `btn-icon` | Icon-only circular button |
-| `icon-btn` | Social/share buttons |
 | `social-link` | Social icon links |
 | `link` | Text link with underline |
 
@@ -50,15 +50,15 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | Class | Description |
 |-------|-------------|
 | `sidebar` | 280px sticky profile sidebar |
-| `sidebar-avatar` | 112px circular avatar |
-| `sidebar-name` | Name heading |
+| `sidebar-avatar` | 160px circular avatar (112px tablet, 80px mobile) |
+| `sidebar-name` | Name heading (`<p>`) |
 | `sidebar-info` | Institution/info text |
 | `sidebar-bio` | Short bio text |
 | `navbar` | Top navigation bar |
 | `nav-links` | Nav link list |
 | `nav-link` | Nav link with active indicator |
 | `main-content` | Right content area wrapper |
-| `main-body` | Content padding container |
+| `main-body` | Content padding container (`<main>`) |
 | `footer` | Site footer |
 
 ### Prose Classes
@@ -80,8 +80,8 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 
 ### 2-Column Structure (Primary)
 - **Left Sidebar:** Sticky profile with name, institution, social links, short bio. Width 280px desktop.
-- **Right Main:** Scrollable content area. Max-width 800px for optimal reading line length.
-- **Responsive:** Sidebar collapses to top header + border on mobile.
+- **Right Main:** Scrollable `<main>` content area. Max-width 800px for optimal reading line length.
+- **Responsive:** Sidebar collapses to top header on mobile/tablet.
 
 ### Spacing (Compact)
 - Vertical whitespace between sections: 2rem
@@ -98,7 +98,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 - **One accent color per theme:** Never use multiple accent colors together.
 
 ### Theme System
-- Themes configured in `src/config/themes.ts` - unified THEMES object with `isDark` flag
+- Themes configured in `src/config/themes.ts` - unified `THEMES` object with `isDark` flag
 - Each theme defines 6 tokens: `background`, `foreground`, `accent`, `muted`, `border`, `surface`
 - Theme resolution is centralized in `src/utils/theme.ts` (`resolveThemes`, `themeToCSSVars`)
 - All CSS variables injected into `src/styles/global.css`
@@ -113,8 +113,8 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Typography
 
 ### Font Stack
-- **Body/Headings:** Inter (via @fontsource/inter)
-- **Code/Tags/Metadata:** JetBrains Mono (via @fontsource/jetbrains-mono)
+- **Body/Headings:** Inter (Latin subset via `@fontsource/inter`)
+- **Code/Tags/Metadata:** JetBrains Mono (Latin subset via `@fontsource/jetbrains-mono`)
 - No external web fonts—self-host via fontsource packages
 
 ### Hierarchy
@@ -155,12 +155,14 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 - **Focus rings:** Visible dashed outline for keyboard navigation.
 - **Reduced motion:** Respect `prefers-reduced-motion` media query.
 - **Alt text:** Required for all images.
+- **Semantic landmarks & language tags:** `<main>` wraps primary page content; `.lang-en` and `.lang-zh` blocks carry explicit `lang="en"` and `lang="zh-CN"` attributes.
 
 ---
 
 ## Implementation Notes
 
-- **No `<style>` in `.astro` files.** All styles in global.css or via Tailwind classes.
+- **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; routing and asset exclusions live in `public/_redirects` and `public/.assetsignore`.
+- **No `<style>` in `.astro` files.** All styles in `global.css` or via Tailwind classes.
 - **Tailwind v4:** Uses `@tailwindcss/vite` plugin (no `tailwind.config.js`).
 - Tailwind utilities allowed for layout, but prefer unified CSS classes.
 - Use CSS variables (e.g., `var(--foreground)`, `var(--accent)`) for theming.
@@ -170,27 +172,34 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## File Structure
 
 ```
+public/
+├── .assetsignore                 (Cloudflare Pages asset exclusions)
+├── _redirects                    (Cloudflare Pages 301 redirect rules)
+├── favicon.svg
+├── ogImage.jpg
+└── robots.txt
 src/
 ├── assets/
-│   └── icons.ts                  (SVG icon definitions)
+│   ├── icons/                    (Outline SVG icon files)
+│   ├── images/                   (Images optimized via astro:assets)
+│   └── icons.ts                  (Central SVG icon registry)
 ├── components/
 │   ├── layout/
 │   │   ├── LeftSidebar.astro     (uses .sidebar, .sidebar-avatar, .sidebar-name, .social-link)
 │   │   ├── Navbar.astro          (uses .navbar, .nav-links, .nav-link)
-│   │   ├── RightMain.astro       (uses .main-content, .main-body)
+│   │   ├── RightMain.astro       (uses .main-content, <main class="main-body">)
 │   │   └── Footer.astro          (uses .footer, .btn-icon)
 │   └── ui/
-│       ├── BaseItemCard.astro    (uses .card, .card-title, .card-meta, .card-desc)
-│       ├── Tag.astro             (uses .tag)
+│       ├── BaseItemCard.astro    (uses .card, .card-title, .card-fields, .card-desc)
+│       ├── Tag.astro             (uses .tag; renders <span> when /tags is inactive)
 │       ├── BackLink.astro        (uses .back-link)
-│       ├── ShareButtons.astro    (uses .icon-btn)
 │       ├── Timeline.astro
 │       └── Icon.astro
 ├── config/
 │   ├── index.ts                  (barrel export)
 │   ├── site.ts                   (SITE, THEME_CONFIG, SETTINGS, ANALYTICS)
 │   ├── navigation.ts             (NAV_LINKS)
-│   ├── pages.ts                  (PAGES)
+│   ├── pages.ts                  (PAGES, PAGES_ZH)
 │   ├── social.ts                 (SOCIALS, SOCIAL_ICONS)
 │   └── themes.ts                 (THEMES)
 ├── content/
@@ -201,34 +210,37 @@ src/
 │   ├── publications/             (publication entries — .md files)
 │   ├── talks/                    (talk entries — .md files)
 │   └── teaching/                 (teaching entries — .md files)
+├── content.config.ts             (Astro Content Layer collections & Zod schemas)
+├── i18n/
+│   └── translations.ts           (Bilingual UI labels)
 ├── layouts/
-│   ├── BaseLayout.astro          (main layout: sidebar + main content)
-│   ├── BaseDetail.astro          (detail page layout)
-│   ├── BaseListing.astro         (listing page layout)
-│   └── DevToolsLayout.astro      (dev tools standalone layout)
+│   ├── BaseLayout.astro          (main layout: sidebar + main content, SEO, conditional KaTeX)
+│   ├── BaseDetail.astro          (detail page layout + ScholarlyArticle JSON-LD)
+│   └── BaseListing.astro         (listing page layout)
 ├── pages/
 │   ├── index.astro               (home / about)
 │   ├── 404.astro
 │   ├── rss.xml.ts
 │   ├── cv/index.astro
-│   ├── dev-tools/                (theme visualizers etc.)
 │   ├── posts/                    ([...page].astro, [id].astro)
-│   ├── projects/                 (index.astro, [id].astro)
+│   ├── projects/                 ([...index].astro, [id].astro)
 │   ├── publications/             (index.astro, [id].astro)
-│   ├── tags/                     (index.astro, [tag].astro)
+│   ├── tags/                     ([...index].astro, [tag].astro)
 │   ├── talks/                    (index.astro, [id].astro)
 │   └── teaching/                 (index.astro, [id].astro)
 ├── styles/
-│   └── global.css                (all unified CSS classes, theme variables, animations)
+│   ├── global.css                (unified CSS classes, theme variables, animations)
+│   └── i18n.css                  (html[lang] bilingual visibility rules)
 ├── types/
 │   ├── index.ts                  (barrel export)
-│   ├── config.ts                 (SiteConfig, NavLink, etc.)
-│   ├── content.ts                (Bio, CV, Publication, etc.)
-│   ├── display.ts                (ListingItem, DetailItem, etc.)
+│   ├── config.ts                 (SiteConfig, SiteVerificationConfig, NavLink, etc.)
+│   ├── content.ts                (CollectionEntry-derived Bio, CV, Publication, etc.)
+│   ├── display.ts                (ListingItem, DetailItem)
 │   └── themes.ts                 (Theme, ThemeColors)
 └── utils/
-    ├── adapters.ts               (getListingItem, getDetailItem)
-    ├── readingTime.ts            (getReadingTime)
-    ├── tags.ts                   (getAllTags, getContentByTag)
+    ├── adapters.ts               (getListingItem, getDetailItem, hasLatexMath)
+    ├── response.ts               (notFound)
+    ├── tags.ts                   (slugifyTag, getAllTags, getContentByTag)
     ├── theme.ts                  (resolveThemes, themeToCSSVars)
-    └── url.ts                    (getBaseUrl, toBaseHref, resolveFaviconHref)
+    └── url.ts                    (getBaseUrl, getBasePath, toBaseHref, resolveFaviconHref)
+```

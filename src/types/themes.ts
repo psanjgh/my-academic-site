@@ -10,5 +10,3 @@ export interface ThemeColors {
 export interface Theme extends ThemeColors {
     isDark: boolean;
 }
-
-export type ThemeName = string;

@@ -1,75 +1,23 @@
-export interface Bio {
-    name: string;
-    avatar: string;
-    shortBio?: string;
-    shortBio_zh?: string;
-    institution?: string;
-}
+import type { CollectionEntry } from "astro:content";
 
-export interface CVItem {
-  institution: string;
-  period: string;
-  description: string;
-  description_zh?: string;
-}
+export type ContentCollectionName =
+    | "publications"
+    | "talks"
+    | "projects"
+    | "posts"
+    | "teaching";
 
-export interface EducationItem extends CVItem {
-  degree: string;
-  thesis?: string;
-}
+export type AnyContentEntry = CollectionEntry<ContentCollectionName>;
 
-export interface ExperienceItem extends CVItem {
-  role: string;
-}
+export type Bio = CollectionEntry<"bio">["data"];
 
-export interface AwardItem {
-  title: string;
-  from: string;
-  from_zh?: string;
-  year: string;
-  detail: string;
-  detail_zh?: string;
-}
+export type CV = CollectionEntry<"cv">["data"];
+export type ExperienceItem = NonNullable<CV["experience"]>[number];
+export type EducationItem = NonNullable<CV["education"]>[number];
+export type AwardItem = NonNullable<CV["awards"]>[number];
 
-export interface CV {
-  name: string;
-  title: string;
-  experience?: ExperienceItem[];
-  education?: EducationItem[];
-  awards?: AwardItem[];
-}
-
-export interface BasePage {
-  title: string;
-  description?: string;
-  tags: string[];
-}
-
-export interface Blog extends BasePage {
-  date: string;
-  author?: string;
-}
-
-export interface Project extends BasePage {
-  date: string;
-  external_url?: string;
-}
-
-export interface Publication extends BasePage {
-  date: string;
-  author?: string;
-  journal?: string;
-  external_url?: string;
-}
-
-export interface Talk extends BasePage {
-  date: string;
-  event?: string;
-  external_url?: string;
-}
-
-export interface Teaching extends BasePage {
-  date?: string;
-  institution?: string;
-  external_url?: string;
-}
+export type Post = CollectionEntry<"posts">["data"];
+export type Project = CollectionEntry<"projects">["data"];
+export type Publication = CollectionEntry<"publications">["data"];
+export type Talk = CollectionEntry<"talks">["data"];
+export type Teaching = CollectionEntry<"teaching">["data"];

@@ -1,21 +1,22 @@
 export type {
+    ContentCollectionName,
+    AnyContentEntry,
     Bio,
-    CVItem,
+    CV,
     EducationItem,
     ExperienceItem,
     AwardItem,
-    CV,
-    BasePage,
-    Blog,
+    Post,
     Project,
     Publication,
     Talk,
     Teaching,
 } from "./content";
 
-export type { DisplayLink, DisplayMeta, ListingItem, DetailItem } from "./display";
+export type { ListingItem, DetailItem } from "./display";
 
 export type {
+    SiteVerificationConfig,
     SiteConfig,
     ThemeConfig,
     SettingsConfig,
@@ -27,4 +28,4 @@ export type {
     SocialLink,
 } from "./config";
 
-export type { Theme, ThemeColors, ThemeName } from "./themes";
+export type { Theme, ThemeColors } from "./themes";

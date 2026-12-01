@@ -1,5 +1,5 @@
 import { THEME_CONFIG, THEMES } from "../config";
-import type { Theme } from "../types/themes";
+import type { Theme } from "../types";
 
 export interface ResolvedThemes {
     themeLight: Theme;
@@ -8,7 +8,6 @@ export interface ResolvedThemes {
 
 /**
  * Resolves the configured light and dark theme names to actual Theme objects.
- * Shared between BaseLayout and DevToolsLayout to avoid duplication.
  */
 export function resolveThemes(config: typeof THEME_CONFIG): ResolvedThemes {
     const lightKey = (config.themeLight.startsWith("light_")

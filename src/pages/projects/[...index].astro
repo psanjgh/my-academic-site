@@ -1,11 +1,10 @@
 ---
 import BaseListing from "../../layouts/BaseListing.astro";
 import { PAGES, PAGES_ZH } from "../../config";
-import { notFound } from "../../utils/response";
 
-const notFoundResponse = PAGES.projects.isActive === false ? notFound() : null;
-if (notFoundResponse) {
-    return notFoundResponse;
+export function getStaticPaths() {
+    if (PAGES.projects.isActive === false) return [];
+    return [{ params: { index: undefined } }];
 }
 ---
 

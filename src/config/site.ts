@@ -9,6 +9,10 @@ export const SITE: SiteConfig = {
     favicon: "/favicon.svg",
     lang: "en",
     twitterCard: "summary",
+    verification: {
+        google: "b5hHB0OZs694Q5cXDGtyvP9ZxBD8a-Q6LKr5KHpquRk",
+        bing: "3B9C5301A5EF4E636BA7E8FB07F11AB4",
+    },
 };
 
 export const THEME_CONFIG: ThemeConfig = {

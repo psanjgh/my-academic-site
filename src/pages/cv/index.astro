@@ -3,6 +3,7 @@ import { getEntry, render } from "astro:content";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Timeline from "../../components/ui/Timeline.astro";
 import { PAGES, PAGES_ZH } from "../../config";
+import { hasLatexMath } from "../../utils/adapters";
 import { notFound } from "../../utils/response";
 
 const notFoundResponse = PAGES.cv.isActive === false ? notFound() : null;
@@ -21,50 +22,27 @@ const {
     education = [],
     awards = [],
 } = cvEntry.data;
-
-const titleZhMap: Record<string, string> = {
-    "Graduate Teaching Assistant": "研究生助教",
-    "Learning Assistant": "学习助理",
-    "IT Audit Summer Intern": "IT 审计暑期实习生",
-    "Corporate & Financial Analyst Intern": "企业与金融分析师实习生",
-    "PhD in Physics": "物理学博士",
-    "Master (MSc) in Physics": "物理学硕士 (MSc)",
-    "Bachelor of Science in Physics and Mathematics": "物理与数学双学士",
-    "Conference Travel Support": "会议差旅资助",
-    "PhD Scholarship": "博士奖学金",
-    "Dean's List": "院长嘉许名单",
-};
-
-const instZhMap: Record<string, string> = {
-    "University of Edinburgh": "爱丁堡大学",
-    "University of Central Florida": "中佛罗里达大学",
-    "Imperial College London": "帝国理工学院",
-    "Deloitte (Hong Kong S.A.R.)": "德勤（香港）",
-    "Tongfang Kontafarma Holdings Ltd (Hong Kong S.A.R.)": "同方康泰（香港）",
-};
-
-function tz(en: string): string { return titleZhMap[en] || en; }
-function iz(en: string): string { return instZhMap[en] || en; }
+const hasMath = hasLatexMath(cvEntry.body);
 ---
 
-<BaseLayout title={PAGES.cv.title}>
+<BaseLayout title={PAGES.cv.title} hasMath={hasMath}>
     <header class="page-header">
         <h1 class="page-title">
-            <span class="lang-en">{PAGES.cv.title}</span>
-            <span class="lang-zh">{PAGES_ZH.cv?.title || '个人简历'}</span>
+            <span class="lang-en" lang="en">{PAGES.cv.title}</span>
+            <span class="lang-zh" lang="zh-CN">{PAGES_ZH.cv?.title || '个人简历'}</span>
         </h1>
         <p class="page-subtitle">
-            <span class="lang-en">{PAGES.cv.subtitle}</span>
-            <span class="lang-zh">{PAGES_ZH.cv?.subtitle || '学术背景与职业经历'}</span>
+            <span class="lang-en" lang="en">{PAGES.cv.subtitle}</span>
+            <span class="lang-zh" lang="zh-CN">{PAGES_ZH.cv?.subtitle || '学术背景与职业经历'}</span>
         </p>
     </header>
     <div class="container-narrow">
         <!-- English Sections -->
-        <div class="lang-en">
+        <div class="lang-en" lang="en">
             {experience.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">Professional & Teaching Experience</h2>
-                    <Timeline items={experience.map(exp => ({
+                    <Timeline items={experience.map((exp) => ({
                         title: exp.role,
                         subtitle: exp.institution,
                         period: exp.period,
@@ -75,7 +53,7 @@ function iz(en: string): string { return instZhMap[en] || en; }
             {education.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">Education</h2>
-                    <Timeline items={education.map(edu => ({
+                    <Timeline items={education.map((edu) => ({
                         title: edu.degree,
                         subtitle: edu.institution,
                         period: edu.period,
@@ -87,7 +65,7 @@ function iz(en: string): string { return instZhMap[en] || en; }
             {awards.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">Funding, Scholarships & Awards</h2>
-                    <Timeline items={awards.map(a => ({
+                    <Timeline items={awards.map((a) => ({
                         title: a.title,
                         subtitle: a.from,
                         period: a.year,
@@ -97,38 +75,41 @@ function iz(en: string): string { return instZhMap[en] || en; }
             )}
         </div>
         <!-- Chinese Sections -->
-        <div class="lang-zh">
+        <div class="lang-zh" lang="zh-CN">
             {experience.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">职业与教学经历</h2>
-                    <Timeline items={experience.map(exp => ({
-                        title: tz(exp.role),
-                        subtitle: iz(exp.institution),
-                        period: exp.period,
-                        description: ((exp as any).description_zh) || exp.description,
+                    <Timeline items={experience.map((exp) => ({
+                        title: exp.role_zh || exp.role,
+                        subtitle: exp.institution_zh || exp.institution,
+                        period: exp.period_zh || exp.period,
+                        description: exp.description_zh || exp.description,
                     }))} />
                 </section>
             )}
             {education.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">教育背景</h2>
-                    <Timeline items={education.map(edu => ({
-                        title: tz(edu.degree),
-                        subtitle: iz(edu.institution),
-                        period: edu.period,
-                        description: ((edu as any).description_zh) || edu.description,
-                        thesis: edu.thesis,
-                    }))} />
+                    <Timeline
+                        thesisLabel="学位论文"
+                        items={education.map((edu) => ({
+                            title: edu.degree_zh || edu.degree,
+                            subtitle: edu.institution_zh || edu.institution,
+                            period: edu.period_zh || edu.period,
+                            description: edu.description_zh || edu.description,
+                            thesis: edu.thesis_zh || edu.thesis,
+                        }))}
+                    />
                 </section>
             )}
             {awards.length > 0 && (
                 <section class="section">
                     <h2 class="section-title border-b border-border pb-2">奖学金与荣誉</h2>
-                    <Timeline items={awards.map(a => ({
-                        title: tz(a.title),
-                        subtitle: (a as any).from_zh || a.from,
+                    <Timeline items={awards.map((a) => ({
+                        title: a.title_zh || a.title,
+                        subtitle: a.from_zh || a.from,
                         period: a.year,
-                        description: (a as any).detail_zh || a.detail,
+                        description: a.detail_zh || a.detail,
                     }))} />
                 </section>
             )}

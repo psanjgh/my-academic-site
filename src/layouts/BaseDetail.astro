@@ -4,26 +4,27 @@ import BaseLayout from "./BaseLayout.astro";
 import BackLink from "../components/ui/BackLink.astro";
 import Tag from "../components/ui/Tag.astro";
 import Icon from "../components/ui/Icon.astro";
-import { getDetailItem } from "../utils/adapters";
+import { getDetailItem, hasLatexMath } from "../utils/adapters";
 import { notFound } from "../utils/response";
 import { SITE } from "../config";
+import type { AnyContentEntry, ContentCollectionName } from "../types";
 
 interface Props {
-    collection: "publications" | "talks" | "projects" | "posts" | "teaching";
+    collection: ContentCollectionName;
     id: string;
-    entry?: any;
+    entry?: AnyContentEntry;
 }
 
 const { collection, id, entry: entryProp } = Astro.props;
-const entry = (entryProp ?? (await getEntry(collection, id))) as any;
+const entry = (entryProp ?? (await getEntry(collection, id))) as AnyContentEntry | undefined;
 
-const notFoundResponse = !entry ? notFound(`The requested ${collection} entry "${id}" does not exist.`) : null;
-if (notFoundResponse) {
-    return notFoundResponse;
+if (!entry || entry.data.draft) {
+    return notFound(`The requested ${collection} entry "${id}" does not exist.`);
 }
 
 const { Content } = await render(entry);
 const detail = getDetailItem(entry, collection);
+const hasMath = hasLatexMath(entry.body);
 
 const meta = [];
 if (detail.date) meta.push({ label: "Date", value: detail.date, icon: "Calendar" });
@@ -34,11 +35,51 @@ if (detail.extraInput) {
     meta.push({ label, value: detail.extraInput, icon });
 }
 
-const description = entry.data.description || detail.description || SITE.desc;
-const ogImage = entry.data.image || SITE.ogImage;
+const entryData = entry.data as Record<string, any>;
+const description = entryData.description || detail.description || SITE.desc;
+const ogImage = entryData.image || SITE.ogImage;
+
+const structuredData =
+    collection === "publications"
+        ? {
+              "@context": "https://schema.org",
+              "@type": "ScholarlyArticle",
+              headline: detail.title,
+              name: detail.title,
+              author: (entryData.author
+                  ? String(entryData.author)
+                        .split(";")
+                        .map((a: string) => a.replace(/†/g, "").trim())
+                        .filter(Boolean)
+                  : [SITE.author]
+              ).map((name: string) => ({
+                  "@type": "Person",
+                  name,
+              })),
+              ...(entryData.date ? { datePublished: entryData.date } : {}),
+              ...(entryData.journal
+                  ? {
+                        isPartOf: {
+                            "@type": "Periodical",
+                            name: entryData.journal,
+                        },
+                    }
+                  : {}),
+              ...(detail.externalUrl ? { sameAs: detail.externalUrl } : {}),
+              description,
+              url: new URL(Astro.url.pathname, Astro.site || SITE.website).toString(),
+          }
+        : undefined;
 ---
 
-<BaseLayout title={detail.title} description={description} ogImage={ogImage} ogType="article">
+<BaseLayout
+    title={detail.title}
+    description={description}
+    ogImage={ogImage}
+    ogType="article"
+    hasMath={hasMath}
+    structuredData={structuredData}
+>
     <div class="flex justify-between items-center mb-4">
         <BackLink href={detail.backHref} label={collection} />
         {detail.externalUrl && (

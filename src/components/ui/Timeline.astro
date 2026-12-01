@@ -9,9 +9,10 @@ export interface TimelineItemData {
 
 interface Props {
     items: TimelineItemData[];
+    thesisLabel?: string;
 }
 
-const { items } = Astro.props;
+const { items, thesisLabel = "Thesis" } = Astro.props;
 ---
 
 <div class="timeline flex flex-col">
@@ -41,7 +42,7 @@ const { items } = Astro.props;
                     )}
                     {item.thesis && (
                         <div class="body italic mt-2 opacity-80">
-                            Thesis: {item.thesis}
+                            {thesisLabel}: {item.thesis}
                         </div>
                     )}
                 </div>

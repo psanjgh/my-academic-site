@@ -1,13 +1,6 @@
-import type { PagesConfig } from "../types";
+import type { PageConfig, PagesConfig } from "../types";
 
-// Bilingual page config (original fields stay in English, _zh suffix for Chinese)
-interface BilingualPageConfig {
-    title: string;
-    subtitle: string;
-    isActive: boolean;
-}
-
-const pages: Record<string, BilingualPageConfig> = {
+const pages: Record<string, PageConfig> = {
     home: {
         title: "About Me",
         subtitle: "",

@@ -4,8 +4,8 @@ import { SITE, PAGES } from "../config";
 import { toBaseHref } from "../utils/url";
 
 export async function GET(context: any) {
-    const posts = PAGES.blog.isActive !== false ? await getCollection("posts") : [];
-    const publications = PAGES.publications.isActive !== false ? await getCollection("publications") : [];
+    const posts = PAGES.blog.isActive !== false ? await getCollection("posts", ({ data }) => !data.draft) : [];
+    const publications = PAGES.publications.isActive !== false ? await getCollection("publications", ({ data }) => !data.draft) : [];
 
     const items = [
         ...posts.map((post: any) => ({

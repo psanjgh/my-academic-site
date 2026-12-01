@@ -12,7 +12,7 @@ import "@fontsource/inter/latin-700.css";
 import "@fontsource/inter/latin-800.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
-import "katex/dist/katex.min.css";
+import katexCssHref from "katex/dist/katex.min.css?url";
 import "../styles/global.css";
 import "../styles/i18n.css";
 
@@ -26,6 +26,8 @@ interface Props {
     ogType?: "website" | "article";
     robots?: "index, follow" | "noindex, nofollow";
     twitterCard?: "summary" | "summary_large_image";
+    hasMath?: boolean;
+    structuredData?: Record<string, unknown>;
 }
 
 const {
@@ -35,6 +37,8 @@ const {
     ogType = "website",
     robots = "index, follow",
     twitterCard = SITE.twitterCard || "summary",
+    hasMath = false,
+    structuredData,
 } = Astro.props;
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site || SITE.website);
@@ -44,7 +48,7 @@ const ogImageUrl = new URL(ogImage, Astro.site || SITE.website).toString();
 const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
 const pageTitle = title === SITE.title || title.includes(siteSuffix) ? title : `${title} | ${siteSuffix}`;
 
-const jsonLd = {
+const jsonLd = structuredData ?? {
     "@context": "https://schema.org",
     "@type": "Person",
     name: SITE.author,
@@ -65,11 +69,17 @@ const jsonLd = {
         <!-- Robots / Indexing -->
         <meta name="robots" content={robots} />
 
-        <!-- Google Search Console Verification -->
-        <meta name="google-site-verification" content="b5hHB0OZs694Q5cXDGtyvP9ZxBD8a-Q6LKr5KHpquRk" />
-
-        <!-- Bing Webmaster Tools Verification -->
-        <meta name="msvalidate.01" content="3B9C5301A5EF4E636BA7E8FB07F11AB4" />
+        <!-- Search Engine Verification -->
+        {
+            SITE.verification?.google && (
+                <meta name="google-site-verification" content={SITE.verification.google} />
+            )
+        }
+        {
+            SITE.verification?.bing && (
+                <meta name="msvalidate.01" content={SITE.verification.bing} />
+            )
+        }
 
         <!-- RSS Feed Auto-discovery -->
         {
@@ -77,6 +87,8 @@ const jsonLd = {
                 <link rel="alternate" type="application/rss+xml" title="RSS" href={toBaseHref("/rss.xml")} />
             )
         }
+
+        {hasMath && <link rel="stylesheet" href={katexCssHref} />}
 
         <style is:global define:vars={themeVars}>
             :root {
@@ -110,20 +122,20 @@ const jsonLd = {
 
         <!-- Open Graph / Facebook -->
         <meta property="og:type" content={ogType} />
-        <meta property="og:url" content={Astro.url} />
-        <meta property="og:title" content={title} />
+        <meta property="og:url" content={canonicalURL} />
+        <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={description} />
         <meta property="og:image" content={ogImageUrl} />
 
         <!-- Twitter -->
         <meta property="twitter:card" content={twitterCard} />
-        <meta property="twitter:url" content={Astro.url} />
-        <meta property="twitter:title" content={title} />
+        <meta property="twitter:url" content={canonicalURL} />
+        <meta property="twitter:title" content={pageTitle} />
         <meta property="twitter:description" content={description} />
         <meta property="twitter:image" content={ogImageUrl} />
 
         <!-- Structured Data (JSON-LD) -->
-        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
 
         <ClientRouter />
 

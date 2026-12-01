@@ -5,7 +5,7 @@ import { PAGES } from "../../config";
 
 export async function getStaticPaths() {
     if (PAGES.projects.isActive === false) return [];
-    const projects = await getCollection("projects");
+    const projects = await getCollection("projects", ({ data }) => !data.draft);
     return projects.map((project: any) => ({
         params: { id: project.id },
         props: { project },

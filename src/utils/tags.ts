@@ -1,9 +1,16 @@
 import { getCollection } from 'astro:content';
 import { PAGES } from '../config';
+import type { AnyContentEntry, ContentCollectionName } from '../types';
 
-async function getActiveCollections() {
-    const collections: Record<string, any[]> = {};
-    const map: Record<string, keyof typeof PAGES> = {
+async function getActiveCollections(): Promise<Record<ContentCollectionName, AnyContentEntry[]>> {
+    const collections: Record<ContentCollectionName, AnyContentEntry[]> = {
+        publications: [],
+        talks: [],
+        projects: [],
+        posts: [],
+        teaching: [],
+    };
+    const map: Record<ContentCollectionName, keyof typeof PAGES> = {
         publications: 'publications',
         talks: 'talks',
         projects: 'projects',
@@ -11,15 +18,13 @@ async function getActiveCollections() {
         teaching: 'teaching',
     };
 
-    for (const [col, pageKey] of Object.entries(map)) {
-        if ((PAGES as any)[pageKey]?.isActive !== false) {
+    for (const [col, pageKey] of Object.entries(map) as [ContentCollectionName, keyof typeof PAGES][]) {
+        if (PAGES[pageKey]?.isActive !== false) {
             try {
-                collections[col] = await getCollection(col as any);
+                collections[col] = await getCollection(col, ({ data }) => !data.draft);
             } catch {
                 collections[col] = [];
             }
-        } else {
-            collections[col] = [];
         }
     }
     return collections;
@@ -58,26 +63,26 @@ export async function getAllTags() {
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-export async function getContentByTag(tag: string) {
+export async function getContentByTag(tag: string): Promise<AnyContentEntry[]> {
     const targetSlug = slugifyTag(tag);
 
     const { publications, talks, projects, posts, teaching }
         = await getActiveCollections();
 
-    const filterFn = (entry: any) => {
-        const entryTags = (entry.data as any).tags || [];
+    const filterFn = (entry: AnyContentEntry) => {
+        const entryTags = entry.data.tags || [];
         return entryTags.some((t: string) => slugifyTag(t) === targetSlug);
     };
 
     return [
-        ...publications.filter(filterFn).map(e => ({ ...e, collection: 'publications' })),
-        ...talks.filter(filterFn).map(e => ({ ...e, collection: 'talks' })),
-        ...projects.filter(filterFn).map(e => ({ ...e, collection: 'projects' })),
-        ...posts.filter(filterFn).map(e => ({ ...e, collection: 'posts' })),
-        ...teaching.filter(filterFn).map(e => ({ ...e, collection: 'teaching' })),
+        ...publications.filter(filterFn),
+        ...talks.filter(filterFn),
+        ...projects.filter(filterFn),
+        ...posts.filter(filterFn),
+        ...teaching.filter(filterFn),
     ].sort((a, b) => {
-        const dateA = new Date((a.data as any).date || 0);
-        const dateB = new Date((b.data as any).date || 0);
+        const dateA = new Date(a.data.date || 0);
+        const dateB = new Date(b.data.date || 0);
         return dateB.getTime() - dateA.getTime();
     });
 }

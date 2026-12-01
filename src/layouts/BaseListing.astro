@@ -5,22 +5,28 @@ import BaseItemCard from "../components/ui/BaseItemCard.astro";
 import { getListingItem } from "../utils/adapters";
 import { toBaseHref } from "../utils/url";
 
+import type { AnyContentEntry, ContentCollectionName } from "../types";
+
 interface Props {
-    collection: "publications" | "talks" | "projects" | "posts" | "teaching" | "all";
+    collection: ContentCollectionName | "all";
     title: string;
     subtitle?: string;
     titleZh?: string;
     subtitleZh?: string;
-    entries?: any[];
+    entries?: AnyContentEntry[];
     page?: any;
 }
 
 const { collection, title, subtitle, titleZh, subtitleZh, entries: manualEntries, page } = Astro.props;
 
-let entries = manualEntries || (collection !== "all" ? await getCollection(collection as any) : []);
+let entries: AnyContentEntry[] =
+    manualEntries ||
+    (collection !== "all"
+        ? await getCollection(collection, ({ data }) => !data.draft)
+        : []);
 if (page) entries = page.data;
 
-const sortedEntries = [...entries].sort((a: any, b: any) => {
+const sortedEntries = [...entries].sort((a, b) => {
     const dateA = a.data.date ? new Date(a.data.date).getTime() : 0;
     const dateB = b.data.date ? new Date(b.data.date).getTime() : 0;
     if (dateB !== dateA) return dateB - dateA;
@@ -31,8 +37,8 @@ const sortedEntries = [...entries].sort((a: any, b: any) => {
 <BaseLayout title={title}>
     {(title || subtitle) && (
         <header class="page-header">
-            {title && <h1 class="page-title"><span class="lang-en">{title}</span><span class="lang-zh">{titleZh || title}</span></h1>}
-            {subtitle && <p class="page-subtitle"><span class="lang-en">{subtitle}</span><span class="lang-zh">{subtitleZh || subtitle}</span></p>}
+            {title && <h1 class="page-title"><span class="lang-en" lang="en">{title}</span><span class="lang-zh" lang="zh-CN">{titleZh || title}</span></h1>}
+            {subtitle && <p class="page-subtitle"><span class="lang-en" lang="en">{subtitle}</span><span class="lang-zh" lang="zh-CN">{subtitleZh || subtitle}</span></p>}
         </header>
     )}
 

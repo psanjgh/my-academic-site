@@ -6,7 +6,7 @@ shortBio_zh: "爱丁堡大学物理学博士研究生 | 计算磁学与自旋电
 institution: "University of Edinburgh, UK"
 ---
 
-<div class="lang-en">
+<div class="lang-en" lang="en">
 
 I am a PhD candidate in Condensed Matter Physics at the University of Edinburgh, working in the group of Professor Elton J. G. Santos. My research bridges the gap between theoretical models and experimental findings to unlock the potential of 2D van der Waals (vdW) magnetic materials for energy-efficient spintronic applications.
 
@@ -32,7 +32,7 @@ My core research focus includes: **Computational Magnetism**, **2D van der Waals
 
 </div>
 
-<div class="lang-zh">
+<div class="lang-zh" lang="zh-CN">
 
 我是爱丁堡大学凝聚态物理专业的博士研究生，在 Elton J. G. Santos 教授课题组从事凝聚态理论研究。我的研究致力于弥合理论模型与实验发现之间的鸿沟，探索二维范德瓦尔斯（vdW）磁性材料在低功耗自旋电子学中的潜在应用。
 

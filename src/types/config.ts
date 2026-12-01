@@ -1,3 +1,8 @@
+export interface SiteVerificationConfig {
+    google?: string;
+    bing?: string;
+}
+
 export interface SiteConfig {
     website: string;
     author: string;
@@ -7,6 +12,7 @@ export interface SiteConfig {
     favicon: string;
     lang: string;
     twitterCard?: "summary" | "summary_large_image";
+    verification?: SiteVerificationConfig;
 }
 
 export interface ThemeConfig {
