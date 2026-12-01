@@ -4,7 +4,7 @@ export const THEMES: Record<string, Theme> = {
     light_default: {
         background: "#f9fafb",
         foreground: "#111827",
-        accent: "#3b82f6",
+        accent: "#2563eb",
         muted: "#6b7280",
         border: "#e5e7eb",
         surface: "#f9fafb",
@@ -14,7 +14,7 @@ export const THEMES: Record<string, Theme> = {
         background: "#212737",
         foreground: "#eaedf3",
         accent: "#ff6b01",
-        muted: "#343f60",
+        muted: "#94a3b8",
         border: "#ab4b08",
         surface: "#212737",
         isDark: true,
@@ -33,7 +33,7 @@ export const THEMES: Record<string, Theme> = {
         background: '#241f1c',
         surface: '#241f1c',
         foreground: '#e6dfd3',
-        muted: '#8a7d71',
+        muted: '#9e9083',
         border: '#3d342d',
         accent: '#d97757',
     }
