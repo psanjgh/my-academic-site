@@ -1,7 +1,16 @@
 {
   "name": "academic-portfolio-astro",
+  "private": true,
   "type": "module",
   "version": "0.0.1",
+  "description": "Personal academic portfolio and research website of PeiYu Cai, built with Astro 6 and Tailwind CSS v4.",
+  "author": "PeiYu Cai",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://peiyucai.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/psanjgh/my-academic-site.git"
+  },
   "engines": {
     "node": ">=22.12.0"
   },

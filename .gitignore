@@ -3,8 +3,11 @@ dist/
 # generated types
 .astro/
 
-# dependencies
+# dependencies and caches
 node_modules/
+.npm/
+.unlighthouse/
+*.tsbuildinfo
 
 # logs
 npm-debug.log*
@@ -12,19 +15,24 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-
 # environment variables
 .env
-.env.production
+.env.*
+!.env.example
 
-# macOS-specific files
+# OS metadata files
 .DS_Store
+Thumbs.db
+Desktop.ini
 
-# jetbrains setting folder
+# editor directories and local settings
 .idea/
+*.swp
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
 
 # wrangler files
 .wrangler
 .dev.vars*
 !.dev.vars.example
-!.env.example
