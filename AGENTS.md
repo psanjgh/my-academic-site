@@ -3,7 +3,7 @@
 ## Environment & Shell
 - OS: Windows (Native PowerShell)
 - Shell Syntax: Use native PowerShell commands or cross-platform npm scripts; avoid Unix-specific shell chaining (e.g., `&&` in older PowerShell sessions) or POSIX-only binaries.
-- Node.js Requirement: >= 22.12.0
+- Node.js Requirement: >= 22.23.4
 
 ## Commands
 - `npm run dev` - Start development server

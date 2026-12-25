@@ -6,7 +6,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 
 ## Tech Stack
 
-- **Framework**: [Astro 6](https://astro.build/) (`output: "static"`, Content Layer `glob` collections with Zod validation, and `<ClientRouter />` View Transitions)
+- **Framework**: [Astro 7](https://astro.build/) (`output: "static"`, Content Layer `glob` collections with Zod validation, and `<ClientRouter />` View Transitions)
 - **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) via `@tailwindcss/vite`, paired with CSS custom-property light and dark themes (`src/styles/global.css`)
 - **Typography**: Self-hosted `Inter` and `JetBrains Mono` (`@fontsource/inter`, `@fontsource/jetbrains-mono`)
 - **Mathematics**: Build-time LaTeX rendering with `remark-math` and `rehype-katex`, with conditional KaTeX stylesheet loading on pages containing math expressions
@@ -43,7 +43,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 
 ### Prerequisites
 
-- **Node.js** `>= 22.12.0`
+- **Node.js** `>= 22.23.4`
 - **npm** (uses `package-lock.json`)
 
 ### Commands
