@@ -5,6 +5,16 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "katex"
+        versions: [">=0.17.0"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
