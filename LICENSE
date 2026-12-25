@@ -1,6 +1,17 @@
+This repository contains two distinct categories of material governed by separate license terms:
+(1) Software Source Code and Layout Scripts (MIT License)
+(2) Personal Content and Media (All Rights Reserved)
+
+================================================================================
+Part 1: Software Source Code and Layout Scripts (MIT License)
+================================================================================
+
+This MIT License applies to all Astro layouts and components, TypeScript modules, configuration scripts, stylesheets, UI icons, and build tooling in this repository. It does not apply to the personal content and media specified in Part 2.
+
 MIT License
 
 Copyright (c) 2026 Rubén Gijón
+Copyright (c) 2026 PeiYu Cai
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +30,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+Part 2: Personal Content and Media (All Rights Reserved)
+================================================================================
+
+Copyright (c) 2026 PeiYu Cai. All rights reserved.
+
+All personal, biographical, and academic materials in this repository, including but not limited to:
+- Markdown documents and frontmatter metadata under `src/content/` (biography, curriculum vitae, publication notes, talk abstracts, teaching descriptions, blog posts, and project write-ups)
+- Personal photographs and portrait images (`src/assets/images/peiyu.jpg` and `public/ogImage.jpg`)
+
+are the exclusive property of PeiYu Cai and are NOT licensed under the MIT License. No part of these personal materials may be copied, redistributed, modified, republished, or used to misrepresent authorship or identity without prior written permission from PeiYu Cai.
