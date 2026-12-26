@@ -8,7 +8,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 
 - **Framework**: [Astro 7](https://astro.build/) (`output: "static"`, Content Layer `glob` collections with Zod validation, and `<ClientRouter />` View Transitions)
 - **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) via `@tailwindcss/vite`, paired with CSS custom-property light and dark themes (`src/styles/global.css`)
-- **Typography**: Self-hosted `Inter` and `JetBrains Mono` (`@fontsource/inter`, `@fontsource/jetbrains-mono`)
+- **Typography**: Self-hosted `Inter` (with `400` body preload) and `JetBrains Mono` (`@fontsource/inter`, `@fontsource/jetbrains-mono`)
 - **Mathematics**: Build-time LaTeX rendering with `remark-math` and `rehype-katex`, with conditional KaTeX stylesheet loading on pages containing math expressions
 - **SEO & Metadata**: `@astrojs/sitemap`, canonical URLs, Open Graph / Twitter metadata, and Schema.org JSON-LD (`Person` and `ScholarlyArticle`)
 - **Type Checking**: TypeScript (`astro/tsconfigs/strict`) and `@astrojs/check`
@@ -20,7 +20,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 ├── .github/
 │   ├── dependabot.yml       # Automated dependency and GitHub Actions update checks
 │   └── workflows/ci.yml     # Read-only typecheck and production build verification
-├── public/                  # Static root assets (favicon, ogImage, robots.txt, Cloudflare _redirects & .assetsignore)
+├── public/                  # Static root assets (favicon, ogImage, robots.txt, Cloudflare _headers, _redirects & .assetsignore)
 ├── src/
 │   ├── assets/              # Central SVG icon loader (icons.ts, icons/*.svg) and optimized portrait image
 │   ├── components/          # Structural layout components (layout/) and reusable UI primitives (ui/)
@@ -31,7 +31,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 │   ├── pages/               # File-based Astro routes
 │   ├── styles/              # Layered Tailwind v4 design tokens (global.css) and locale visibility rules (i18n.css)
 │   ├── types/               # TypeScript interfaces and CollectionEntry-derived types
-│   ├── utils/               # Content adapters, LaTeX math detection, theme resolution, and URL helpers
+│   ├── utils/               # Content adapters, LaTeX math detection, 404 response, theme, and URL helpers
 │   └── content.config.ts    # Content Layer glob loaders and Zod frontmatter schemas
 ├── LICENSE                  # Dual-boundary MIT code license and personal content copyright notice
 ├── astro.config.mjs         # Astro, unified Markdown/KaTeX, Tailwind v4 Vite plugin, and sitemap configuration
@@ -67,8 +67,8 @@ npm run preview
 
 ## Deployment & Continuous Integration
 
-- **Production Hosting**: Deployed as a static site on **Cloudflare Pages** from the `main` branch using the build command `npm run typecheck && npm run build` and output directory `dist`. Redirect rules and asset exclusions are configured in `public/_redirects` and `public/.assetsignore`.
-- **GitHub Actions CI**: `.github/workflows/ci.yml` runs read-only verification (`npm ci`, `npm run typecheck`, and `npm run build`) on pushes to `main` and pull requests. It performs no deployment steps so it never conflicts with Cloudflare Pages builds.
+- **Production Hosting**: Deployed as a static site on **Cloudflare Pages** from the `main` branch using the build command `npm run typecheck && npm run build` and output directory `dist`. Security headers, redirect rules, and asset exclusions are configured in `public/_headers`, `public/_redirects`, and `public/.assetsignore`.
+- **GitHub Actions CI**: `.github/workflows/ci.yml` runs read-only verification (`npm ci`, `npm run typecheck`, and `npm run build` on Node.js 24) on pushes to `main` and pull requests. It performs no deployment steps so it never conflicts with Cloudflare Pages builds.
 
 ## Acknowledgments
 

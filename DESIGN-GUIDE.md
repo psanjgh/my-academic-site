@@ -2,7 +2,7 @@
 
 ## Design Philosophy
 
-Follows this core aesthetic principles: **clean, minimal, content-first**. The design should never compete with the content-everything exists to serve readability.
+Core aesthetic principles are **clean, minimal, and content-first**. The design never competes with the content; every element exists to serve readability.
 
 Inspired by [AstroPaper](https://github.com/satnaing/astro-paper).
 
@@ -10,7 +10,7 @@ Inspired by [AstroPaper](https://github.com/satnaing/astro-paper).
 
 ## Unified CSS Class System
 
-All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed in components.
+All styles are defined in `src/styles/global.css`. No inline `<style>` allowed in components.
 
 ### Typography Classes
 | Class | Description |
@@ -24,6 +24,9 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | Class | Description |
 |-------|-------------|
 | `container-narrow` | Max-width 800px |
+| `page-header` / `page-title` / `page-subtitle` | Page header block, 1.5rem 800-weight heading, and muted subtitle |
+| `section` / `section-title` | Section wrapper and 1.2rem 700-weight heading |
+| `item-list` | Vertical card stack (`gap: 2rem`) |
 
 ### Component Classes
 | Class | Description |
@@ -38,6 +41,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | `btn-icon` | Icon-only circular button |
 | `social-link` | Social icon links |
 | `link` | Text link with underline |
+| `back-link` | Muted back-navigation link |
 
 ### Layout Section Classes
 | Class | Description |
@@ -106,14 +110,14 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Typography
 
 ### Font Stack
-- **Body/Headings:** Inter (Latin subset via `@fontsource/inter`)
-- **Code/Tags/Metadata:** JetBrains Mono (Latin subset via `@fontsource/jetbrains-mono`)
-- No external web fonts—self-host via fontsource packages
+- **UI/Body/Headings/Tags/Metadata:** Inter (Latin subset via `@fontsource/inter`, `400` weight preloaded in `BaseLayout.astro`)
+- **Inline & Block Code:** JetBrains Mono (Latin subset via `@fontsource/jetbrains-mono`)
+- Self-hosted via Fontsource packages (no external font requests)
 
 ### Hierarchy
-- **Page title:** 1.5rem, font-weight 800, letter-spacing -0.02em, line-height 1.2
-- **Section heading (h2):** 1.25rem, font-weight 700, border-bottom 1px solid border
-- **Body text:** 0.95rem, line-height 1.65, opacity 0.92
+- **Page title (`h1` / `.page-title`):** 1.5rem, font-weight 800, letter-spacing -0.02em, line-height 1.2
+- **Section heading (`h2` / `.section-title` / `.prose h2`):** 1.25rem base (`1.2rem` in sections/prose), font-weight 700 (bottom border added locally on `/cv/` via `border-b border-border`)
+- **Body text:** 0.95rem (1rem in `.prose`), line-height 1.65-1.7, opacity 0.92
 
 ---
 
@@ -154,7 +158,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 
 ## Implementation Notes
 
-- **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; routing and asset exclusions live in `public/_redirects` and `public/.assetsignore`.
+- **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; security headers, redirects, and asset exclusions live in `public/_headers`, `public/_redirects`, and `public/.assetsignore`.
 - **No `<style>` in `.astro` files.** All styles live in `src/styles/global.css` or via Tailwind utility classes.
 - **Tailwind v4 & Cascade Layers:** Bundled via `@tailwindcss/vite` (no `tailwind.config.js`). Custom rules in `src/styles/global.css` are scoped inside `@layer base` and `@layer components` so `@layer utilities` always takes precedence cleanly.
 - Use CSS variables (e.g., `var(--foreground)`, `var(--accent)`) for theming.
@@ -164,7 +168,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Directory Overview
 
 ```
-public/          Static root files, Cloudflare _redirects & .assetsignore
+public/          Static root files, Cloudflare _headers, _redirects & .assetsignore
 src/
 ├── assets/      Central SVG icon registry (icons.ts) & astro:assets images
 ├── components/  Layout sections (layout/) & reusable UI primitives (ui/)
@@ -175,5 +179,5 @@ src/
 ├── pages/       Astro file-based routes
 ├── styles/      Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
 ├── types/       TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
-└── utils/       Content adapters, theme resolution, and base-URL utilities
+└── utils/       Content adapters, 404 response, theme resolution, and base-URL utilities
 ```

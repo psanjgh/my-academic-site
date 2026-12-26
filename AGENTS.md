@@ -30,11 +30,11 @@
 
 ## Content Authoring Rules
 - Inspect existing `.md` files and `src/content.config.ts` (`src/types/content.ts`) to mirror frontmatter fields and ISO `YYYY-MM-DD` date formatting before creating new entries.
-- Keep author strings compatible with `src/utils/adapters.ts` (`PeiYu Cai` / `PeiYu Cai†`), store CV/bio Chinese translations in frontmatter `*_zh` fields (never hardcoded JS lookup maps), and keep chemical formulas as plain ASCII in titles/frontmatter or KaTeX `$...$` in Markdown prose (never Unicode subscripts).
+- Keep author strings compatible with `src/utils/adapters.ts` (`PeiYu Cai` / `PeiYu Cai†`), store CV/bio Chinese translations in frontmatter `*_zh` fields (never hardcoded JS lookup maps), and format chemical/symmetry subscripts as plain ASCII in titles/frontmatter, semantic HTML `<sub>`/`<sup>` on math-free pages (`bio.md`, `cv.md`) to avoid loading KaTeX, or KaTeX `$...$` in math-enabled publication prose (never Unicode subscripts).
 - Never run `git commit` or destructive git commands; present generated content for user verification.
 
 ## Build & Tech Stack Notes
-- Hosted on **Cloudflare Pages** (build command: `npm run typecheck && npm run build`); Cloudflare asset exclusions and redirects live in `public/.assetsignore` and `public/_redirects`.
+- Hosted on **Cloudflare Pages** (Node 24, build command: `npm run typecheck && npm run build`, read-only CI in `.github/workflows/ci.yml`); security headers, redirects, and asset exclusions live in `public/_headers`, `public/_redirects`, and `public/.assetsignore`.
 - Tailwind CSS v4 is bundled via `@tailwindcss/vite` (no `tailwind.config.js` exists).
 - LaTeX math is rendered at build time using `remark-math` and `rehype-katex`; KaTeX stylesheet is loaded conditionally via `BaseLayout`'s `hasMath` prop.
 - Analytics provider: GA4 (`ga4Id`), configured in `src/config/site.ts`.
