@@ -1,9 +1,9 @@
 ---
-import { SITE, THEME_CONFIG, SETTINGS, ANALYTICS } from "../config";
+import { SITE, THEME_CONFIG, ANALYTICS } from "../config";
 import { ClientRouter } from "astro:transitions";
 import LeftSidebar from "../components/layout/LeftSidebar.astro";
 import RightMain from "../components/layout/RightMain.astro";
-import { resolveFaviconHref, toBaseHref } from "../utils/url";
+import { resolveFaviconHref } from "../utils/url";
 import { resolveThemes, themeToCSSVars } from "../utils/theme";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
@@ -83,13 +83,6 @@ const jsonLd = structuredData ?? {
             )
         }
 
-        <!-- RSS Feed Auto-discovery -->
-        {
-            SETTINGS.showRSSInFooter && (
-                <link rel="alternate" type="application/rss+xml" title="RSS" href={toBaseHref("/rss.xml")} />
-            )
-        }
-
         {hasMath && <link rel="stylesheet" href={katexCssHref} />}
 
         <!-- Canonical URL -->
@@ -121,24 +114,14 @@ const jsonLd = structuredData ?? {
         <ClientRouter />
 
         {
-            (ANALYTICS.umami?.websiteId || ANALYTICS.ga4Id) && (
+            ANALYTICS.ga4Id && (
                 <script is:inline define:vars={{
-                    umamiId: ANALYTICS.umami?.websiteId,
-                    umamiSrc: ANALYTICS.umami?.src,
                     ga4Id: ANALYTICS.ga4Id
                 }}>
                     let analyticsLoaded = false;
                     const loadAnalytics = () => {
                         if (analyticsLoaded) return;
                         analyticsLoaded = true;
-
-                        if (umamiId && umamiSrc) {
-                            const script = document.createElement('script');
-                            script.src = umamiSrc;
-                            script.defer = true;
-                            script.setAttribute('data-website-id', umamiId);
-                            document.head.appendChild(script);
-                        }
 
                         if (ga4Id) {
                             const script1 = document.createElement('script');

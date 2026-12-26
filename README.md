@@ -10,7 +10,7 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 - **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) via `@tailwindcss/vite`, paired with CSS custom-property light and dark themes (`src/styles/global.css`)
 - **Typography**: Self-hosted `Inter` and `JetBrains Mono` (`@fontsource/inter`, `@fontsource/jetbrains-mono`)
 - **Mathematics**: Build-time LaTeX rendering with `remark-math` and `rehype-katex`, with conditional KaTeX stylesheet loading on pages containing math expressions
-- **SEO & Feeds**: `@astrojs/sitemap`, `@astrojs/rss` (`/rss.xml`), canonical URLs, Open Graph / Twitter metadata, and Schema.org JSON-LD (`Person` and `ScholarlyArticle`)
+- **SEO & Metadata**: `@astrojs/sitemap`, canonical URLs, Open Graph / Twitter metadata, and Schema.org JSON-LD (`Person` and `ScholarlyArticle`)
 - **Type Checking**: TypeScript (`astro/tsconfigs/strict`) and `@astrojs/check`
 
 ## Directory Structure
@@ -25,13 +25,13 @@ The site presents bilingual (`en` / `zh-CN`) academic biographical notes, peer-r
 │   ├── assets/              # Central SVG icon loader (icons.ts, icons/*.svg) and optimized portrait image
 │   ├── components/          # Structural layout components (layout/) and reusable UI primitives (ui/)
 │   ├── config/              # Site metadata, section toggles, navigation, social links, and theme palettes
-│   ├── content/             # Markdown singletons (bio.md, cv.md) and collections (publications, talks, teaching, posts, projects)
+│   ├── content/             # Markdown singletons (bio.md, cv.md) and collections (publications, talks, teaching, projects)
 │   ├── i18n/                # Bilingual English / Simplified Chinese UI label dictionary
 │   ├── layouts/             # BaseLayout, BaseListing, and BaseDetail page templates
-│   ├── pages/               # File-based Astro routes and /rss.xml endpoint
+│   ├── pages/               # File-based Astro routes
 │   ├── styles/              # Layered Tailwind v4 design tokens (global.css) and locale visibility rules (i18n.css)
 │   ├── types/               # TypeScript interfaces and CollectionEntry-derived types
-│   ├── utils/               # Content adapters, LaTeX math detection, tag helpers, theme resolution, and URL helpers
+│   ├── utils/               # Content adapters, LaTeX math detection, theme resolution, and URL helpers
 │   └── content.config.ts    # Content Layer glob loaders and Zod frontmatter schemas
 ├── LICENSE                  # Dual-boundary MIT code license and personal content copyright notice
 ├── astro.config.mjs         # Astro, unified Markdown/KaTeX, Tailwind v4 Vite plugin, and sitemap configuration

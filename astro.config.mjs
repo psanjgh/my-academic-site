@@ -35,9 +35,7 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const pathname = new URL(page).pathname;
-        if (PAGES.tags.isActive === false && (pathname === '/tags' || pathname.startsWith('/tags/'))) return false;
         if (PAGES.projects.isActive === false && (pathname === '/projects' || pathname.startsWith('/projects/'))) return false;
-        if (PAGES.blog.isActive === false && (pathname === '/posts' || pathname.startsWith('/posts/'))) return false;
         if (PAGES.publications.isActive === false && (pathname === '/publications' || pathname.startsWith('/publications/'))) return false;
         if (PAGES.talks.isActive === false && (pathname === '/talks' || pathname.startsWith('/talks/'))) return false;
         if (PAGES.teaching.isActive === false && (pathname === '/teaching' || pathname.startsWith('/teaching/'))) return false;

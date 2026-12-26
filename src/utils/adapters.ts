@@ -70,6 +70,6 @@ export function getDetailItem(
     
     return {
         ...listing,
-        backHref: collection === 'posts' ? '/posts' : `/${collection}`,
+        backHref: `/${collection}`,
     };
 }

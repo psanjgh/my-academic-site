@@ -1,11 +1,9 @@
 ---
-import { SITE, THEME_CONFIG, SETTINGS } from "../../config";
-import { toBaseHref } from "../../utils/url";
+import { SITE, THEME_CONFIG } from "../../config";
 import Icon from "../ui/Icon.astro";
 
 const currentYear = new Date().getFullYear();
 const showToggle = THEME_CONFIG.lightAndDark;
-const showRSS = SETTINGS.showRSSInFooter;
 ---
 
 <footer class="footer">
@@ -29,20 +27,6 @@ const showRSS = SETTINGS.showRSSInFooter;
             <span class="lang-en text-[0.7rem] font-bold w-5 text-center" lang="zh-CN">中</span>
             <span class="lang-zh text-[0.7rem] font-bold w-5 text-center" lang="en">EN</span>
         </button>
-        {
-            showRSS && (
-                <a
-                    href={toBaseHref("/rss.xml")}
-                    aria-label="RSS Feed"
-                    title="RSS Feed"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn-icon"
-                >
-                    <Icon name="RSS" size={16} />
-                </a>
-            )
-        }
         {
             showToggle && (
                 <button

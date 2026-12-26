@@ -172,8 +172,8 @@ src/
 ├── content/     Markdown singletons (bio.md, cv.md) & content collections
 ├── i18n/        Bilingual UI label dictionary
 ├── layouts/     BaseLayout, BaseListing, and BaseDetail page shells
-├── pages/       Astro file-based routes and RSS endpoint
+├── pages/       Astro file-based routes
 ├── styles/      Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
 ├── types/       TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
-└── utils/       Content adapters, tag helpers, theme resolution, and base-URL utilities
+└── utils/       Content adapters, theme resolution, and base-URL utilities
 ```

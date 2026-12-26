@@ -15,17 +15,15 @@ interface Props {
     titleZh?: string;
     subtitleZh?: string;
     entries?: AnyContentEntry[];
-    page?: any;
 }
 
-const { collection, title, subtitle, description, titleZh, subtitleZh, entries: manualEntries, page } = Astro.props;
+const { collection, title, subtitle, description, titleZh, subtitleZh, entries: manualEntries } = Astro.props;
 
-let entries: AnyContentEntry[] =
+const entries: AnyContentEntry[] =
     manualEntries ||
     (collection !== "all"
         ? await getCollection(collection, ({ data }) => !data.draft)
         : []);
-if (page) entries = page.data;
 
 const sortedEntries = [...entries].sort((a, b) => {
     const dateA = a.data.date ? new Date(a.data.date).getTime() : 0;
@@ -49,20 +47,4 @@ const sortedEntries = [...entries].sort((a, b) => {
             return <BaseItemCard {...item} href={toBaseHref(`/${collection}/${entry.id}`)} />;
         })}
     </section>
-
-    {page && page.lastPage > 1 && (
-        <nav class="pagination">
-            {page.url.prev ? (
-                <a href={page.url.prev} class="pagination-link">Newer</a>
-            ) : (
-                <span class="pagination-inactive">Newer</span>
-            )}
-            <span class="pagination-info">Page {page.currentPage} of {page.lastPage}</span>
-            {page.url.next ? (
-                <a href={page.url.next} class="pagination-link">Older</a>
-            ) : (
-                <span class="pagination-inactive">Older</span>
-            )}
-        </nav>
-    )}
 </BaseLayout>

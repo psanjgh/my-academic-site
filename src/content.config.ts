@@ -31,20 +31,6 @@ const talks = defineCollection({
     }),
 });
 
-const posts = defineCollection({
-    loader: glob({ pattern: "**/*.md", base: "./src/content/posts" }),
-    schema: z.object({
-        title: z.string(),
-        date: z.string().optional(),
-        description: z.string().optional(),
-        author: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-        external_url: z.url().optional(),
-        image: z.string().optional(),
-        draft: z.boolean().default(false),
-    }),
-});
-
 const teaching = defineCollection({
     loader: glob({ pattern: "**/*.md", base: "./src/content/teaching" }),
     schema: z.object({
@@ -125,7 +111,6 @@ const cv = defineCollection({
 export const collections = {
     'publications': publications,
     'talks': talks,
-    'posts': posts,
     'bio': bio,
     'projects': projects,
     'cv': cv,

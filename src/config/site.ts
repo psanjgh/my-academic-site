@@ -1,4 +1,4 @@
-import type { SiteConfig, ThemeConfig, SettingsConfig, UmamiAnalyticsConfig, AnalyticsConfig } from "../types";
+import type { SiteConfig, ThemeConfig, AnalyticsConfig } from "../types";
 
 export const SITE: SiteConfig = {
     website: "https://peiyucai.com",
@@ -21,18 +21,7 @@ export const THEME_CONFIG: ThemeConfig = {
     themeDark: "dark_notepad",
 };
 
-export const SETTINGS: SettingsConfig = {
-    showRSSInFooter: false,
-};
-
-const umami: UmamiAnalyticsConfig = {
-    websiteId: "", // e.g., 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'
-    src: "https://cloud.umami.is/script.js", // Default Umami cloud script URL
-}
-
 export const ANALYTICS: AnalyticsConfig = {
     // Google Analytics 4 Measurement ID (e.g., 'G-XXXXXXXXXX')
     ga4Id: "G-18Z4J607QE",
-    // Umami Analytics configuration
-    umami: umami
 };

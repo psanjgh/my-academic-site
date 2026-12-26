@@ -19,15 +19,6 @@ export const THEMES: Record<string, Theme> = {
         surface: "#212737",
         isDark: true,
     },
-    light_notepad: {
-        isDark: false,
-        background: '#fdf8e9',
-        surface: '#fdf8e9',
-        foreground: '#29231c',
-        muted: '#736658',
-        border: '#eaddc6',
-        accent: '#b84c30',
-    },
     dark_notepad: {
         isDark: true,
         background: '#241f1c',

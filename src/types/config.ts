@@ -21,18 +21,8 @@ export interface ThemeConfig {
     themeDark: string;
 }
 
-export interface SettingsConfig {
-    showRSSInFooter: boolean;
-}
-
-export interface UmamiAnalyticsConfig {
-    websiteId: string;
-    src: string;
-}
-
 export interface AnalyticsConfig {
     ga4Id?: string;
-    umami?: UmamiAnalyticsConfig;
 }
 
 export interface NavLink {

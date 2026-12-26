@@ -13,9 +13,9 @@
 
 ## Architecture
 - **Barrel Files:** `src/config/index.ts`, `src/types/index.ts` (always maintain clean exports when adding new types or config objects).
-- **Content:** `src/content/` - Singleton entries: `bio.md`, `cv.md`; Subdirectories: `posts/`, `publications/`, `projects/`, `talks/`, `teaching/` (validated in `src/content.config.ts` with `draft` support).
-- **Config:** `src/config/` - `site.ts` (`SITE` incl. `verification`, `THEME_CONFIG`, `SETTINGS`, `ANALYTICS`), `pages.ts` (`PAGES`, `PAGES_ZH`), `navigation.ts` (`NAV_LINKS`), `social.ts` (`SOCIALS`, `SOCIAL_ICONS`), `themes.ts` (`THEMES`).
-- **Types:** `src/types/` - `content.ts` (`CollectionEntry`-derived types: `Bio`, `CV`, `Publication`, etc.), `display.ts` (`ListingItem`, `DetailItem`), `config.ts`, `themes.ts`.
+- **Content:** `src/content/` - Singleton entries: `bio.md`, `cv.md`; Subdirectories: `publications/`, `projects/`, `talks/`, `teaching/` (validated in `src/content.config.ts` with `draft` support).
+- **Config:** `src/config/` - `site.ts` (`SITE` incl. `verification`, `THEME_CONFIG`, `ANALYTICS`), `pages.ts` (`PAGES`, `PAGES_ZH`), `navigation.ts` (`NAV_LINKS`), `social.ts` (`SOCIALS`, `SOCIAL_ICONS`), `themes.ts` (`THEMES`).
+- **Types:** `src/types/` - `content.ts` (`ContentCollectionName`, `AnyContentEntry`), `display.ts` (`ListingItem`, `DetailItem`), `config.ts`, `themes.ts`.
 - **Styles & i18n:** `src/styles/global.css` (theme colors and base styles), `src/styles/i18n.css` (`en` / `zh-CN` visibility toggle), `src/i18n/translations.ts` (UI dictionary).
 - **Assets:** `src/assets/icons.ts` (`src/assets/icons/*.svg` central icon mappings) and `src/assets/images/` (images optimized via `astro:assets`).
 
@@ -37,4 +37,4 @@
 - Hosted on **Cloudflare Pages** (build command: `npm run typecheck && npm run build`); Cloudflare asset exclusions and redirects live in `public/.assetsignore` and `public/_redirects`.
 - Tailwind CSS v4 is bundled via `@tailwindcss/vite` (no `tailwind.config.js` exists).
 - LaTeX math is rendered at build time using `remark-math` and `rehype-katex`; KaTeX stylesheet is loaded conditionally via `BaseLayout`'s `hasMath` prop.
-- Analytics providers: GA4 (`ga4Id`) and Umami (`umami.websiteId`), configured in `src/config/site.ts`.
+- Analytics provider: GA4 (`ga4Id`), configured in `src/config/site.ts`.
