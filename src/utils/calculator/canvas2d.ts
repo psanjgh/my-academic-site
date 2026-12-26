@@ -1,0 +1,811 @@
+/**
+ * Zero-Library HiDPI (`devicePixelRatio`) Canvas 2D Spin-Texture & Zero-Tilt
+ * Fresnel L-TEM Defocus Painter (`src/utils/calculator/canvas2d.ts`).
+ *
+ * Separates pure headless mathematical pixel/vector kernels (`spinToRgb`,
+ * `computeSpinTextureRgbaBuffer`, `computeFresnelLtemRgbaBuffer`, `computeQuiverArrows`)
+ * from Canvas 2D context drawing (`paintSpinTextureCanvas`, `paintFresnelLtemCanvas`)
+ * so every pixel color, curl symmetry, and HiDPI transform is verifiable in Node `node --test`.
+ *
+ * Coordinate convention:
+ * - Physical `(x, y)` is right-handed Cartesian (`+x` right, `+y` up), indexed in
+ *   `SpinTextureSampledGrid.flatSpins` as `offset = 3 * (ix * Ny + iy)`.
+ * - Screen `(col, row)` maps `col = ix` (left-to-right) and `row = (Ny - 1) - iy`
+ *   (top-to-bottom), with quiver arrow screen vector `(+mx, -my)` so radial outward
+ *   Neel textures and counter-clockwise Bloch vortices preserve exact visual chirality.
+ */
+
+import { isFiniteNumber, isPositiveFinite, normalizeZero } from '../micromag/types.ts';
+import type { SpinTextureSampledGrid } from '../micromag/topology.ts';
+
+export interface RgbTuple {
+    readonly r: number;
+    readonly g: number;
+    readonly b: number;
+}
+
+/**
+ * Converts a 3D spin vector `(mx, my, mz)` into standard micromagnetic HSL color-wheel
+ * sRGB bytes (`[0..255]`):
+ * - Azimuth `atan2(my, mx)` maps to Hue `[0, 360)` deg (`+x` red, `+y` yellow-green,
+ *   `-x` cyan, `-y` violet).
+ * - Out-of-plane `mz in [-1, +1]` maps to Lightness `L = 0.5 + 0.5 * mz`
+ *   (`mz = +1` -> white `255,255,255`; `mz = -1` -> black `0,0,0`; `mz = 0` -> full saturation).
+ */
+export function spinToRgb(mx: number, my: number, mz: number): RgbTuple {
+    if (!isFiniteNumber(mx) || !isFiniteNumber(my) || !isFiniteNumber(mz)) {
+        return { r: 128, g: 128, b: 128 };
+    }
+    const clampedMz = Math.min(1, Math.max(-1, mz));
+    const lightness = 0.5 + 0.5 * clampedMz;
+
+    if (lightness <= 1e-6) {
+        return { r: 0, g: 0, b: 0 };
+    }
+    if (lightness >= 1 - 1e-6) {
+        return { r: 255, g: 255, b: 255 };
+    }
+
+    const ipMag = Math.hypot(mx, my);
+    if (ipMag <= 1e-9) {
+        const gray = Math.round(lightness * 255);
+        return { r: gray, g: gray, b: gray };
+    }
+
+    let hueDeg = (Math.atan2(my, mx) * 180) / Math.PI;
+    if (hueDeg < 0) {
+        hueDeg += 360;
+    }
+
+    // Saturation S = 1.0 on standard micromagnetic color sphere
+    const chroma = 1 - Math.abs(2 * lightness - 1);
+    const hPrime = (hueDeg % 360) / 60;
+    const x = chroma * (1 - Math.abs((hPrime % 2) - 1));
+    let r1 = 0;
+    let g1 = 0;
+    let b1 = 0;
+
+    if (hPrime < 1) {
+        r1 = chroma;
+        g1 = x;
+    } else if (hPrime < 2) {
+        r1 = x;
+        g1 = chroma;
+    } else if (hPrime < 3) {
+        g1 = chroma;
+        b1 = x;
+    } else if (hPrime < 4) {
+        g1 = x;
+        b1 = chroma;
+    } else if (hPrime < 5) {
+        r1 = x;
+        b1 = chroma;
+    } else {
+        r1 = chroma;
+        b1 = x;
+    }
+
+    const mOffset = lightness - 0.5 * chroma;
+    return {
+        r: Math.min(255, Math.max(0, Math.round((r1 + mOffset) * 255))),
+        g: Math.min(255, Math.max(0, Math.round((g1 + mOffset) * 255))),
+        b: Math.min(255, Math.max(0, Math.round((b1 + mOffset) * 255))),
+    };
+}
+
+export interface RgbaImageBuffer {
+    readonly width: number;
+    readonly height: number;
+    /** Row-major top-to-bottom RGBA bytes (`length === 4 * width * height`). */
+    readonly data: Uint8ClampedArray;
+}
+
+/**
+ * Generates an `Nx x Ny` top-to-bottom RGBA pixel buffer from a `SpinTextureSampledGrid`.
+ */
+export function computeSpinTextureRgbaBuffer(grid: SpinTextureSampledGrid): RgbaImageBuffer {
+    if (!grid.valid || grid.Nx < 1 || grid.Ny < 1) {
+        return { width: 1, height: 1, data: new Uint8ClampedArray([128, 128, 128, 255]) };
+    }
+    const { Nx, Ny, flatSpins } = grid;
+    const data = new Uint8ClampedArray(4 * Nx * Ny);
+
+    for (let row = 0; row < Ny; row++) {
+        const iy = Ny - 1 - row;
+        for (let col = 0; col < Nx; col++) {
+            const ix = col;
+            const spinOffset = 3 * (ix * Ny + iy);
+            const rgb = spinToRgb(
+                flatSpins[spinOffset] ?? 0,
+                flatSpins[spinOffset + 1] ?? 0,
+                flatSpins[spinOffset + 2] ?? 0,
+            );
+            const pxOffset = 4 * (row * Nx + col);
+            data[pxOffset] = rgb.r;
+            data[pxOffset + 1] = rgb.g;
+            data[pxOffset + 2] = rgb.b;
+            data[pxOffset + 3] = 255;
+        }
+    }
+
+    return { width: Nx, height: Ny, data };
+}
+
+export interface FresnelLtemBufferOptions {
+    /** Defocus sign (`+1` overfocus, `-1` underfocus; default `+1`). */
+    readonly defocusSign?: 1 | -1;
+    /** Characteristic spatial length scale [m] preventing noise amplification on curl-free Neel states. */
+    readonly characteristicLength_m?: number;
+    /** Periodic finite-difference wrap flag (default `false`). */
+    readonly periodic?: boolean;
+}
+
+export interface FresnelLtemRgbaResult extends RgbaImageBuffer {
+    /** Maximum absolute `(curl m_perp)_z` [1/m] measured on the grid. */
+    readonly maxAbsCurlZ: number;
+    /** Maximum grayscale deviation from uniform mid-gray `128` (`[0..127]`). */
+    readonly maxGrayDeviation: number;
+}
+
+/**
+ * Evaluates zero-tilt (normal-incidence) Fresnel L-TEM defocus intensity contrast
+ * governed by `(curl m_perp)_z = dm_y/dx - dm_x/dy` using a 4th-order centered
+ * interior stencil (2nd/1st-order boundary stencil) and physical length-scale
+ * normalization so curl-free Neel skyrmions remain genuinely uniform mid-gray (`128`),
+ * while Bloch skyrmions, antiskyrmions, skyrmionium, and bimerons render true magnetic contrast.
+ */
+export function computeFresnelLtemRgbaBuffer(
+    grid: SpinTextureSampledGrid,
+    options?: FresnelLtemBufferOptions,
+): FresnelLtemRgbaResult {
+    if (!grid.valid || grid.Nx < 2 || grid.Ny < 2 || !isPositiveFinite(grid.dx) || !isPositiveFinite(grid.dy)) {
+        return {
+            width: 1,
+            height: 1,
+            data: new Uint8ClampedArray([128, 128, 128, 255]),
+            maxAbsCurlZ: 0,
+            maxGrayDeviation: 0,
+        };
+    }
+
+    const { Nx, Ny, dx, dy, flatSpins } = grid;
+    const periodic = options?.periodic === true;
+    const defocusSign = options?.defocusSign === -1 ? -1 : 1;
+
+    const getMx = (ix: number, iy: number): number => flatSpins[3 * (ix * Ny + iy)] ?? 0;
+    const getMy = (ix: number, iy: number): number => flatSpins[3 * (ix * Ny + iy) + 1] ?? 0;
+    const wrapX = (i: number): number => ((i % Nx) + Nx) % Nx;
+    const wrapY = (j: number): number => ((j % Ny) + Ny) % Ny;
+
+    const curlField = new Float64Array(Nx * Ny);
+    let maxAbsCurl = 0;
+
+    for (let ix = 0; ix < Nx; ix++) {
+        for (let iy = 0; iy < Ny; iy++) {
+            let dmyDx: number;
+            if (periodic && Nx >= 5) {
+                dmyDx =
+                    (-getMy(wrapX(ix + 2), iy) +
+                        8 * getMy(wrapX(ix + 1), iy) -
+                        8 * getMy(wrapX(ix - 1), iy) +
+                        getMy(wrapX(ix - 2), iy)) /
+                    (12 * dx);
+            } else if (ix >= 2 && ix <= Nx - 3) {
+                dmyDx =
+                    (-getMy(ix + 2, iy) +
+                        8 * getMy(ix + 1, iy) -
+                        8 * getMy(ix - 1, iy) +
+                        getMy(ix - 2, iy)) /
+                    (12 * dx);
+            } else if (ix >= 1 && ix <= Nx - 2) {
+                dmyDx = (getMy(ix + 1, iy) - getMy(ix - 1, iy)) / (2 * dx);
+            } else if (ix === 0) {
+                dmyDx = (getMy(1, iy) - getMy(0, iy)) / dx;
+            } else {
+                dmyDx = (getMy(Nx - 1, iy) - getMy(Nx - 2, iy)) / dx;
+            }
+
+            let dmxDy: number;
+            if (periodic && Ny >= 5) {
+                dmxDy =
+                    (-getMx(ix, wrapY(iy + 2)) +
+                        8 * getMx(ix, wrapY(iy + 1)) -
+                        8 * getMx(ix, wrapY(iy - 1)) +
+                        getMx(ix, wrapY(iy - 2))) /
+                    (12 * dy);
+            } else if (iy >= 2 && iy <= Ny - 3) {
+                dmxDy =
+                    (-getMx(ix, iy + 2) +
+                        8 * getMx(ix, iy + 1) -
+                        8 * getMx(ix, iy - 1) +
+                        getMx(ix, iy - 2)) /
+                    (12 * dy);
+            } else if (iy >= 1 && iy <= Ny - 2) {
+                dmxDy = (getMx(ix, iy + 1) - getMx(ix, iy - 1)) / (2 * dy);
+            } else if (iy === 0) {
+                dmxDy = (getMx(ix, 1) - getMx(ix, 0)) / dy;
+            } else {
+                dmxDy = (getMx(ix, Ny - 1) - getMx(ix, Ny - 2)) / dy;
+            }
+
+            const curlZ = dmyDx - dmxDy;
+            const cleanCurl = Number.isFinite(curlZ) ? normalizeZero(curlZ) : 0;
+            curlField[ix * Ny + iy] = cleanCurl;
+            const absC = Math.abs(cleanCurl);
+            if (absC > maxAbsCurl) {
+                maxAbsCurl = absC;
+            }
+        }
+    }
+
+    const charLen =
+        options?.characteristicLength_m !== undefined &&
+        isPositiveFinite(options.characteristicLength_m)
+            ? options.characteristicLength_m
+            : Math.max(0.15 * Math.min(grid.Lx, grid.Ly), Math.max(dx, dy));
+
+    // Physical floor `0.5 / charLen` prevents amplifying tiny discretization residuals on curl-free Neel states
+    const physicalCurlFloor = 0.5 / charLen;
+    const normScale = Math.max(maxAbsCurl, physicalCurlFloor);
+
+    const data = new Uint8ClampedArray(4 * Nx * Ny);
+    let maxDev = 0;
+
+    for (let row = 0; row < Ny; row++) {
+        const iy = Ny - 1 - row;
+        for (let col = 0; col < Nx; col++) {
+            const ix = col;
+            const cVal = curlField[ix * Ny + iy] ?? 0;
+            // Weak-phase Fresnel contrast: Delta I / I_0 ~ -Delta_f * (curl m_perp)_z
+            const normalized = Math.tanh((-defocusSign * cVal * 1.4) / normScale);
+            const gray = Math.min(255, Math.max(0, Math.round(128 + 118 * normalized)));
+            const dev = Math.abs(gray - 128);
+            if (dev > maxDev) {
+                maxDev = dev;
+            }
+            const pxOffset = 4 * (row * Nx + col);
+            data[pxOffset] = gray;
+            data[pxOffset + 1] = gray;
+            data[pxOffset + 2] = gray;
+            data[pxOffset + 3] = 255;
+        }
+    }
+
+    return {
+        width: Nx,
+        height: Ny,
+        data,
+        maxAbsCurlZ: normalizeZero(maxAbsCurl),
+        maxGrayDeviation: maxDev,
+    };
+}
+
+export interface QuiverArrowSegment {
+    readonly ix: number;
+    readonly iy: number;
+    readonly centerXPx: number;
+    readonly centerYPx: number;
+    readonly tailXPx: number;
+    readonly tailYPx: number;
+    readonly tipXPx: number;
+    readonly tipYPx: number;
+    readonly wing1XPx: number;
+    readonly wing1YPx: number;
+    readonly wing2XPx: number;
+    readonly wing2YPx: number;
+    readonly inPlaneMagnitude: number;
+    readonly mz: number;
+}
+
+/**
+ * Computes crisp CSS-pixel quiver arrow segments over a decimated subgrid so
+ * dense `256 x 256` textures display `~16 x 16` legible directional vectors.
+ */
+export function computeQuiverArrows(
+    grid: SpinTextureSampledGrid,
+    cssWidth: number,
+    cssHeight: number,
+    options?: {
+        readonly targetArrowsPerAxis?: number;
+        readonly minInPlaneMagnitude?: number;
+    },
+): readonly QuiverArrowSegment[] {
+    if (!grid.valid || grid.Nx < 1 || grid.Ny < 1 || cssWidth <= 0 || cssHeight <= 0) {
+        return Object.freeze([]);
+    }
+
+    const { Nx, Ny, flatSpins } = grid;
+    const targetCount = Math.max(4, Math.min(48, Math.floor(options?.targetArrowsPerAxis ?? 16)));
+    const minIp = options?.minInPlaneMagnitude ?? 0.04;
+
+    const strideX = Math.max(1, Math.round(Nx / targetCount));
+    const strideY = Math.max(1, Math.round(Ny / targetCount));
+    const startX = Math.floor(((Nx - 1) % strideX) * 0.5);
+    const startY = Math.floor(((Ny - 1) % strideY) * 0.5);
+
+    const cellPxW = cssWidth / Nx;
+    const cellPxH = cssHeight / Ny;
+    const maxArrowLen = 0.82 * Math.min(strideX * cellPxW, strideY * cellPxH);
+    const headAngle = Math.PI / 6; // 30 deg wing angle
+
+    const arrows: QuiverArrowSegment[] = [];
+
+    for (let ix = startX; ix < Nx; ix += strideX) {
+        for (let iy = startY; iy < Ny; iy += strideY) {
+            const off = 3 * (ix * Ny + iy);
+            const mx = flatSpins[off] ?? 0;
+            const my = flatSpins[off + 1] ?? 0;
+            const mz = flatSpins[off + 2] ?? 0;
+            const ipMag = Math.hypot(mx, my);
+            if (!Number.isFinite(ipMag) || ipMag < minIp) {
+                continue;
+            }
+
+            const cx = (ix + 0.5) * cellPxW;
+            const cy = (Ny - 1 - iy + 0.5) * cellPxH;
+
+            // Screen vector (+mx, -my) normalized and scaled by in-plane projection magnitude
+            const ux = mx / ipMag;
+            const uy = -my / ipMag;
+            const len = maxArrowLen * Math.min(1, ipMag);
+            const halfLen = 0.5 * len;
+
+            const tailX = cx - ux * halfLen;
+            const tailY = cy - uy * halfLen;
+            const tipX = cx + ux * halfLen;
+            const tipY = cy + uy * halfLen;
+
+            const headLen = Math.max(2.2, 0.32 * len);
+            const angle = Math.atan2(uy, ux);
+            const w1x = tipX - headLen * Math.cos(angle - headAngle);
+            const w1y = tipY - headLen * Math.sin(angle - headAngle);
+            const w2x = tipX - headLen * Math.cos(angle + headAngle);
+            const w2y = tipY - headLen * Math.sin(angle + headAngle);
+
+            arrows.push({
+                ix,
+                iy,
+                centerXPx: normalizeZero(cx),
+                centerYPx: normalizeZero(cy),
+                tailXPx: normalizeZero(tailX),
+                tailYPx: normalizeZero(tailY),
+                tipXPx: normalizeZero(tipX),
+                tipYPx: normalizeZero(tipY),
+                wing1XPx: normalizeZero(w1x),
+                wing1YPx: normalizeZero(w1y),
+                wing2XPx: normalizeZero(w2x),
+                wing2YPx: normalizeZero(w2y),
+                inPlaneMagnitude: normalizeZero(ipMag),
+                mz: normalizeZero(mz),
+            });
+        }
+    }
+
+    return Object.freeze(arrows);
+}
+
+// ---------------------------------------------------------------------------
+// HiDPI Canvas 2D DOM Painter Interfaces (Injectable for Headless Node Tests)
+// ---------------------------------------------------------------------------
+
+export interface ImageDataLike {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8ClampedArray;
+}
+
+export interface OffscreenBlitContext2DLike {
+    createImageData?(sw: number, sh: number): ImageDataLike;
+    putImageData(imageData: ImageDataLike, dx: number, dy: number): void;
+}
+
+export interface OffscreenBlitSurfaceLike {
+    width: number;
+    height: number;
+    getContext(contextId: '2d'): OffscreenBlitContext2DLike | null;
+}
+
+export type CanvasBlitMode = 'image-data' | 'fill-rect' | 'none';
+
+export interface Canvas2DContextLike {
+    fillStyle: string;
+    strokeStyle: string;
+    lineWidth: number;
+    lineCap: string;
+    lineJoin: string;
+    imageSmoothingEnabled?: boolean;
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+    clearRect(x: number, y: number, w: number, h: number): void;
+    fillRect(x: number, y: number, w: number, h: number): void;
+    drawImage?(image: unknown, dx: number, dy: number, dw: number, dh: number): void;
+    beginPath(): void;
+    moveTo(x: number, y: number): void;
+    lineTo(x: number, y: number): void;
+    stroke(): void;
+}
+
+export interface CanvasElementLike {
+    width: number;
+    height: number;
+    style?: {
+        width?: string;
+        height?: string;
+    };
+    getContext(contextId: '2d'): Canvas2DContextLike | null;
+}
+
+export interface PaintCanvasOptions {
+    readonly cssWidth: number;
+    readonly cssHeight: number;
+    readonly devicePixelRatio?: number;
+    readonly showQuiver?: boolean;
+    readonly targetArrowsPerAxis?: number;
+    /** Optional offscreen `Nx x Ny` surface factory override for headless unit testing. */
+    readonly createScratchSurface?: (
+        width: number,
+        height: number,
+    ) => OffscreenBlitSurfaceLike | null;
+}
+
+export interface PaintCanvasMetrics {
+    readonly painted: boolean;
+    readonly blitMode: CanvasBlitMode;
+    readonly cssWidth: number;
+    readonly cssHeight: number;
+    readonly backingWidth: number;
+    readonly backingHeight: number;
+    readonly appliedDpr: number;
+    readonly quiverArrowCount: number;
+}
+
+function clampDevicePixelRatio(rawDpr?: number): number {
+    const candidate =
+        rawDpr !== undefined
+            ? rawDpr
+            : typeof window !== 'undefined' && isPositiveFinite(window.devicePixelRatio)
+              ? window.devicePixelRatio
+              : 1;
+    if (!isPositiveFinite(candidate)) {
+        return 1;
+    }
+    return Math.min(4, Math.max(1, candidate));
+}
+
+let sharedScratchSurface: OffscreenBlitSurfaceLike | null = null;
+let sharedScratchHostRef: unknown = null;
+
+function isUsable2dBlitSurface(surface: OffscreenBlitSurfaceLike | null): boolean {
+    if (surface === null) {
+        return false;
+    }
+    try {
+        const ctx = surface.getContext('2d');
+        return ctx !== null && typeof ctx.putImageData === 'function';
+    } catch {
+        return false;
+    }
+}
+
+function resolveBrowserScratchSurface(
+    width: number,
+    height: number,
+): OffscreenBlitSurfaceLike | null {
+    if (typeof OffscreenCanvas === 'function') {
+        if (sharedScratchSurface !== null && sharedScratchHostRef === OffscreenCanvas) {
+            return sharedScratchSurface;
+        }
+        try {
+            const candidate = new OffscreenCanvas(
+                width,
+                height,
+            ) as unknown as OffscreenBlitSurfaceLike;
+            if (isUsable2dBlitSurface(candidate)) {
+                sharedScratchSurface = candidate;
+                sharedScratchHostRef = OffscreenCanvas;
+                return sharedScratchSurface;
+            }
+        } catch {
+            // Safari 16.4-16.7 or restricted WebKit where OffscreenCanvas lacks 2D context:
+            // fall through cleanly to `document.createElement('canvas')`.
+        }
+    }
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        if (sharedScratchSurface !== null && sharedScratchHostRef === document) {
+            return sharedScratchSurface;
+        }
+        try {
+            const candidate = document.createElement(
+                'canvas',
+            ) as unknown as OffscreenBlitSurfaceLike;
+            if (isUsable2dBlitSurface(candidate)) {
+                sharedScratchSurface = candidate;
+                sharedScratchHostRef = document;
+                return sharedScratchSurface;
+            }
+        } catch {
+            // Fall through to null (`fill-rect` fallback)
+        }
+    }
+    sharedScratchSurface = null;
+    sharedScratchHostRef = null;
+    return null;
+}
+
+/**
+ * Fast hardware-accelerated `ImageData` -> `Nx x Ny` offscreen surface -> `ctx.drawImage`
+ * blit path (`O(1)` draw call, zero per-pixel CSS color string allocations), returning
+ * `false` when `drawImage` or an offscreen 2D surface is unavailable.
+ */
+function tryBlitRgbaBufferToContext(
+    ctx: Canvas2DContextLike,
+    rgba: RgbaImageBuffer,
+    cssWidth: number,
+    cssHeight: number,
+    customSurfaceFactory?: (width: number, height: number) => OffscreenBlitSurfaceLike | null,
+): boolean {
+    if (typeof ctx.drawImage !== 'function' || rgba.width < 1 || rgba.height < 1) {
+        return false;
+    }
+
+    try {
+        const surface =
+            customSurfaceFactory !== undefined
+                ? customSurfaceFactory(rgba.width, rgba.height)
+                : resolveBrowserScratchSurface(rgba.width, rgba.height);
+
+        if (surface === null) {
+            return false;
+        }
+
+        if (surface.width !== rgba.width) {
+            surface.width = rgba.width;
+        }
+        if (surface.height !== rgba.height) {
+            surface.height = rgba.height;
+        }
+
+        const scratchCtx = surface.getContext('2d');
+        if (scratchCtx === null || typeof scratchCtx.putImageData !== 'function') {
+            return false;
+        }
+
+        let imgData: ImageDataLike;
+        if (typeof ImageData === 'function' && rgba.data.buffer instanceof ArrayBuffer) {
+            const view = new Uint8ClampedArray(
+                rgba.data.buffer,
+                rgba.data.byteOffset,
+                rgba.data.byteLength,
+            );
+            imgData = new ImageData(view, rgba.width, rgba.height);
+        } else if (typeof scratchCtx.createImageData === 'function') {
+            imgData = scratchCtx.createImageData(rgba.width, rgba.height);
+            imgData.data.set(rgba.data);
+        } else {
+            imgData = {
+                width: rgba.width,
+                height: rgba.height,
+                data: rgba.data,
+            };
+        }
+
+        scratchCtx.putImageData(imgData, 0, 0);
+        if ('imageSmoothingEnabled' in ctx || !Object.isFrozen(ctx)) {
+            ctx.imageSmoothingEnabled = false;
+        }
+        ctx.drawImage(surface, 0, 0, cssWidth, cssHeight);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function paintRgbaCellsToContext(
+    ctx: Canvas2DContextLike,
+    rgba: RgbaImageBuffer,
+    cssWidth: number,
+    cssHeight: number,
+): void {
+    const cellW = cssWidth / rgba.width;
+    const cellH = cssHeight / rgba.height;
+    // Slight overlap (+0.35 CSS px on interior cells) avoids sub-pixel hairline seams on fractional DPR
+    for (let row = 0; row < rgba.height; row++) {
+        const y = row * cellH;
+        const h = row < rgba.height - 1 ? cellH + 0.35 : cssHeight - y;
+        for (let col = 0; col < rgba.width; col++) {
+            const x = col * cellW;
+            const w = col < rgba.width - 1 ? cellW + 0.35 : cssWidth - x;
+            const off = 4 * (row * rgba.width + col);
+            const r = rgba.data[off] ?? 0;
+            const g = rgba.data[off + 1] ?? 0;
+            const b = rgba.data[off + 2] ?? 0;
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, y, w, h);
+        }
+    }
+}
+
+function renderRgbaSurface(
+    ctx: Canvas2DContextLike,
+    rgba: RgbaImageBuffer,
+    cssWidth: number,
+    cssHeight: number,
+    customSurfaceFactory?: (width: number, height: number) => OffscreenBlitSurfaceLike | null,
+): 'image-data' | 'fill-rect' {
+    if (tryBlitRgbaBufferToContext(ctx, rgba, cssWidth, cssHeight, customSurfaceFactory)) {
+        return 'image-data';
+    }
+    paintRgbaCellsToContext(ctx, rgba, cssWidth, cssHeight);
+    return 'fill-rect';
+}
+
+function configureHiDpiCanvas(
+    canvas: CanvasElementLike,
+    cssWidth: number,
+    cssHeight: number,
+    rawDpr?: number,
+): {
+    ctx: Canvas2DContextLike | null;
+    dpr: number;
+    backingWidth: number;
+    backingHeight: number;
+} {
+    const dpr = clampDevicePixelRatio(rawDpr);
+    const cleanCssW = Math.max(1, Math.round(cssWidth));
+    const cleanCssH = Math.max(1, Math.round(cssHeight));
+    const backingWidth = Math.max(1, Math.round(cleanCssW * dpr));
+    const backingHeight = Math.max(1, Math.round(cleanCssH * dpr));
+
+    if (canvas.width !== backingWidth) {
+        canvas.width = backingWidth;
+    }
+    if (canvas.height !== backingHeight) {
+        canvas.height = backingHeight;
+    }
+    if (canvas.style) {
+        canvas.style.width = `${cleanCssW}px`;
+        canvas.style.height = `${cleanCssH}px`;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (ctx !== null) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cleanCssW, cleanCssH);
+    }
+
+    return { ctx, dpr, backingWidth, backingHeight };
+}
+
+/**
+ * Paints a 2D spin texture (HSL azimuth + `m_z` lightness + high-contrast HiDPI quiver arrows)
+ * onto a `<canvas>` element with full `devicePixelRatio` backing-store scaling.
+ */
+export function paintSpinTextureCanvas(
+    canvas: CanvasElementLike,
+    grid: SpinTextureSampledGrid,
+    options: PaintCanvasOptions,
+): PaintCanvasMetrics {
+    const cssW = Math.max(1, Math.round(options.cssWidth));
+    const cssH = Math.max(1, Math.round(options.cssHeight));
+    const { ctx, dpr, backingWidth, backingHeight } = configureHiDpiCanvas(
+        canvas,
+        cssW,
+        cssH,
+        options.devicePixelRatio,
+    );
+
+    if (ctx === null || !grid.valid) {
+        return {
+            painted: false,
+            blitMode: 'none',
+            cssWidth: cssW,
+            cssHeight: cssH,
+            backingWidth,
+            backingHeight,
+            appliedDpr: dpr,
+            quiverArrowCount: 0,
+        };
+    }
+
+    const rgba = computeSpinTextureRgbaBuffer(grid);
+    const blitMode = renderRgbaSurface(ctx, rgba, cssW, cssH, options.createScratchSurface);
+
+    let arrowCount = 0;
+    if (options.showQuiver !== false) {
+        const arrows = computeQuiverArrows(grid, cssW, cssH, {
+            ...(options.targetArrowsPerAxis !== undefined
+                ? { targetArrowsPerAxis: options.targetArrowsPerAxis }
+                : {}),
+        });
+        arrowCount = arrows.length;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        for (const a of arrows) {
+            // Dual-contrast stroke (subtle halo + crisp foreground shaft) ensures readability across mz in [-1, +1]
+            const isDarkBg = a.mz < -0.15;
+            const halo = isDarkBg ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.72)';
+            const ink = isDarkBg ? '#f9fafb' : '#111827';
+
+            ctx.strokeStyle = halo;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(a.tailXPx, a.tailYPx);
+            ctx.lineTo(a.tipXPx, a.tipYPx);
+            ctx.moveTo(a.wing1XPx, a.wing1YPx);
+            ctx.lineTo(a.tipXPx, a.tipYPx);
+            ctx.lineTo(a.wing2XPx, a.wing2YPx);
+            ctx.stroke();
+
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.moveTo(a.tailXPx, a.tailYPx);
+            ctx.lineTo(a.tipXPx, a.tipYPx);
+            ctx.moveTo(a.wing1XPx, a.wing1YPx);
+            ctx.lineTo(a.tipXPx, a.tipYPx);
+            ctx.lineTo(a.wing2XPx, a.wing2YPx);
+            ctx.stroke();
+        }
+    }
+
+    return {
+        painted: true,
+        blitMode,
+        cssWidth: cssW,
+        cssHeight: cssH,
+        backingWidth,
+        backingHeight,
+        appliedDpr: dpr,
+        quiverArrowCount: arrowCount,
+    };
+}
+
+/**
+ * Paints a simulated zero-tilt Fresnel L-TEM defocus grayscale micrograph onto a
+ * `<canvas>` element with full `devicePixelRatio` backing-store scaling.
+ */
+export function paintFresnelLtemCanvas(
+    canvas: CanvasElementLike,
+    grid: SpinTextureSampledGrid,
+    options: PaintCanvasOptions & FresnelLtemBufferOptions,
+): PaintCanvasMetrics & { readonly maxAbsCurlZ: number; readonly maxGrayDeviation: number } {
+    const cssW = Math.max(1, Math.round(options.cssWidth));
+    const cssH = Math.max(1, Math.round(options.cssHeight));
+    const { ctx, dpr, backingWidth, backingHeight } = configureHiDpiCanvas(
+        canvas,
+        cssW,
+        cssH,
+        options.devicePixelRatio,
+    );
+
+    if (ctx === null || !grid.valid) {
+        return {
+            painted: false,
+            blitMode: 'none',
+            cssWidth: cssW,
+            cssHeight: cssH,
+            backingWidth,
+            backingHeight,
+            appliedDpr: dpr,
+            quiverArrowCount: 0,
+            maxAbsCurlZ: 0,
+            maxGrayDeviation: 0,
+        };
+    }
+
+    const ltem = computeFresnelLtemRgbaBuffer(grid, options);
+    const blitMode = renderRgbaSurface(ctx, ltem, cssW, cssH, options.createScratchSurface);
+
+    return {
+        painted: true,
+        blitMode,
+        cssWidth: cssW,
+        cssHeight: cssH,
+        backingWidth,
+        backingHeight,
+        appliedDpr: dpr,
+        quiverArrowCount: 0,
+        maxAbsCurlZ: ltem.maxAbsCurlZ,
+        maxGrayDeviation: ltem.maxGrayDeviation,
+    };
+}
