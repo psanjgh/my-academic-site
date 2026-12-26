@@ -756,12 +756,20 @@ export interface Mx3CodegenOutput {
     warnings: string[];
 }
 
+/**
+ * @internal Synthetic solver regression fixture IDs only. Do NOT consume in Stage 3 UI;
+ * use `MaterialsExplorerPresetId` and `MaterialsExplorerRegimeId` instead.
+ */
 export type MaterialPresetId =
     | 'permalloy-thin-film'
     | 'copt-pma-dmi'
     | 'chiral-stripe-high-dmi'
     | 'fe3gete2-vdw-pma';
 
+/**
+ * @internal Synthetic solver regression fixture interface only. Do NOT consume in Stage 3 UI;
+ * use `MaterialsExplorerPreset` instead.
+ */
 export interface MaterialPreset {
     id: MaterialPresetId;
     name: string;
@@ -778,3 +786,42 @@ export interface MaterialPreset {
         dz: number;
     };
 }
+
+export type {
+    BilingualText,
+    CoreStaticResolutionOptions,
+    CoreStaticResolutionResult,
+    MaterialsExplorerCaveat,
+    MaterialsExplorerCaveatKind,
+    MaterialsExplorerChiralRegime,
+    MaterialsExplorerCitation,
+    MaterialsExplorerCompleteness,
+    MaterialsExplorerDmiSignConvention,
+    MaterialsExplorerDmiType,
+    MaterialsExplorerEasyAxisRegime,
+    MaterialsExplorerEvaluationOutput,
+    MaterialsExplorerMaterialSystem,
+    MaterialsExplorerMeshProvenance,
+    MaterialsExplorerMeshRecommendation,
+    MaterialsExplorerParameterKey,
+    MaterialsExplorerParameterProvenanceMap,
+    MaterialsExplorerParameters,
+    MaterialsExplorerPreset,
+    MaterialsExplorerPresetId,
+    MaterialsExplorerPresetTier,
+    MaterialsExplorerRegimeGroup,
+    MaterialsExplorerRegimeId,
+    MaterialsExplorerSourceDataset,
+    Mx3AssumedDefaultTag,
+    Mx3MaterialResolutionOptions,
+    Mx3MaterialResolutionResult,
+    Mx3MissingFieldTag,
+    ParameterProvenance,
+    ParameterSourceKind,
+    PartialPresetCalculatorPatch,
+    PartialPresetFieldKey,
+    PartialPresetMixedStateNotice,
+    PartialPresetPatchOptions,
+    PartialPresetPatchResult,
+    PartialPresetSolverFieldKey,
+} from './materialsExplorer.ts';

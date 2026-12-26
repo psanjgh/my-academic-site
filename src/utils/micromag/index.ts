@@ -145,5 +145,192 @@ export { generateMx3Script } from './codegen.ts';
 export {
     MATERIAL_PRESETS,
     MATERIAL_PRESET_LIST,
+    MATERIALS_EXPLORER_PRESETS,
+    MATERIALS_EXPLORER_PRESET_LIST,
+    MATERIALS_EXPLORER_REGIMES,
+    MATERIALS_EXPLORER_REGIME_IDS,
+    MATERIALS_EXPLORER_REGIME_LIST,
+    buildPartialPresetPatch,
+    evaluateMaterialsExplorerParameters,
+    evaluateMaterialsExplorerPreset,
     getMaterialPreset,
+    getMaterialsExplorerPreset,
+    getMaterialsExplorerPresetsByRegime,
+    getMaterialsExplorerRegime,
+    resolvePresetCoreStaticInput,
+    resolvePresetMx3MaterialInput,
 } from './presets.ts';
+
+export type {
+    BilingualText,
+    CoreStaticResolutionOptions,
+    CoreStaticResolutionResult,
+    MaterialsExplorerCaveat,
+    MaterialsExplorerCaveatKind,
+    MaterialsExplorerChiralRegime,
+    MaterialsExplorerCitation,
+    MaterialsExplorerCompleteness,
+    MaterialsExplorerDmiSignConvention,
+    MaterialsExplorerDmiType,
+    MaterialsExplorerEasyAxisRegime,
+    MaterialsExplorerEvaluationOutput,
+    MaterialsExplorerMaterialSystem,
+    MaterialsExplorerMeshProvenance,
+    MaterialsExplorerMeshRecommendation,
+    MaterialsExplorerParameterKey,
+    MaterialsExplorerParameterProvenanceMap,
+    MaterialsExplorerParameters,
+    MaterialsExplorerPreset,
+    MaterialsExplorerPresetId,
+    MaterialsExplorerPresetTier,
+    MaterialsExplorerRegimeGroup,
+    MaterialsExplorerRegimeId,
+    MaterialsExplorerSourceDataset,
+    Mx3AssumedDefaultTag,
+    Mx3MaterialResolutionOptions,
+    Mx3MaterialResolutionResult,
+    Mx3MissingFieldTag,
+    ParameterProvenance,
+    ParameterSourceKind,
+    PartialPresetCalculatorPatch,
+    PartialPresetFieldKey,
+    PartialPresetMixedStateNotice,
+    PartialPresetPatchOptions,
+    PartialPresetPatchResult,
+    PartialPresetSolverFieldKey,
+} from './materialsExplorer.ts';
+
+export {
+    ANGSTROM3_TO_M3,
+    AVOGADRO_NA,
+    EMU_CM3_TO_A_M,
+    EMU_TO_A_M2,
+    IUPAC_ATOMIC_WEIGHTS,
+    IUPAC_ELEMENT_SYMBOLS,
+    MOLAR_BOHR_MAGNETON_EMU_MOL,
+    XRD_DENSITY_DISCREPANCY_THRESHOLD,
+    convertExperimentalMagnetization,
+    parseChemicalFormula,
+} from './experiment.ts';
+
+export type {
+    ElementMassEntry,
+    ExperimentalConversionMode,
+    ExperimentalMagneticInputSource,
+    ExperimentalMagnetizationInput,
+    ExperimentalMagnetizationOutput,
+    ExperimentalWarningCode,
+    ExperimentalWarningItem,
+    IupacElementSymbol,
+    ParsedFormulaResult,
+} from './experiment.ts';
+
+export {
+    evaluateMx3Arithmetic,
+    parseMx3Script,
+} from './mx3Parser.ts';
+
+export type {
+    Mx3ArithmeticEvalResult,
+    Mx3BooleanEntry,
+    Mx3CellSizeEntry,
+    Mx3DefRegionRecord,
+    Mx3ExtractedParameters,
+    Mx3FixedLayerPosition,
+    Mx3FixedLayerPositionEntry,
+    Mx3GridEntry,
+    Mx3ParseResult,
+    Mx3PbcEntry,
+    Mx3ScalarEntry,
+    Mx3SetRegionRecord,
+    Mx3SkipReason,
+    Mx3SkippedKind,
+    Mx3SkippedStatement,
+    Mx3VariableRecord,
+    Mx3VectorEntry,
+} from './mx3Parser.ts';
+
+export {
+    analyzeMx3Diagnostics,
+    analyzeMx3Script,
+    computeGuidedMeshAdvisor,
+} from './diagnostics.ts';
+
+export type {
+    GuidedMeshAdvisorInput,
+    GuidedMeshAdvisorResult,
+    GuidedMeshSnapshot,
+    GuidedMeshSuggestion,
+    Mx3DiagnosticCode,
+    Mx3DiagnosticItem,
+    Mx3DiagnosticSeverity,
+    Mx3DiagnosticsOptions,
+    Mx3DiagnosticsReport,
+} from './diagnostics.ts';
+
+export {
+    analyzeTopologicalTexture,
+    buildTopologyMx3Hint,
+    classifyLtemFresnelVisibility,
+    classifySpinTextureKind,
+    computeAnalyticalTopologicalCharge,
+    computeBergLuscherSolidAngle,
+    computeBergLuscherTopologicalCharge,
+    evaluateTopologicalSpinTexture,
+    sampleSpinTextureGrid,
+} from './topology.ts';
+
+export type {
+    BergLuscherDiscretizationResult,
+    BergLuscherFieldInput,
+    BergLuscherHealthStatus,
+    LtemContrastPattern,
+    LtemFresnelVisibility,
+    LtemVisibilityLevel,
+    SpinTextureKind,
+    SpinTexturePointSample,
+    SpinTextureSampledGrid,
+    SpinVector3D,
+    TopologyAnalyticalChargeResult,
+    TopologyAnsatzInput,
+    TopologyEvaluationInput,
+    TopologyEvaluationOutput,
+    TopologyGridConfig,
+    TopologyMx3Hint,
+    TopologyPolarity,
+    TopologyWindingMode,
+} from './topology.ts';
+
+export {
+    besselJ0,
+    besselJ0J1Into,
+    besselJ1,
+} from './bessel.ts';
+
+export {
+    evaluateSkyrmionEnergy,
+    nextCufftSmooth,
+    sampleRadialProfile,
+    solveSkyrmionVariational,
+} from './skyrmionVariational.ts';
+
+export type {
+    CorePolarity,
+    EnergyBarrier,
+    EnergyBreakdown,
+    EnergyLandscapePoint,
+    HelicityMode,
+    MicromagneticDiagnostics,
+    Mx3Advisor,
+    QuadratureTier,
+    RadialProfileSample,
+    SkyrmionBranchSolution,
+    SkyrmionEnergyBreakdown,
+    SkyrmionInputSI,
+    SkyrmionMx3Advisor,
+    SkyrmionSolverResult,
+    SkyrmionSolverStatus,
+    SkyrmionWarningCode,
+    SolverStatus,
+    WarningCode,
+} from './skyrmionVariational.ts';
