@@ -12,6 +12,7 @@ import "@fontsource/inter/latin-700.css";
 import "@fontsource/inter/latin-800.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
+import interLatin400Woff2 from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
 import katexCssHref from "katex/dist/katex.min.css?url";
 import "../styles/global.css";
 import "../styles/i18n.css";
@@ -64,6 +65,7 @@ const jsonLd = structuredData ?? {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <link rel="icon" type="image/svg+xml" href={faviconHref} />
+        <link rel="preload" as="font" type="font/woff2" href={interLatin400Woff2} crossorigin="anonymous" />
         <meta name="generator" content={Astro.generator} />
 
         <!-- Robots / Indexing -->
