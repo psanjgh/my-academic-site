@@ -1,0 +1,132 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const prototypes = [
+    {
+        id: "final",
+        href: "/dev-tools/calc-final",
+        nameEn: "Stage 4 Unified Production Candidate (/dev-tools/calc-final)",
+        nameZh: "阶段 4 统一准正式版候选 (/dev-tools/calc-final)",
+        summaryEn: "Unified production-candidate micromagnetic calculator combining a crisp two-column default workspace, on-demand Advanced drawers, global .mx3 drag-and-drop import, featured/full preset split, live K_u1/D_ind physical hints, Lightbox PNG/SVG exports, and tilted Fresnel L-TEM.",
+        summaryZh: "融合双栏清晰默认布局、高级按需抽屉、全局 .mx3 拖拽导入、精选/全目录分块预设、K_u1/D_ind 实时物理提示、Lightbox 高清 PNG/SVG 导出及倾角 Fresnel L-TEM 的统一准正式候选版。",
+    },
+    {
+        id: "v1",
+        href: "/dev-tools/calc-v1",
+        nameEn: "V1: Compact Tabbed Scientific Workbench",
+        nameZh: "V1: 紧凑标签式科研工作台",
+        summaryEn: "Tabbed scientific workbench with Basic/Advanced progressive disclosure, deduplicated above-the-fold Tier-1 scales, unit-aware keyboard stepping, modal Materials Explorer, and lazy-loaded Specialized Lab tabs.",
+        summaryZh: "标签式科研工作台架构，配备常用/高级渐进披露、去重首屏核心尺度面板、感知单位的键盘步进、弹窗式文献材料库及按需懒加载专项实验标签页。",
+    },
+    {
+        id: "v2",
+        href: "/dev-tools/calc-v2",
+        nameEn: "V2: Split-Pane Live Inspector",
+        nameZh: "V2: 双栏实时检视器",
+        summaryEn: "Dual-pane live inspector pairing inline SI-ready parameter rows and keyboard stepping on the left with a sticky right Tier-1 KPI and mesh health panel, above lazy-loaded Tier-2 visual solvers and lab drawers.",
+        summaryZh: "双栏实时检视架构，左侧宽幅兼容科学计数法的内联参数列与键盘步进搭配右侧吸顶核心尺度与网格健康度面板，下方衔接按需懒加载的第二层可视化求解器与实验抽屉。",
+    },
+    {
+        id: "v3",
+        href: "/dev-tools/calc-v3",
+        nameEn: "V3: Progressive Lab Notebook",
+        nameZh: "V3: 渐进式科研计算笔记",
+        summaryEn: "Six-section academic lab notebook with a single-row TOC/utility bar, opening cleanly on provenance and core static scales (§01-§02) while lazy-loading collapsed mesh/.mx3 audit, extensions, Tier-2 visuals, and exports (§03-§06).",
+        summaryZh: "六节渐进式科研计算笔记，单行目录与控制栏下首屏呈现溯源基线与核心静磁尺度（§01-§02），其余默认折叠的网格审计、扩展模块、第二层图表及导出章节（§03-§06）按需懒加载。",
+    },
+    {
+        id: "v4",
+        href: "/dev-tools/calc-v4",
+        nameEn: "V4: Task-Oriented Guided Studio",
+        nameZh: "V4: 任务导向型引导工作室",
+        summaryEn: "Workflow-guided studio separating primary Simulation Design from four lazy-loaded specialized lab workflows (Skyrmion/L-TEM, Dynamics/Torques/Thermal, .mx3 Audit, and SQUID/Atomistic Bridge) with guided 7-smooth mesh cues.",
+        summaryZh: "任务导向型引导工作室，将主线仿真设计工作流与四类按需懒加载的专项实验工作流（斯格明子与电镜、动力学/自旋力矩/热涨落、.mx3 审计修复、SQUID 与跨尺度桥接）清晰区隔，并集成 7-Smooth 网格优化引导。",
+    },
+    {
+        id: "v5",
+        href: "/dev-tools/calc-v5",
+        nameEn: "V5: High-Density Engineering Console",
+        nameZh: "V5: 高密度工程控制台",
+        summaryEn: "1px-ruled instrument register console with Alt+1..5 bank switching, CMD> CLI bar, modal Materials Explorer, deduplicated Core [B1] above-the-fold registers, and lazy-loaded Lab [B2-B5] banks.",
+        summaryZh: "细线表格仪器寄存器控制台，集成 Alt+1..5 快捷切屏、CMD> 命令行指令栏与弹窗材料库，首屏对称呈现核心 [B1] 输入与输出寄存器，并按需懒加载专项 [B2-B5] 寄存器库。",
+    },
+    {
+        id: "typo",
+        href: "/dev-tools/calc-typo",
+        nameEn: "Stage 3B-Typo: V5 Typography & Font Pairing Bake-Off (T1-T5)",
+        nameZh: "阶段 3B-Typo: V5 双栏字体与中英数混排比选实验室 (T1-T5)",
+        summaryEn: "Five competing typography archetypes (T1 Fintech Sans, T2 Swiss IBM Plex, T3 Editorial Serif, T4 Optical-Balanced Console, T5 Zero-Webfont Native) compared in-place and via ?theme=t1..t5 on a semantic-math V5 two-column baseline.",
+        summaryZh: "基于语义化物理符号与单位排版的 V5 双栏骨架，支持就地切换与 ?theme=t1..t5 多标签并排对比五套中英数混排字体方案。",
+    },
+];
+---
+
+<BaseLayout
+    title="Calculator UI Prototypes Comparison"
+    description="Stage 3B side-by-side comparison index for the 5 Micromagnetic & MuMax3 Calculator UI/UX prototypes."
+    robots="noindex, nofollow"
+    hasMath={false}
+>
+    <div class="space-y-6">
+        <header class="page-header border-b border-border pb-4">
+            <div class="text-xs font-mono uppercase tracking-wider text-text-muted">
+                <span class="lang-en" lang="en">Stage 3B UI Bake-Off / Dev Tools</span>
+                <span class="lang-zh" lang="zh-CN">阶段 3B 界面原型比选 / 开发工具</span>
+            </div>
+            <h1 class="page-title mt-1">
+                <span class="lang-en" lang="en">Micromagnetic &amp; MuMax3 Calculator Prototypes</span>
+                <span class="lang-zh" lang="zh-CN">微磁学与 MuMax3 计算器交互原型对比</span>
+            </h1>
+            <p class="page-subtitle">
+                <span class="lang-en" lang="en">
+                    Open all five candidate architectures side-by-side against the frozen Stage 3A headless core before promoting one design to /calculator.
+                </span>
+                <span class="lang-zh" lang="zh-CN">
+                    基于冻结的阶段 3A 无头核心并排对比五种候选交互架构，从中择优晋升至正式 /calculator 路由。
+                </span>
+            </p>
+        </header>
+
+        <section aria-labelledby="prototype-list-heading" class="space-y-3">
+            <h2 id="prototype-list-heading" class="section-title">
+                <span class="lang-en" lang="en">Candidate Prototypes (v1 to v5)</span>
+                <span class="lang-zh" lang="zh-CN">候选原型列表（v1 至 v5）</span>
+            </h2>
+
+            <div class="grid grid-cols-1 gap-4">
+                {
+                    prototypes.map((item) => (
+                        <article class="border border-border rounded bg-background p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                            <div class="space-y-1.5 min-w-0">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-mono text-xs font-bold uppercase px-2 py-0.5 border border-border rounded">
+                                        {item.id}
+                                    </span>
+                                    <h3 class="title-md m-0">
+                                        <a href={item.href} class="no-underline hover:underline">
+                                            <span class="lang-en" lang="en">{item.nameEn}</span>
+                                            <span class="lang-zh" lang="zh-CN">{item.nameZh}</span>
+                                        </a>
+                                    </h3>
+                                </div>
+                                <p class="body-sm m-0">
+                                    <span class="lang-en" lang="en">{item.summaryEn}</span>
+                                    <span class="lang-zh" lang="zh-CN">{item.summaryZh}</span>
+                                </p>
+                            </div>
+                            <div class="shrink-0">
+                                <a
+                                    href={item.href}
+                                    class="inline-flex items-center justify-center bg-accent text-background border border-accent rounded px-3 py-1.5 text-sm font-semibold no-underline hover:opacity-90"
+                                >
+                                    <span class="lang-en" lang="en">Open {item.id.toUpperCase()}</span>
+                                    <span class="lang-zh" lang="zh-CN">打开 {item.id.toUpperCase()}</span>
+                                </a>
+                            </div>
+                        </article>
+                    ))
+                }
+            </div>
+        </section>
+    </div>
+</BaseLayout>

@@ -60,6 +60,8 @@ export interface Mx3DiagnosticItem {
     line: number | null;
     message: string;
     remediation: string;
+    messageZh: string;
+    remediationZh: string;
 }
 
 export interface Mx3DiagnosticsOptions {
@@ -130,6 +132,7 @@ export interface GuidedMeshAdvisorResult {
 export interface Mx3DiagnosticsReport {
     parseResult: Mx3ParseResult;
     assumedDefaults: string[];
+    assumedDefaultsZh: string[];
     statics: CoreStaticOutput | null;
     mesh: MeshDiagnosticsOutput | null;
     spintronicsConflict: SpintronicsConflictCheck;
@@ -156,6 +159,147 @@ function formatMx3Number(x: number): string {
 
 function isCoreStaticOutput(x: CoreStaticOutput | CoreStaticInput): x is CoreStaticOutput {
     return typeof (x as CoreStaticOutput).valid === 'boolean' && 'l_ex' in x;
+}
+
+/**
+ * Translates any `Mx3SkippedStatement` parser detail into natural Chinese with zero
+ * raw English fallback dumps when rendering in `zh` / `zh-CN`.
+ */
+function translateSkippedStatementZh(item: Mx3ParseResult['skipped'][number]): string {
+    const d = item.detail;
+    const quoted = [...d.matchAll(/'([^']*)'/g)].map((m) => m[1] ?? '');
+    const q0 = quoted[0] ?? '';
+    const q1 = quoted[1] ?? '';
+
+    if (item.kind === 'control-flow') {
+        if (item.reason === 'control-flow-for') {
+            return '静态解析器已跳过 for 循环控制流及其内部语句块。';
+        }
+        if (item.reason === 'control-flow-if') {
+            return '静态解析器已跳过 if/else 条件分支块（不猜测动态执行分支）。';
+        }
+        return '静态解析器已跳过局部花括号作用域或控制流块。';
+    }
+
+    if (item.reason === 'unresolved-identifier') {
+        if (q0 && q1) {
+            return `无法求值 '${q0}'：存在未定义的标识符 '${q1}'`;
+        }
+        if (q0) {
+            return `存在未定义的标识符 '${q0}'`;
+        }
+        return '静态表达式中存在未定义的变量或标识符';
+    }
+
+    if (item.reason === 'division-by-zero') {
+        return q0
+            ? `求值 '${q0}' 时发生除以零错误`
+            : '静态算术表达式中发生除以零错误';
+    }
+
+    if (item.reason === 'arithmetic-overflow') {
+        return q0
+            ? `求值 '${q0}' 时数值超出 IEEE-754 双精度浮点数范围`
+            : '算术运算超出 IEEE-754 双精度浮点数范围';
+    }
+
+    if (item.reason === 'type-mismatch') {
+        if (d.includes('3D vector')) {
+            return `参数 '${q0 || 'vector'}' 需要三维矢量 vector(x, y, z)`;
+        }
+        if (d.includes('boolean')) {
+            return `参数 '${q0 || 'bool'}' 需要布尔值 (true 或 false)`;
+        }
+        if (d.includes('FixedLayerPosition')) {
+            return 'FixedLayerPosition 需要取值为 FIXEDLAYER_TOP 或 FIXEDLAYER_BOTTOM';
+        }
+        return q0 ? `参数或变量 '${q0}' 的赋值类型不匹配` : '静态表达式赋值类型不匹配';
+    }
+
+    if (item.reason === 'invalid-argument') {
+        if (d.includes('vector(x, y, z)')) {
+            return 'vector(x, y, z) 构造器必须传入恰好 3 个标量分量参数';
+        }
+        if (d.includes('SetMesh')) {
+            if (d.includes('positive integers')) {
+                return 'SetMesh 网格数 (Nx, Ny, Nz) 必须为大于等于 1 的正整数';
+            }
+            if (d.includes('strictly positive')) {
+                return 'SetMesh 网格步长 (dx, dy, dz) 必须严格大于 0';
+            }
+            if (d.includes('non-negative integers')) {
+                return 'SetMesh 周期边界重复数 (Rx, Ry, Rz) 必须为非负整数';
+            }
+            return 'SetMesh(Nx, Ny, Nz, dx, dy, dz, Rx, Ry, Rz) 必须传入恰好 9 个参数';
+        }
+        if (d.includes('SetGridsize')) {
+            return d.includes('positive integer')
+                ? 'SetGridsize(Nx, Ny, Nz) 各轴网格数必须为大于等于 1 的正整数'
+                : 'SetGridsize(Nx, Ny, Nz) 必须传入恰好 3 个参数';
+        }
+        if (d.includes('SetCellsize')) {
+            return d.includes('strictly positive')
+                ? 'SetCellsize(dx, dy, dz) 各轴步长必须为严格大于 0 的正数'
+                : 'SetCellsize(dx, dy, dz) 必须传入恰好 3 个参数';
+        }
+        if (d.includes('SetPBC')) {
+            return 'SetPBC(rx, ry, rz) 必须传入 3 个非负整数周期重复次数';
+        }
+        if (d.includes('SetSolver')) {
+            return 'SetSolver(id) 必须传入 1 个整数积分器编号 (1..6)';
+        }
+        if (d.includes('ThermSeed')) {
+            return 'ThermSeed(seed) 必须传入 1 个整数随机数种子';
+        }
+        if (d.includes('DefRegion')) {
+            return 'DefRegion(regionId, shape) 必须传入恰好 2 个参数';
+        }
+        if (d.includes('.SetRegion')) {
+            return '.SetRegion(regionId, value) 必须传入恰好 2 个参数';
+        }
+        return '函数调用参数个数或数值定义域不合法';
+    }
+
+    if (d.includes('Unterminated multi-line block comment')) {
+        return '存在未闭合的多行块注释（缺少 */）';
+    }
+    if (d.includes('Malformed for-loop') || d.includes('unterminated for-loop')) {
+        return 'for 循环头部语法错误或缺少花括号闭合';
+    }
+    if (d.includes('else block') || d.includes('else keyword')) {
+        return '出现孤立的 else 语句，缺少前置匹配的 if 代码块';
+    }
+    if (d.includes('if/else block')) {
+        return 'if/else 条件语句语法错误或代码块未闭合';
+    }
+    if (d.includes('Unterminated brace block') || d.includes('unterminated block')) {
+        return '花括号代码块未正确闭合（缺少 }）';
+    }
+    if (d.includes('Unmatched closing brace')) {
+        return '顶层出现多余的未匹配右花括号 }';
+    }
+    if (d.includes('Unclosed parenthesis or bracket')) {
+        return '顶层语句存在未闭合的圆括号或方括号';
+    }
+    if (d.includes('Unrecognized character or unterminated string')) {
+        return '包含无法识别的字符或未闭合的字符串字面量';
+    }
+    if (d.includes('Cannot shadow built-in') || d.includes('Cannot mutate built-in')) {
+        return `不允许覆盖或修改 MuMax3 内置常量 '${q0}'`;
+    }
+    if (d.includes('Malformed numeric literal')) {
+        return `数值字面量格式错误 '${q0}'`;
+    }
+    if (d.includes('Missing right-hand side')) {
+        return '赋值语句缺少右侧表达式';
+    }
+    if (d.includes('Missing closing parenthesis')) {
+        return '算术表达式缺少右圆括号 )';
+    }
+
+    return q0
+        ? `静态语法或表达式解析失败（涉及 '${q0}'）`
+        : '存在静态解析器无法识别或语法不完整的顶层语句';
 }
 
 function selectAxisSevenSmoothCount(params: {
@@ -577,11 +721,13 @@ export function analyzeMx3Diagnostics(
             : parseMx3Script(scriptOrParsed as unknown as string);
     const { extracted } = parseResult;
     const assumedDefaults: string[] = [];
+    const assumedDefaultsZh: string[] = [];
     const diagnostics: Mx3DiagnosticItem[] = [];
 
     // 1. Surface parser evaluation/syntax errors and skipped control flow transparently
     for (const item of parseResult.skipped) {
         if (item.kind === 'evaluation-error' || item.kind === 'syntax-error') {
+            const detailZh = translateSkippedStatementZh(item);
             diagnostics.push({
                 code: 'MX3_PARSE_ERROR',
                 severity: 'warning',
@@ -589,8 +735,12 @@ export function analyzeMx3Diagnostics(
                 message: `Line ${item.line}: ${item.detail} (${item.statement})`,
                 remediation:
                     'Define all referenced constants as top-level scalar literals/expressions and fix syntax or division-by-zero errors.',
+                messageZh: `第 ${item.line} 行：${detailZh} (${item.statement})`,
+                remediationZh:
+                    '请将引用的自定义常量声明为顶层标量字面量或表达式，并修正语法、括号闭合或除以零错误。',
             });
         } else if (item.kind === 'control-flow') {
+            const detailZh = translateSkippedStatementZh(item);
             diagnostics.push({
                 code: 'MX3_SKIPPED_CONTROL_FLOW',
                 severity: 'info',
@@ -598,6 +748,9 @@ export function analyzeMx3Diagnostics(
                 message: `Line ${item.line}: ${item.detail}`,
                 remediation:
                     'Static analysis evaluates top-level initial setup without executing dynamic loops or conditional branches.',
+                messageZh: `第 ${item.line} 行：${detailZh}`,
+                remediationZh:
+                    '静态物理审计仅评估顶层初始参数设定，不动态执行循环或条件分支。',
             });
         }
     }
@@ -611,6 +764,8 @@ export function analyzeMx3Diagnostics(
                 line: reg.line,
                 message: `DefRegion(${reg.regionId}, ...) exceeds MuMax3's 1-byte uint8 region table [0, 255] (max 256 regions).`,
                 remediation: 'Use integer region IDs strictly within 0..255.',
+                messageZh: `DefRegion(${reg.regionId}, ...) 超出 MuMax3 单字节 uint8 区域索引上限 [0, 255]（最多支持 256 个区域）。`,
+                remediationZh: '请将区域索引 ID 严格限制在 0 至 255 的整数范围内。',
             });
         }
     }
@@ -623,6 +778,8 @@ export function analyzeMx3Diagnostics(
                 line: sreg.line,
                 message: `${sreg.parameter}.SetRegion(${sreg.regionId}, ...) exceeds MuMax3's 1-byte uint8 region table [0, 255].`,
                 remediation: 'Use integer region IDs strictly within 0..255.',
+                messageZh: `${sreg.parameter}.SetRegion(${sreg.regionId}, ...) 超出 MuMax3 单字节 uint8 区域索引范围 [0, 255]。`,
+                remediationZh: '请将区域索引 ID 严格限制在 0 至 255 的整数范围内。',
             });
         } else {
             validRegionOverrideCount++;
@@ -636,6 +793,9 @@ export function analyzeMx3Diagnostics(
             message: `${validRegionOverrideCount} region-scoped .SetRegion override(s) detected; core length scales reflect global baseline parameters.`,
             remediation:
                 'Verify mesh resolution against the stiffest/highest-Msat/highest-DMI region as well as the global baseline.',
+            messageZh: `检测到 ${validRegionOverrideCount} 处分区域 .SetRegion 局部参数覆盖；当前特征物理尺度基于全局基准参数计算。`,
+            remediationZh:
+                '请同时针对最高 Msat、最强各向异性或最大 DMI 的局部区域核验网格步长分辨率。',
         });
     }
 
@@ -650,6 +810,9 @@ export function analyzeMx3Diagnostics(
                 message: `Unphysical Gilbert damping alpha = ${aVal} <= 0 (${aVal < 0 ? 'negative damping pumps energy and causes numerical blow-up' : 'zero damping prevents energy dissipation during time integration'}).`,
                 remediation:
                     'Set a positive dimensionless Gilbert damping factor (typically 0.001 <= alpha <= 0.5; Note: relax() ignores alpha internally).',
+                messageZh: `非物理的 Gilbert 阻尼系数 alpha = ${aVal} <= 0（${aVal < 0 ? '负阻尼会向系统注入能量并导致数值发散崩溃' : '零阻尼在时间演化中无能量耗散'}）。`,
+                remediationZh:
+                    '请设置正值无量纲阻尼系数（铁磁体通常取 0.001 <= alpha <= 0.5；注：relax() 内部会自动忽略 alpha）。',
             });
         } else if (aVal > 1) {
             diagnostics.push({
@@ -659,6 +822,9 @@ export function analyzeMx3Diagnostics(
                 message: `Unusually large Gilbert damping alpha = ${aVal} > 1 (overdamped regime or unit/parameter mix-up).`,
                 remediation:
                     'Verify that alpha is the dimensionless Gilbert damping parameter (typically 0.001..0.5 in ferromagnets).',
+                messageZh: `Gilbert 阻尼系数 alpha = ${aVal} > 1 异常偏大（处于过阻尼区，或存在参数误填）。`,
+                remediationZh:
+                    '请核实 alpha 是否为无量纲 Gilbert 阻尼系数（常见铁磁材料一般为 0.001 至 0.5）。',
             });
         }
     }
@@ -677,6 +843,9 @@ export function analyzeMx3Diagnostics(
             message: `Simultaneous Dind = ${extracted.Dind.value} J/m^2 and Dbulk = ${extracted.Dbulk.value} J/m^2: MuMax3's built-in exchange kernel cannot activate interfacial and bulk DMI simultaneously.`,
             remediation:
                 'Set either Dind = 0 or Dbulk = 0, or implement the secondary magnetochiral symmetry term via custom AddFieldTerm.',
+            messageZh: `同时设置了非零界面 Dind = ${extracted.Dind.value} J/m² 与体相 Dbulk = ${extracted.Dbulk.value} J/m²：MuMax3 内置交换核禁止同时激活两种内置 DMI。`,
+            remediationZh:
+                '请将 Dind 或 Dbulk 其中之一设为 0，或通过 AddFieldTerm 自定义有效场引入第二类手性相互作用。',
         });
     }
 
@@ -693,6 +862,10 @@ export function analyzeMx3Diagnostics(
                     '|B_ext| overflowed IEEE-754 double precision (> 1.79769e+308 T). MuMax3 expects B_ext in SI Tesla [T].',
                 remediation:
                     'Specify physical external magnetic fields in SI Tesla [T] (1 mT = 1e-3 T, 1 Oe = 1e-4 T).',
+                messageZh:
+                    '|B_ext| 超出 IEEE-754 双精度浮点数上限。MuMax3 要求外磁场 B_ext 使用国际单位特斯拉 [T]。',
+                remediationZh:
+                    '请以特斯拉 [T] 为单位输入外磁场（1 mT = 1e-3 T，1 Oe = 1e-4 T）。',
             });
         } else if (bMag > 50) {
             const rawStr = String(bMag);
@@ -709,6 +882,8 @@ export function analyzeMx3Diagnostics(
                 line: extracted.B_ext.line,
                 message: `|B_ext| = ${bMag.toPrecision(6)} T > 50 T. MuMax3 expects B_ext in SI Tesla [T]; this magnitude likely indicates an mT or Oe/Gauss unit mix-up.`,
                 remediation: `Scale millitesla by 1e-3 (e.g., ${mTExample} for ${bMag.toPrecision(6)} mT) or Oersted/Gauss by 1e-4 (e.g., ${oeExample} for ${bMag.toPrecision(6)} Oe).`,
+                messageZh: `|B_ext| = ${bMag.toPrecision(6)} T > 50 T 异常偏高。MuMax3 要求 B_ext 使用特斯拉 [T]，该数值通常源于误将 mT 或 Oe/Gauss 直接当作 T 输入。`,
+                remediationZh: `若原单位为 mT 请乘以 1e-3（如 ${bMag.toPrecision(6)} mT 写为 ${mTExample}），若为 Oe/Gauss 请乘以 1e-4（写为 ${oeExample}）。`,
             });
         }
     }
@@ -723,6 +898,8 @@ export function analyzeMx3Diagnostics(
                 line: extracted.Temp.line,
                 message: `Negative bath temperature Temp = ${tempVal} K is unphysical.`,
                 remediation: 'Set Temp >= 0 K in Kelvin.',
+                messageZh: `热浴温度 Temp = ${tempVal} K 为负值，违背热力学物理定义。`,
+                remediationZh: '请将温度 Temp 设为大于等于 0 K 的开尔文温度。',
             });
         } else if (tempVal > 0) {
             if (extracted.FixDt === undefined || extracted.FixDt.value <= 0) {
@@ -736,6 +913,12 @@ export function analyzeMx3Diagnostics(
                             : `Temp = ${tempVal} K enabled with FixDt = ${extracted.FixDt.value} s <= 0: stochastic thermal integration requires a fixed positive time step.`,
                     remediation:
                         'Specify an explicit fixed integration step (e.g., FixDt = 1e-14 or 5e-15) alongside SetSolver(2).',
+                    messageZh:
+                        extracted.FixDt === undefined
+                            ? `已启用有限温度 Temp = ${tempVal} K 但未设置固定步长 FixDt：自适应时间步长会破坏 Brown 热涨落白噪声方差标度。`
+                            : `已启用有限温度 Temp = ${tempVal} K 但 FixDt = ${extracted.FixDt.value} s <= 0：随机热动力学积分必须指定正值固定时间步长。`,
+                    remediationZh:
+                        '请显式设置正值固定时间步长（例如 FixDt = 1e-14 或 5e-15）并搭配 SetSolver(2)。',
                 });
             }
 
@@ -746,6 +929,8 @@ export function analyzeMx3Diagnostics(
                     line: extracted.Temp.line,
                     message: `Temp = ${tempVal} K enabled without SetSolver(2): MuMax3 defaults to adaptive Dormand-Prince RK45 (solver 5), which corrupts stochastic thermal noise scaling.`,
                     remediation: 'Add SetSolver(2) (Heun stochastic solver) alongside FixDt > 0.',
+                    messageZh: `已启用有限温度 Temp = ${tempVal} K 但未指定 SetSolver(2)：MuMax3 默认的自适应 RK45 (编号 5) 会导致随机热场涨落标度失真。`,
+                    remediationZh: '请添加 SetSolver(2)（Heun 随机积分器）并配合固定步长 FixDt > 0。',
                 });
             } else if (extracted.SetSolver.value !== 2) {
                 const sId = extracted.SetSolver.value;
@@ -758,6 +943,9 @@ export function analyzeMx3Diagnostics(
                     message: `Temp = ${tempVal} K enabled with SetSolver(${sId}): ${isAdaptiveOrInvalid ? 'adaptive/invalid RK solver breaks thermal white-noise scaling' : 'non-Heun solver selected for stochastic Langevin dynamics'}.`,
                     remediation:
                         'Use SetSolver(2) (Heun integrator) with an explicit FixDt > 0 for finite-temperature MuMax3 runs.',
+                    messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(${sId})：${isAdaptiveOrInvalid ? '自适应或无效的 RK 求解器会破坏热白噪声方差标度' : '随机 Langevin 动力学未选用标准 Heun 求解器'}。`,
+                    remediationZh:
+                        '有限温度 MuMax3 模拟请使用 SetSolver(2)（Heun 积分器）并配合显式 FixDt > 0。',
                 });
             }
         }
@@ -776,6 +964,9 @@ export function analyzeMx3Diagnostics(
                 message: `SetSolver(${sId}) is outside MuMax3's valid Runge-Kutta solver ID range 1..6 (1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56).`,
                 remediation:
                     'Specify an integer solver ID between 1 and 6 (MuMax3 default is 5 for athermal dynamics; use 2 with FixDt > 0 when Temp > 0).',
+                messageZh: `SetSolver(${sId}) 超出 MuMax3 有效 Runge-Kutta 积分器编号范围 1..6（1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56）。`,
+                remediationZh:
+                    '请指定 1 至 6 之间的整数求解器编号（零温动力学默认推荐 5；有限温度 Temp > 0 时请用 2 并配合 FixDt > 0）。',
             });
         }
     }
@@ -789,6 +980,9 @@ export function analyzeMx3Diagnostics(
                 message: `EdgeSmooth = ${esVal} must be a non-negative integer >= 0 (MuMax3 uses EdgeSmooth^3 geometry sub-samples per cell).`,
                 remediation:
                     'Set EdgeSmooth to 0 (no staircase smoothing) or a small positive integer such as 8.',
+                messageZh: `EdgeSmooth = ${esVal} 必须为大于等于 0 的非负整数（MuMax3 对每个网格进行 EdgeSmooth³ 几何子采样）。`,
+                remediationZh:
+                    '请将 EdgeSmooth 设为 0（关闭阶梯平滑）或如 8 等小正整数。',
             });
         }
     }
@@ -799,6 +993,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.FixDt.line,
             message: `FixDt = ${extracted.FixDt.value} s cannot be negative (use FixDt > 0 for fixed timestep or 0 to disable).`,
             remediation: 'Specify a positive integration step FixDt > 0 [s] or remove FixDt for adaptive RK stepping.',
+            messageZh: `固定时间步长 FixDt = ${extracted.FixDt.value} s 不能为负值（固定步长需 > 0，或设为 0 关闭）。`,
+            remediationZh: '请设置正值积分时间步长 FixDt > 0 [s]，或移除 FixDt 以使用自适应步长。',
         });
     }
     if (extracted.MinDt !== undefined && extracted.MinDt.value < 0) {
@@ -808,6 +1004,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.MinDt.line,
             message: `MinDt = ${extracted.MinDt.value} s cannot be negative.`,
             remediation: 'Specify a non-negative minimum adaptive timestep MinDt >= 0 [s].',
+            messageZh: `最小自适应时间步长 MinDt = ${extracted.MinDt.value} s 不能为负值。`,
+            remediationZh: '请指定非负最小时间步长 MinDt >= 0 [s]。',
         });
     }
     if (extracted.MaxDt !== undefined && extracted.MaxDt.value < 0) {
@@ -817,6 +1015,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.MaxDt.line,
             message: `MaxDt = ${extracted.MaxDt.value} s cannot be negative.`,
             remediation: 'Specify a non-negative maximum adaptive timestep MaxDt >= 0 [s].',
+            messageZh: `最大自适应时间步长 MaxDt = ${extracted.MaxDt.value} s 不能为负值。`,
+            remediationZh: '请指定非负最大时间步长 MaxDt >= 0 [s]。',
         });
     }
     if (
@@ -832,6 +1032,8 @@ export function analyzeMx3Diagnostics(
             line: Math.max(extracted.MinDt.line, extracted.MaxDt.line),
             message: `MinDt = ${extracted.MinDt.value} s exceeds MaxDt = ${extracted.MaxDt.value} s.`,
             remediation: 'Ensure 0 <= MinDt <= MaxDt when bounding adaptive Runge-Kutta step sizes.',
+            messageZh: `最小步长 MinDt = ${extracted.MinDt.value} s 大于最大步长 MaxDt = ${extracted.MaxDt.value} s。`,
+            remediationZh: '限制自适应 Runge-Kutta 步长区间时请确保满足 0 <= MinDt <= MaxDt。',
         });
     }
     if (extracted.MaxErr !== undefined && extracted.MaxErr.value <= 0) {
@@ -841,6 +1043,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.MaxErr.line,
             message: `MaxErr = ${extracted.MaxErr.value} must be strictly positive (> 0) for adaptive Runge-Kutta step control.`,
             remediation: 'Specify a positive dimensionless error tolerance per step (MuMax3 default is MaxErr = 1e-5).',
+            messageZh: `单步最大误差容限 MaxErr = ${extracted.MaxErr.value} 必须严格大于 0。`,
+            remediationZh: '请设置正值无量纲单步误差容限（MuMax3 默认值为 MaxErr = 1e-5）。',
         });
     }
     if (extracted.FreeLayerThickness !== undefined && extracted.FreeLayerThickness.value < 0) {
@@ -850,6 +1054,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.FreeLayerThickness.line,
             message: `FreeLayerThickness = ${extracted.FreeLayerThickness.value} m cannot be negative.`,
             remediation: 'Specify a positive free-layer thickness in meters (or 0 to use mesh thickness Lz).',
+            messageZh: `自由层厚度 FreeLayerThickness = ${extracted.FreeLayerThickness.value} m 不能为负值。`,
+            remediationZh: '请以米 [m] 为单位指定正值自由层厚度（或设为 0 以沿用网格总厚度 Lz）。',
         });
     }
     if (extracted.Lambda !== undefined && extracted.Lambda.value <= 0) {
@@ -859,6 +1065,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.Lambda.line,
             message: `Slonczewski parameter Lambda = ${extracted.Lambda.value} <= 0 is unphysical (Lambda = 0 causes 0/0 NaN division when m || FixedLayer in cuda/slonczewski2.cu).`,
             remediation: 'Set Lambda > 0 (MuMax3 default is Lambda = 1 for symmetric Slonczewski / SOT mapping).',
+            messageZh: `Slonczewski 不对称参数 Lambda = ${extracted.Lambda.value} <= 0 非物理（Lambda = 0 在 m || FixedLayer 时会导致底层 CUDA 核出现 0/0 NaN 崩溃）。`,
+            remediationZh: '请设置 Lambda > 0（对称 Slonczewski 及 SOT 等效映射下默认取 Lambda = 1）。',
         });
     }
 
@@ -905,6 +1113,10 @@ export function analyzeMx3Diagnostics(
                 'MuMax3 shared-register conflict: native Slonczewski and Zhang-Li torques share global J and Pol registers.',
             remediation:
                 'Set DisableZhangLiTorque = true (for pure Slonczewski/SOT), DisableSlonczewskiTorque = true (for pure Zhang-Li), or implement SOT via decoupled AddFieldTerm.',
+            messageZh:
+                'MuMax3 全局寄存器冲突：内置 Slonczewski 力矩与 Zhang-Li 力矩共用全局电流密度 J 与极化率 Pol 寄存器，同时激活将产生非预期的交叉力矩。',
+            remediationZh:
+                '纯 SOT/Slonczewski 模拟请设置 DisableZhangLiTorque = true；纯体相 Zhang-Li 模拟请设置 DisableSlonczewskiTorque = true；若需两者共存，请通过 AddFieldTerm 自定义有效场解耦 SOT。',
         });
     }
 
@@ -923,6 +1135,8 @@ export function analyzeMx3Diagnostics(
             line: extracted.Msat!.line,
             message: `Msat = ${extracted.Msat!.value} A/m must be strictly positive (> 0).`,
             remediation: 'Provide saturation magnetization Msat in SI [A/m] (e.g., 800e3 for Permalloy).',
+            messageZh: `饱和磁化强度 Msat = ${extracted.Msat!.value} A/m 必须严格大于 0。`,
+            remediationZh: '请以国际单位 [A/m] 输入正值饱和磁化强度（例如坡莫合金约为 800e3）。',
         });
     }
     if (hasAex && extracted.Aex!.value <= 0) {
@@ -933,6 +1147,9 @@ export function analyzeMx3Diagnostics(
             message: `Aex = ${extracted.Aex!.value} J/m must be strictly positive (> 0).`,
             remediation:
                 'Provide positive ferromagnetic exchange stiffness Aex in SI [J/m] (e.g., 13e-12).',
+            messageZh: `交换刚度系数 Aex = ${extracted.Aex!.value} J/m 必须严格大于 0。`,
+            remediationZh:
+                '请以国际单位 [J/m] 输入正值铁磁交换刚度（例如 13e-12）。',
         });
     }
     if (
@@ -952,6 +1169,9 @@ export function analyzeMx3Diagnostics(
             message: `AnisU = vector(0, 0, 0) has zero magnitude while Ku1 = ${extracted.Ku1.value} J/m^3 != 0 (disables uniaxial anisotropy torque in MuMax3).`,
             remediation:
                 'Specify a non-zero unit easy-axis direction vector, e.g., AnisU = vector(0, 0, 1).',
+            messageZh: `在 Ku1 = ${extracted.Ku1.value} J/m³ 非零时设置了零矢量 AnisU = vector(0, 0, 0)，将导致单轴各向异性场在 MuMax3 中完全失效。`,
+            remediationZh:
+                '请指定非零易轴方向单位矢量，例如垂直易轴 AnisU = vector(0, 0, 1)。',
         });
     }
     if (extracted.GammaLL !== undefined && extracted.GammaLL.value <= 0) {
@@ -962,6 +1182,9 @@ export function analyzeMx3Diagnostics(
             message: `GammaLL = ${extracted.GammaLL.value} rad/(s*T) must be strictly positive (> 0).`,
             remediation:
                 'Provide positive electron gyromagnetic ratio GammaLL in SI [rad/(s*T)] (MuMax3 default is 1.7595e11).',
+            messageZh: `电子旋磁比 GammaLL = ${extracted.GammaLL.value} rad/(s·T) 必须严格大于 0。`,
+            remediationZh:
+                '请以国际单位 [rad/(s·T)] 指定正值旋磁比（MuMax3 默认值为 1.7595e11）。',
         });
     }
 
@@ -975,6 +1198,8 @@ export function analyzeMx3Diagnostics(
             line: null,
             message: `Core static length scales skipped because ${missing.join(' and ')} ${missing.length === 1 ? 'was' : 'were'} not set at top level.`,
             remediation: 'Define top-level Msat [A/m] and Aex [J/m] to enable exchange/domain-wall mesh checks.',
+            messageZh: `顶层未定义 ${missing.join(' 与 ')}，已跳过核心微磁特征尺度与网格步长比诊断。`,
+            remediationZh: '请在脚本顶层定义 Msat [A/m] 与 Aex [J/m] 以启用交换长度与畴壁分辨率校验。',
         });
     } else if (extracted.Msat!.value > 0 && extracted.Aex!.value > 0) {
         let ku1Val: number;
@@ -985,6 +1210,9 @@ export function analyzeMx3Diagnostics(
                     assumedDefaults.push(
                         'AnisU = vector(0, 0, 1) assumed for perpendicular core scales (set AnisU explicitly in MuMax3)',
                     );
+                    assumedDefaultsZh.push(
+                        '垂直特征尺度计算默认假定易轴为 AnisU = vector(0, 0, 1)（MuMax3 中建议显式声明 AnisU）',
+                    );
                 } else {
                     const [ux, uy, uz] = extracted.anisU.value;
                     const uMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz));
@@ -994,6 +1222,9 @@ export function analyzeMx3Diagnostics(
                             assumedDefaults.push(
                                 'CoreStaticOutput models perpendicular easy-axis (AnisU || z); explicit non-z AnisU detected',
                             );
+                            assumedDefaultsZh.push(
+                                '检测到非 z 方向易轴 AnisU；核心静态垂直尺度公式仍按垂直膜面参考系给出',
+                            );
                         }
                     }
                 }
@@ -1001,10 +1232,14 @@ export function analyzeMx3Diagnostics(
         } else {
             ku1Val = 0;
             assumedDefaults.push('Ku1 = 0 J/m^3 (MuMax3 default)');
+            assumedDefaultsZh.push('Ku1 = 0 J/m³（MuMax3 默认值）');
         }
         if (extracted.Kc1 !== undefined && extracted.Kc1.value !== 0) {
             assumedDefaults.push(
                 'Kc1 != 0 detected in script; CoreStaticOutput models uniaxial Ku1 only (cubic Kc1 excluded)',
+            );
+            assumedDefaultsZh.push(
+                '脚本包含非零立方各向异性 Kc1；核心静态特征尺度仅计入单轴 Ku1',
             );
         }
 
@@ -1014,6 +1249,7 @@ export function analyzeMx3Diagnostics(
         } else {
             dIndVal = 0;
             assumedDefaults.push('Dind = 0 J/m^2 (MuMax3 default)');
+            assumedDefaultsZh.push('Dind = 0 J/m²（MuMax3 默认值）');
         }
 
         let dBulkVal: number;
@@ -1022,6 +1258,7 @@ export function analyzeMx3Diagnostics(
         } else {
             dBulkVal = 0;
             assumedDefaults.push('Dbulk = 0 J/m^2 (MuMax3 default)');
+            assumedDefaultsZh.push('Dbulk = 0 J/m²（MuMax3 默认值）');
         }
 
         let alphaForStatics: number;
@@ -1030,11 +1267,15 @@ export function analyzeMx3Diagnostics(
         } else {
             alphaForStatics = 0;
             assumedDefaults.push('alpha = 0 (MuMax3 default)');
+            assumedDefaultsZh.push('alpha = 0（MuMax3 默认值）');
         }
 
         if (extracted.EnableDemag !== undefined && !extracted.EnableDemag.value) {
             assumedDefaults.push(
                 'EnableDemag = false detected in script, while CoreStaticOutput includes shape demagnetization K_d',
+            );
+            assumedDefaultsZh.push(
+                '脚本中设置了 EnableDemag = false，但核心特征尺度参比仍包含形状退磁能 K_d',
             );
         }
 
@@ -1045,6 +1286,9 @@ export function analyzeMx3Diagnostics(
             activeDemagMode = 'thin-film';
             assumedDefaults.push(
                 'demagMode = thin-film fallback (SetGridsize and SetCellsize required for aharoni-prism)',
+            );
+            assumedDefaultsZh.push(
+                '缺少完整网格盒尺寸，已自动回退至超薄膜退磁极限 (thin-film)',
             );
         }
 
@@ -1058,6 +1302,7 @@ export function analyzeMx3Diagnostics(
                 pbcZ = extracted.pbc.rz;
             } else {
                 assumedDefaults.push('SetPBC(0, 0, 0) (MuMax3 open boundary default)');
+                assumedDefaultsZh.push('SetPBC(0, 0, 0)（MuMax3 默认开放边界）');
             }
         }
 
@@ -1117,6 +1362,10 @@ export function analyzeMx3Diagnostics(
                 message: `Unable to evaluate core static parameters: ${staticsReason}`,
                 remediation:
                     'Verify that Msat [A/m], Aex [J/m], Ku1 [J/m^3], and DMI [J/m^2] use physical SI magnitudes within IEEE-754 float64 range.',
+                messageZh:
+                    '核心静态微磁参数超出 IEEE-754 双精度有效计算范围，无法计算特征物理尺度。',
+                remediationZh:
+                    '请核查 Msat [A/m]、Aex [J/m]、Ku1 [J/m³] 与 DMI [J/m²] 是否采用合理的国际单位物理量级。',
             });
         } else if (hasFullBox) {
             mesh = computeMeshDiagnostics({
@@ -1144,6 +1393,10 @@ export function analyzeMx3Diagnostics(
                     message: `Invalid mesh geometry or discretization scale: ${meshReason}`,
                     remediation:
                         'Choose physical SI cell dimensions (e.g., 0.5e-9..10e-9 m) and safe grid counts so box dimensions and cell volumes remain finite.',
+                    messageZh:
+                        '网格几何尺寸或单胞体积超出双精度有效范围，离散网格设置无效。',
+                    remediationZh:
+                        '请采用合理的国际单位网格步长（如 0.5e-9 至 10e-9 m）与有限网格数。',
                 });
             } else {
                 const cellLine = extracted.cellSize!.line;
@@ -1160,6 +1413,9 @@ export function analyzeMx3Diagnostics(
                         message: `Insufficient cell resolution: max(dx,dy,dz)/${scaleName} = ${ratio.toFixed(3)} > 0.75 (${scaleName} = ${lMinNm} nm), risking artificial finite-difference lattice pinning.`,
                         remediation:
                             'Reduce cell dimensions below 0.5 * l_min (see Guided Mesh Advisor for box-preserving 7-smooth grid counts).',
+                        messageZh: `网格步长严重不足：max(dx,dy,dz)/${scaleName} = ${ratio.toFixed(3)} > 0.75（控制特征尺度 ${scaleName} = ${lMinNm} nm），极易引发人工有限差分网格钉扎失真。`,
+                        remediationZh:
+                            '请将网格步长加密至 0.5 * l_min 以下（可直接应用上方 7-Smooth 网格修复建议保持模拟盒尺寸不变）。',
                     });
                 } else if (mesh.resolutionGrade === 'warn') {
                     diagnostics.push({
@@ -1169,6 +1425,9 @@ export function analyzeMx3Diagnostics(
                         message: `Marginal cell resolution: max(dx,dy,dz)/${scaleName} = ${ratio.toFixed(3)} lies in [0.50, 0.75] (${scaleName} = ${lMinNm} nm).`,
                         remediation:
                             'Refine cell size to <= 0.45 * l_min for quantitative domain-wall and skyrmion accuracy.',
+                        messageZh: `网格离散处于临界警告区：max(dx,dy,dz)/${scaleName} = ${ratio.toFixed(3)} 位于 [0.50, 0.75] 区间（${scaleName} = ${lMinNm} nm）。`,
+                        remediationZh:
+                            '定量模拟磁畴壁与斯格明子动力学时，建议将网格步长进一步加密至 <= 0.45 * l_min。',
                     });
                 }
 
@@ -1182,11 +1441,14 @@ export function analyzeMx3Diagnostics(
                     mesh.dtheta_max_deg.value > 20;
                 if (cpdwLow || dthetaHigh) {
                     const details: string[] = [];
+                    const detailsZh: string[] = [];
                     if (cpdwLow && mesh.cells_per_DW.value !== null) {
                         details.push(`cells_per_DW = ${mesh.cells_per_DW.value.toFixed(2)} < 4`);
+                        detailsZh.push(`横跨畴壁全宽格点数 = ${mesh.cells_per_DW.value.toFixed(2)} < 4`);
                     }
                     if (dthetaHigh && mesh.dtheta_max_deg.value !== null) {
                         details.push(`dtheta_max = ${mesh.dtheta_max_deg.value.toFixed(1)} deg > 20 deg`);
+                        detailsZh.push(`相邻格点最大自旋夹角 = ${mesh.dtheta_max_deg.value.toFixed(1)}° > 20°`);
                     }
                     diagnostics.push({
                         code: 'MX3_UNDERSAMPLED_DOMAIN_WALL',
@@ -1195,6 +1457,9 @@ export function analyzeMx3Diagnostics(
                         message: `Undersampled domain-wall profile (${details.join('; ')}).`,
                         remediation:
                             'Refine lateral cell dimensions (dx, dy) so at least 6 cells span delta_DW and neighbor spin angle stays <= 15 deg.',
+                        messageZh: `磁畴壁空间采样不足（${detailsZh.join('；')}）。`,
+                        remediationZh:
+                            '请加密横向步长 (dx, dy)，确保完整畴壁宽度内至少包含 6 个网格且相邻自旋夹角不超过 15°。',
                     });
                 }
 
@@ -1210,11 +1475,15 @@ export function analyzeMx3Diagnostics(
                         message: `High cell aspect ratio: max/min cell size = ${mesh.cellAspectRatio.value.toFixed(2)} > 4, which can degrade demag tensor integration accuracy.`,
                         remediation:
                             'Keep max(dx, dy, dz) / min(dx, dy, dz) <= 4 where VRAM permits.',
+                        messageZh: `单胞长宽比偏大：最大/最小步长比 = ${mesh.cellAspectRatio.value.toFixed(2)} > 4，可能降低退磁张量数值积分精度。`,
+                        remediationZh:
+                            '在显存允许范围内建议保持 max(dx, dy, dz) / min(dx, dy, dz) <= 4。',
                     });
                 }
 
                 if (!mesh.cufft.allSmooth) {
                     const nonSmoothParts: string[] = [];
+                    const nonSmoothPartsZh: string[] = [];
                     for (const [label, chk] of [
                         ['Nx', mesh.cufft.Nx],
                         ['Ny', mesh.cufft.Ny],
@@ -1223,6 +1492,9 @@ export function analyzeMx3Diagnostics(
                         if (chk !== null && !chk.isSmooth) {
                             nonSmoothParts.push(
                                 `${label} = ${chk.n} (nearest 7-smooth: ${chk.lower} or ${chk.upper})`,
+                            );
+                            nonSmoothPartsZh.push(
+                                `${label} = ${chk.n}（邻近 7-Smooth 值：${chk.lower} 或 ${chk.upper}）`,
                             );
                         }
                     }
@@ -1233,6 +1505,9 @@ export function analyzeMx3Diagnostics(
                         message: `Grid count(s) contain prime factors > 7, triggering slow cuFFT fallback in MuMax3: ${nonSmoothParts.join('; ')}.`,
                         remediation:
                             'Use 7-smooth grid dimensions (prime factors strictly in {2, 3, 5, 7}) while adjusting cell size to preserve box dimensions.',
+                        messageZh: `网格数含有大于 7 的质因数，将触发 MuMax3 较慢的 cuFFT 回退算法：${nonSmoothPartsZh.join('；')}。`,
+                        remediationZh:
+                            '建议采用仅含 {2, 3, 5, 7} 质因数的 7-Smooth 网格数，并同步微调步长以保持物理盒尺寸。',
                     });
                 }
 
@@ -1252,6 +1527,11 @@ export function analyzeMx3Diagnostics(
                                 : `Periodic box along ${sw.axis} forces a ${((sw.relativePitchMismatch.value ?? 0) * 100).toFixed(1)}% spiral pitch mismatch relative to intrinsic L_D.`,
                             remediation:
                                 'Choose lateral box dimensions close to an integer multiple of L_D = 4*pi*Aex/|D| under periodic boundary conditions.',
+                            messageZh: nWindZero
+                                ? `沿 ${sw.axis} 轴的周期边界盒长度 (${(sw.boxLength * 1e9).toFixed(2)} nm) 小于本征螺旋周期 L_D 的一半。`
+                                : `沿 ${sw.axis} 轴的周期边界盒尺寸与本征螺旋周期 L_D 存在 ${((sw.relativePitchMismatch.value ?? 0) * 100).toFixed(1)}% 的公度失配。`,
+                            remediationZh:
+                                '启用周期性边界条件模拟螺旋相时，建议将横向盒尺寸设为 L_D = 4π Aex / |D| 的整数倍附近。',
                         });
                     }
                 }
@@ -1281,14 +1561,18 @@ export function analyzeMx3Diagnostics(
             const sy = checkSevenSmooth(Ny);
             const sz = checkSevenSmooth(Nz);
             const badParts: string[] = [];
+            const badPartsZh: string[] = [];
             if (sx !== null && !sx.isSmooth) {
                 badParts.push(`Nx = ${Nx} (nearest 7-smooth: ${sx.lower} or ${sx.upper})`);
+                badPartsZh.push(`Nx = ${Nx}（邻近 7-Smooth 值：${sx.lower} 或 ${sx.upper}）`);
             }
             if (sy !== null && !sy.isSmooth) {
                 badParts.push(`Ny = ${Ny} (nearest 7-smooth: ${sy.lower} or ${sy.upper})`);
+                badPartsZh.push(`Ny = ${Ny}（邻近 7-Smooth 值：${sy.lower} 或 ${sy.upper}）`);
             }
             if (sz !== null && !sz.isSmooth) {
                 badParts.push(`Nz = ${Nz} (nearest 7-smooth: ${sz.lower} or ${sz.upper})`);
+                badPartsZh.push(`Nz = ${Nz}（邻近 7-Smooth 值：${sz.lower} 或 ${sz.upper}）`);
             }
             if (badParts.length > 0) {
                 diagnostics.push({
@@ -1298,6 +1582,9 @@ export function analyzeMx3Diagnostics(
                     message: `Grid count(s) contain prime factors > 7, triggering slow cuFFT fallback in MuMax3: ${badParts.join('; ')}.`,
                     remediation:
                         'Choose 7-smooth grid dimensions (prime factors strictly in {2, 3, 5, 7}).',
+                    messageZh: `网格数含有大于 7 的质因数，将触发 MuMax3 较慢的 cuFFT 回退路径：${badPartsZh.join('；')}。`,
+                    remediationZh:
+                        '建议选用质因数仅含 {2, 3, 5, 7} 的 7-Smooth 网格尺寸。',
                 });
             }
         }
@@ -1311,6 +1598,8 @@ export function analyzeMx3Diagnostics(
                     line,
                     message: `High cell aspect ratio: max/min cell size = ${aspect.toFixed(2)} > 4, which can degrade demag tensor integration accuracy.`,
                     remediation: 'Keep max(dx, dy, dz) / min(dx, dy, dz) <= 4 where VRAM permits.',
+                    messageZh: `单胞长宽比偏大：最大/最小步长比 = ${aspect.toFixed(2)} > 4，可能降低退磁核积分精度。`,
+                    remediationZh: '在显存允许范围内建议保持 max(dx, dy, dz) / min(dx, dy, dz) <= 4。',
                 });
             }
         }
@@ -1328,6 +1617,7 @@ export function analyzeMx3Diagnostics(
     return {
         parseResult,
         assumedDefaults,
+        assumedDefaultsZh,
         statics,
         mesh,
         spintronicsConflict,

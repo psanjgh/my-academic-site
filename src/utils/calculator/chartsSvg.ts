@@ -170,8 +170,10 @@ export const PUBLICATION_LIGHT_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
     accent: RESOLVED_LIGHT_THEME.accent,
     muted: RESOLVED_LIGHT_THEME.muted,
     border: RESOLVED_LIGHT_THEME.border,
-    fontSans: 'Inter, Helvetica, Arial, sans-serif',
-    fontMono: '"JetBrains Mono", Consolas, monospace',
+    fontSans:
+        'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif',
+    fontMono:
+        '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 });
 
 /** Standalone dark palette resolved dynamically from `THEME_CONFIG.themeDark` (`src/config/site.ts`). */
@@ -181,8 +183,10 @@ export const PUBLICATION_DARK_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
     accent: RESOLVED_DARK_THEME.accent,
     muted: RESOLVED_DARK_THEME.muted,
     border: RESOLVED_DARK_THEME.border,
-    fontSans: 'Inter, Helvetica, Arial, sans-serif',
-    fontMono: '"JetBrains Mono", Consolas, monospace',
+    fontSans:
+        'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif',
+    fontMono:
+        '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 });
 
 const DEFAULT_SVG_WIDTH = 640;
@@ -1799,6 +1803,126 @@ export interface RenderSvgStringOptions {
     readonly includeBackgroundRect?: boolean;
     /** Color palette (`CSS_VAR_SVG_PALETTE` for live DOM theming; `PUBLICATION_LIGHT_SVG_PALETTE` for standalone export). */
     readonly palette?: ResolvedSvgPalette;
+    /** Embed visible header block (chart title, optional parameter subtitle, and vector series legend) above plot box. */
+    readonly includeHeaderAndLegend?: boolean;
+    /** Optional concise active parameter summary line rendered below the chart title when `includeHeaderAndLegend` is active. */
+    readonly subtitle?: string;
+    /** Optional localized chart title override for publication headers. */
+    readonly titleOverride?: string;
+}
+
+function measureVisualCharUnits(text: string): number {
+    let total = 0;
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        // Full-width CJK / East Asian characters occupy ~1.85 ASCII character cells
+        if (
+            (code >= 0x2e80 && code <= 0x9fff) ||
+            (code >= 0xf900 && code <= 0xfaff) ||
+            (code >= 0xff00 && code <= 0xffef)
+        ) {
+            total += 1.85;
+        } else {
+            total += 1;
+        }
+    }
+    return total;
+}
+
+/**
+ * Wraps header/subtitle/legend text onto multiple lines within `maxUnits` ASCII-equivalent
+ * visual width, preferring `' | '` clause breaks, then whitespace, then character boundaries.
+ */
+export function wrapSvgHeaderText(rawText: string, maxUnits: number): readonly string[] {
+    const trimmed = rawText.trim();
+    if (trimmed.length === 0) return [];
+    const safeMax = Math.max(16, maxUnits);
+    if (measureVisualCharUnits(trimmed) <= safeMax) {
+        return [trimmed];
+    }
+
+    const wrapSingleSegment = (seg: string): string[] => {
+        if (measureVisualCharUnits(seg) <= safeMax) return [seg];
+        const words = seg.split(/\s+/).filter((w) => w.length > 0);
+        const out: string[] = [];
+        let cur = '';
+        const pushHardWrapped = (token: string): void => {
+            let chunk = '';
+            for (const ch of token) {
+                if (chunk.length > 0 && measureVisualCharUnits(chunk + ch) > safeMax) {
+                    out.push(chunk);
+                    chunk = ch;
+                } else {
+                    chunk += ch;
+                }
+            }
+            if (chunk.length > 0) {
+                cur = chunk;
+            }
+        };
+        for (const w of words) {
+            if (cur.length === 0) {
+                if (measureVisualCharUnits(w) <= safeMax) {
+                    cur = w;
+                } else {
+                    pushHardWrapped(w);
+                }
+            } else if (measureVisualCharUnits(`${cur} ${w}`) <= safeMax) {
+                cur = `${cur} ${w}`;
+            } else {
+                out.push(cur);
+                cur = '';
+                if (measureVisualCharUnits(w) <= safeMax) {
+                    cur = w;
+                } else {
+                    pushHardWrapped(w);
+                }
+            }
+        }
+        if (cur.length > 0) out.push(cur);
+        return out;
+    };
+
+    const pipeClauses = trimmed
+        .split(/\s*\|\s*/)
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0);
+
+    if (pipeClauses.length <= 1) {
+        return wrapSingleSegment(trimmed);
+    }
+
+    const lines: string[] = [];
+    let current = '';
+    for (const clause of pipeClauses) {
+        if (current.length === 0) {
+            if (measureVisualCharUnits(clause) <= safeMax) {
+                current = clause;
+            } else {
+                const sub = wrapSingleSegment(clause);
+                for (let i = 0; i < sub.length - 1; i++) lines.push(sub[i]!);
+                current = sub[sub.length - 1] ?? '';
+            }
+        } else {
+            const joined = `${current} | ${clause}`;
+            if (measureVisualCharUnits(joined) <= safeMax) {
+                current = joined;
+            } else {
+                lines.push(current);
+                if (measureVisualCharUnits(clause) <= safeMax) {
+                    current = clause;
+                } else {
+                    const sub = wrapSingleSegment(clause);
+                    for (let i = 0; i < sub.length - 1; i++) lines.push(sub[i]!);
+                    current = sub[sub.length - 1] ?? '';
+                }
+            }
+        }
+    }
+    if (current.length > 0) {
+        lines.push(current);
+    }
+    return lines;
 }
 
 /**
@@ -1811,21 +1935,115 @@ export function renderSvgPlotToString(
     const palette = options?.palette ?? PUBLICATION_LIGHT_SVG_PALETTE;
     const includeXml = options?.xmlDeclaration !== false;
     const includeBg = options?.includeBackgroundRect !== false;
+    const embedHeader = options?.includeHeaderAndLegend === true;
+    const resolvedTitle = options?.titleOverride?.trim() || doc.title;
+    const subtitleText = options?.subtitle?.trim() ?? '';
+    const hasSeriesLegend = doc.valid && doc.series.length > 0;
+    const totalWidth = doc.width;
     const b = doc.plotBox;
+
+    // Conservative horizontal character-unit budgets within `[b.left, totalWidth - 24]`
+    const availPx = Math.max(240, totalWidth - b.left - 24);
+    const maxTitleUnits = Math.floor(availPx / 8.6);
+    const maxSubtitleUnits = Math.floor(availPx / 6.6);
+    const titleLines = embedHeader ? wrapSvgHeaderText(resolvedTitle, maxTitleUnits) : [];
+    const subtitleLines =
+        embedHeader && subtitleText.length > 0
+            ? wrapSvgHeaderText(subtitleText, maxSubtitleUnits)
+            : [];
+
+    interface LegendItemPlacement {
+        readonly series: SvgPlotSeries;
+        readonly x: number;
+        readonly row: number;
+    }
+    const legendPlacements: LegendItemPlacement[] = [];
+    let legendRowCount = 0;
+    if (embedHeader && hasSeriesLegend) {
+        const rightLimit = totalWidth - 24;
+        let curX = b.left;
+        let curRow = 0;
+        for (const s of doc.series) {
+            const itemW = 34 + Math.max(4, measureVisualCharUnits(s.label)) * 6.9;
+            if (curX > b.left && curX + itemW > rightLimit) {
+                curRow += 1;
+                curX = b.left;
+            }
+            legendPlacements.push({ series: s, x: curX, row: curRow });
+            curX += itemW;
+        }
+        legendRowCount = curRow + 1;
+    }
+
+    let headerOffset = 0;
+    if (embedHeader) {
+        headerOffset = 12 + titleLines.length * 18;
+        if (subtitleLines.length > 0) {
+            headerOffset += 4 + subtitleLines.length * 15;
+        }
+        if (legendRowCount > 0) {
+            headerOffset += 6 + legendRowCount * 18;
+        }
+    }
+
+    const totalHeight = doc.height + headerOffset;
+    const effectiveViewBox =
+        headerOffset > 0 ? `0 0 ${totalWidth} ${totalHeight}` : doc.viewBox;
 
     const lines: string[] = [];
     if (includeXml) {
         lines.push('<?xml version="1.0" encoding="UTF-8"?>');
     }
     lines.push(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${escapeXml(doc.viewBox)}" width="${doc.width}" height="${doc.height}" role="img" aria-label="${escapeXml(doc.ariaLabel)}">`,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${escapeXml(effectiveViewBox)}" width="${totalWidth}" height="${totalHeight}" role="img" aria-label="${escapeXml(doc.ariaLabel)}">`,
     );
-    lines.push(`  <title>${escapeXml(doc.title)}</title>`);
+    lines.push(`  <title>${escapeXml(resolvedTitle)}</title>`);
 
     if (includeBg) {
         lines.push(
-            `  <rect x="0" y="0" width="${doc.width}" height="${doc.height}" fill="${escapeXml(palette.background)}" />`,
+            `  <rect x="0" y="0" width="${totalWidth}" height="${totalHeight}" fill="${escapeXml(palette.background)}" />`,
         );
+    }
+
+    if (embedHeader) {
+        let cursorY = 6;
+        for (const tLine of titleLines) {
+            cursorY += 18;
+            lines.push(
+                `  <text x="${b.left}" y="${cursorY}" fill="${escapeXml(palette.foreground)}" font-family="${escapeXml(palette.fontSans)}" font-size="14" font-weight="600">${escapeXml(tLine)}</text>`,
+            );
+        }
+        if (subtitleLines.length > 0) {
+            cursorY += 4;
+            for (const sLine of subtitleLines) {
+                cursorY += 15;
+                lines.push(
+                    `  <text x="${b.left}" y="${cursorY}" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="10.5">${escapeXml(sLine)}</text>`,
+                );
+            }
+        }
+        if (legendPlacements.length > 0) {
+            const baseLegendY = cursorY + 20;
+            lines.push('  <g data-svg-legend="true">');
+            for (const item of legendPlacements) {
+                const s = item.series;
+                const rowY = baseLegendY + item.row * 18;
+                const col = escapeXml(resolveColorToken(s.strokeToken, palette));
+                const dash = dashArrayAttr(s.dashStyle);
+                const lineY = fmtPx(rowY - 4);
+                lines.push(
+                    `    <line x1="${fmtPx(item.x)}" y1="${lineY}" x2="${fmtPx(item.x + 18)}" y2="${lineY}" stroke="${col}" stroke-width="${Math.max(1.8, s.strokeWidth)}" stroke-linecap="round"${dash} />`,
+                );
+                lines.push(
+                    `    <text x="${fmtPx(item.x + 23)}" y="${rowY}" fill="${escapeXml(palette.foreground)}" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(s.label)}</text>`,
+                );
+            }
+            lines.push('  </g>');
+        }
+    }
+
+    if (headerOffset > 0) {
+        lines.push(`  <g transform="translate(0 ${headerOffset})">`);
     }
 
     if (!doc.valid) {
@@ -1837,6 +2055,9 @@ export function renderSvgPlotToString(
         lines.push(
             `  <text x="${cx}" y="${cy}" text-anchor="middle" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontSans)}" font-size="12">${escapeXml(doc.emptyReason ?? 'No plot data')}</text>`,
         );
+        if (headerOffset > 0) {
+            lines.push('  </g>');
+        }
         lines.push('</svg>');
         return lines.join('\n');
     }
@@ -1855,7 +2076,7 @@ export function renderSvgPlotToString(
         }
     }
 
-    // Reference lines
+    // Reference lines & labels
     for (const r of doc.referenceLines) {
         const col = escapeXml(resolveColorToken(r.strokeToken, palette));
         const dash = dashArrayAttr(r.dashStyle);
@@ -1863,10 +2084,20 @@ export function renderSvgPlotToString(
             lines.push(
                 `  <line x1="${r.positionPx}" y1="${b.top}" x2="${r.positionPx}" y2="${b.bottom}" stroke="${col}" stroke-width="1"${dash} />`,
             );
+            if (r.label) {
+                lines.push(
+                    `  <text x="${fmtPx(r.positionPx + 3)}" y="${fmtPx(b.top + 12)}" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(r.label)}</text>`,
+                );
+            }
         } else {
             lines.push(
                 `  <line x1="${b.left}" y1="${r.positionPx}" x2="${b.right}" y2="${r.positionPx}" stroke="${col}" stroke-width="1"${dash} />`,
             );
+            if (r.label) {
+                lines.push(
+                    `  <text x="${fmtPx(b.right - 4)}" y="${fmtPx(r.positionPx - 4)}" text-anchor="end" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(r.label)}</text>`,
+                );
+            }
         }
     }
 
@@ -1885,24 +2116,28 @@ export function renderSvgPlotToString(
         );
     }
 
-    // Markers
+    // Markers & labels
     for (const m of doc.markers) {
         const stroke = escapeXml(resolveColorToken(m.strokeToken, palette));
         const fill = escapeXml(resolveColorToken(m.fillToken, palette));
+        const r = m.radiusPx;
         if (m.shape === 'diamond') {
-            const r = m.radiusPx;
             const pts = `${fmtPx(m.xPx)},${fmtPx(m.yPx - r)} ${fmtPx(m.xPx + r)},${fmtPx(m.yPx)} ${fmtPx(m.xPx)},${fmtPx(m.yPx + r)} ${fmtPx(m.xPx - r)},${fmtPx(m.yPx)}`;
             lines.push(
                 `  <polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />`,
             );
         } else if (m.shape === 'square') {
-            const r = m.radiusPx;
             lines.push(
                 `  <rect x="${fmtPx(m.xPx - r)}" y="${fmtPx(m.yPx - r)}" width="${fmtPx(2 * r)}" height="${fmtPx(2 * r)}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />`,
             );
         } else {
             lines.push(
                 `  <circle cx="${m.xPx}" cy="${m.yPx}" r="${m.radiusPx}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />`,
+            );
+        }
+        if (m.label) {
+            lines.push(
+                `  <text x="${fmtPx(m.xPx + r + 3)}" y="${fmtPx(m.yPx - 3)}" fill="${escapeXml(palette.foreground)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(m.label)}</text>`,
             );
         }
     }
@@ -1939,6 +2174,10 @@ export function renderSvgPlotToString(
     lines.push(
         `  <text x="${yTitleX}" y="${yTitleY}" text-anchor="middle" transform="rotate(-90 ${yTitleX} ${yTitleY})" fill="${escapeXml(palette.foreground)}" font-family="${escapeXml(palette.fontSans)}" font-size="12" font-weight="600">${escapeXml(doc.yAxisLabel)}</text>`,
     );
+
+    if (headerOffset > 0) {
+        lines.push('  </g>');
+    }
 
     lines.push('</svg>');
     return lines.join('\n');

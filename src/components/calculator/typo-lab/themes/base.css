@@ -1,0 +1,58 @@
+/* Shared structural baseline scoped strictly to .typo-lab-root */
+
+.typo-lab-root {
+    --typo-ui-font: "Inter", system-ui, sans-serif;
+    --typo-cjk-font: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --typo-heading-font: var(--typo-ui-font);
+    --typo-num-font: var(--typo-ui-font);
+    --typo-math-font: var(--typo-ui-font);
+    --typo-code-font: "JetBrains Mono", ui-monospace, monospace;
+    font-family: var(--typo-ui-font);
+    color: var(--foreground);
+}
+
+/* Keep subscripts and superscripts from inflating row heights unevenly */
+.typo-lab-root sub,
+.typo-lab-root sup {
+    font-size: 0.74em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+}
+
+.typo-lab-root sup {
+    top: -0.45em;
+}
+
+.typo-lab-root sub {
+    bottom: -0.22em;
+}
+
+.typo-lab-root .typo-math-var {
+    display: inline-baseline;
+    white-space: nowrap;
+}
+
+.typo-lab-root .typo-math-base {
+    font-style: italic;
+}
+
+.typo-lab-root .typo-math-roman {
+    font-style: normal;
+}
+
+/* Mandatory tabular numerals on all dynamic numbers, inputs, and deltas */
+.typo-lab-root .typo-input,
+.typo-lab-root .typo-kpi-value,
+.typo-lab-root .typo-delta,
+.typo-lab-root .typo-tabular {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* WCAG AA safeguard: never dim text-muted or accent via opacity */
+.typo-lab-root .typo-label,
+.typo-lab-root .typo-sublabel,
+.typo-lab-root .typo-unit {
+    opacity: 1;
+}

@@ -40,6 +40,7 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const pathname = new URL(page).pathname;
+        if (pathname === '/dev-tools' || pathname.startsWith('/dev-tools/')) return false;
         if (PAGES.projects.isActive === false && (pathname === '/projects' || pathname.startsWith('/projects/'))) return false;
         if (PAGES.publications.isActive === false && (pathname === '/publications' || pathname.startsWith('/publications/'))) return false;
         if (PAGES.talks.isActive === false && (pathname === '/talks' || pathname.startsWith('/talks/'))) return false;

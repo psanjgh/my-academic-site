@@ -355,7 +355,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'magnetization',
             engineeringUnit: 'kA/m',
             siUnit: 'A/m',
-            supportedUnits: ['kA/m', 'A/m', 'MA/m', 'emu/cm^3'],
+            supportedUnits: ['kA/m', 'MA/m', 'emu/cm^3', 'A/m'],
             domain: 'positive',
             signed: false,
         },
@@ -366,7 +366,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'exchange',
             engineeringUnit: 'pJ/m',
             siUnit: 'J/m',
-            supportedUnits: ['pJ/m', 'J/m', 'nJ/m', 'erg/cm'],
+            supportedUnits: ['pJ/m', 'nJ/m', 'erg/cm', 'J/m'],
             domain: 'positive',
             signed: false,
         },
@@ -377,7 +377,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'anisotropy',
             engineeringUnit: 'kJ/m^3',
             siUnit: 'J/m^3',
-            supportedUnits: ['kJ/m^3', 'MJ/m^3', 'J/m^3', 'erg/cm^3'],
+            supportedUnits: ['kJ/m^3', 'MJ/m^3', 'erg/cm^3', 'J/m^3'],
             domain: 'finite',
             signed: true,
         },
@@ -388,7 +388,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'surface-energy',
             engineeringUnit: 'mJ/m^2',
             siUnit: 'J/m^2',
-            supportedUnits: ['mJ/m^2', 'J/m^2', 'uJ/m^2', 'erg/cm^2'],
+            supportedUnits: ['mJ/m^2', 'uJ/m^2', 'erg/cm^2', 'J/m^2'],
             domain: 'finite',
             signed: true,
         },
@@ -399,7 +399,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'surface-energy',
             engineeringUnit: 'mJ/m^2',
             siUnit: 'J/m^2',
-            supportedUnits: ['mJ/m^2', 'J/m^2', 'uJ/m^2', 'erg/cm^2'],
+            supportedUnits: ['mJ/m^2', 'uJ/m^2', 'erg/cm^2', 'J/m^2'],
             domain: 'finite',
             signed: true,
         },
@@ -410,7 +410,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'surface-energy',
             engineeringUnit: 'mJ/m^2',
             siUnit: 'J/m^2',
-            supportedUnits: ['mJ/m^2', 'J/m^2', 'erg/cm^2'],
+            supportedUnits: ['mJ/m^2', 'erg/cm^2', 'J/m^2'],
             domain: 'finite',
             signed: true,
         },
@@ -421,7 +421,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'exchange',
             engineeringUnit: 'pJ/m',
             siUnit: 'J/m',
-            supportedUnits: ['pJ/m', 'J/m', 'erg/cm'],
+            supportedUnits: ['pJ/m', 'erg/cm', 'J/m'],
             domain: 'finite',
             signed: true,
         },
@@ -432,7 +432,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'non-negative',
             signed: false,
         },
@@ -443,7 +443,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'positive',
             signed: false,
         },
@@ -454,7 +454,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'mm', 'm', 'angstrom'],
+            supportedUnits: ['nm', 'angstrom', 'um', 'mm', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -542,7 +542,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'm', 'angstrom'],
+            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -553,7 +553,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'm', 'angstrom'],
+            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -564,7 +564,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'm', 'angstrom'],
+            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -608,7 +608,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'field',
             engineeringUnit: 'mT',
             siUnit: 'T',
-            supportedUnits: ['mT', 'T', 'uT', 'Oe', 'kOe'],
+            supportedUnits: ['mT', 'uT', 'Oe', 'kOe', 'T'],
             domain: 'finite',
             signed: true,
         },
@@ -619,7 +619,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'field',
             engineeringUnit: 'mT',
             siUnit: 'T',
-            supportedUnits: ['mT', 'T', 'Oe', 'kOe'],
+            supportedUnits: ['mT', 'Oe', 'kOe', 'T'],
             domain: 'finite',
             signed: true,
         },
@@ -630,7 +630,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'field',
             engineeringUnit: 'mT',
             siUnit: 'T',
-            supportedUnits: ['mT', 'T', 'Oe'],
+            supportedUnits: ['mT', 'Oe', 'T'],
             domain: 'non-negative',
             signed: false,
         },
@@ -641,7 +641,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'field',
             engineeringUnit: 'mT',
             siUnit: 'T',
-            supportedUnits: ['mT', 'T', 'Oe'],
+            supportedUnits: ['mT', 'Oe', 'T'],
             domain: 'non-negative',
             signed: false,
         },
@@ -696,7 +696,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'finite',
             signed: true,
         },
@@ -707,7 +707,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'finite',
             signed: true,
         },
@@ -740,7 +740,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'finite',
             signed: true,
         },
@@ -751,7 +751,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'finite',
             signed: true,
         },
@@ -784,7 +784,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'dimensionless',
             engineeringUnit: '',
             siUnit: '',
-            supportedUnits: ['', '1'],
+            supportedUnits: [''],
             domain: 'unit-interval-open-zero',
             signed: false,
         },
@@ -867,6 +867,89 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
         },
     });
 
+const CANONICAL_SI_OPTION_UNITS: ReadonlySet<string> = new Set<string>([
+    'A/m',
+    'J/m',
+    'J/m^3',
+    'J/m^2',
+    'T',
+    'A/m^2',
+    'm',
+    's',
+    'Hz',
+    'K',
+    'rad',
+]);
+
+function stripOptionalSiLabelSuffix(rawUnit: string): string {
+    return rawUnit.replace(/\s*\(SI\)\s*$/i, '').trim();
+}
+
+/**
+ * Returns `true` when a calculator field specification represents a pure dimensionless
+ * scalar or integer count (`alpha`, `g_factor`, `Nx..Nz`, `PBC_x..z`, `theta_SH`, `Pol`, etc.)
+ * that must never render a unit selector, SI conversion block, or fake `'1'` suffix.
+ */
+export function isDimensionlessFieldSpec(
+    spec: Pick<CalculatorFieldSpec, 'category' | 'engineeringUnit' | 'siUnit'>,
+): boolean {
+    return (
+        spec.category === 'dimensionless' ||
+        spec.category === 'integer' ||
+        (spec.engineeringUnit === '' && spec.siUnit === '')
+    );
+}
+
+/**
+ * Formats a canonical unit key for `<select><option>` dropdown labels:
+ * - Converts ASCII powers and special prefixes to semantic Unicode (`kJ/m³`, `mJ/m²`, `μm`, `Å`, `°`).
+ * - Returns `''` for dimensionless `''` or `'1'` (never `'1'`).
+ * - Appends `' (SI)'` to the canonical SI unit option (e.g. `'J/m (SI)'`, `'A/m (SI)'`, `'J/m³ (SI)'`).
+ */
+export function formatUnitOptionLabel(
+    unit: string,
+    specOrSiUnit?: Pick<CalculatorFieldSpec, 'siUnit' | 'category'> | string,
+): string {
+    const clean = stripOptionalSiLabelSuffix(unit);
+    if (!clean || clean === '1') {
+        return '';
+    }
+    let display = clean;
+    if (display === 'angstrom') {
+        display = '\u00c5';
+    } else if (display === 'deg') {
+        display = '\u00b0';
+    } else if (display === 'um') {
+        display = '\u03bcm';
+    } else if (display === 'uT') {
+        display = '\u03bcT';
+    } else if (display === 'us') {
+        display = '\u03bcs';
+    } else if (display.startsWith('uJ/')) {
+        display = `\u03bcJ/${display.slice(3)}`;
+    }
+    display = display
+        .replace(/\^2\b/g, '\u00b2')
+        .replace(/\^3\b/g, '\u00b3')
+        .replace(/\^-1\b/g, '\u207b\u00b9')
+        .replace(/\^-2\b/g, '\u207b\u00b2')
+        .replace(/\^-3\b/g, '\u207b\u00b3');
+
+    let isSiOption = false;
+    if (typeof specOrSiUnit === 'string') {
+        isSiOption = specOrSiUnit.length > 0 && clean === stripOptionalSiLabelSuffix(specOrSiUnit);
+    } else if (specOrSiUnit !== undefined) {
+        isSiOption =
+            specOrSiUnit.category === 'angle-deg'
+                ? clean === 'rad'
+                : specOrSiUnit.siUnit.length > 0 && clean === specOrSiUnit.siUnit;
+    } else {
+        isSiOption = CANONICAL_SI_OPTION_UNITS.has(clean);
+    }
+
+    return isSiOption ? `${display} (SI)` : display;
+}
+
 /** Resolves the active display unit for a field under `'engineering'` vs `'si'` unit system mode. */
 export function resolveFieldDisplayUnit(
     fieldKey: CalculatorFieldKey,
@@ -874,17 +957,32 @@ export function resolveFieldDisplayUnit(
     unitOverride?: string,
 ): string {
     const spec = CALCULATOR_FIELD_SPECS[fieldKey];
-    if (unitOverride !== undefined && spec.supportedUnits.includes(unitOverride)) {
-        return unitOverride;
+    if (unitOverride !== undefined) {
+        const cleanedOverride = stripOptionalSiLabelSuffix(unitOverride);
+        if (spec.supportedUnits.includes(cleanedOverride)) {
+            return cleanedOverride;
+        }
+        const normalizedAscii = replaceUnicodeSuperscripts(cleanedOverride).replace(
+            /[\u00b5\u03bc]/g,
+            'u',
+        );
+        const aliasResolved =
+            UNIT_ALIAS_MAP[cleanedOverride] ??
+            UNIT_ALIAS_MAP[normalizedAscii] ??
+            normalizedAscii;
+        if (spec.supportedUnits.includes(aliasResolved)) {
+            return aliasResolved;
+        }
     }
     return unitSystem === 'engineering' ? spec.engineeringUnit : spec.siUnit;
 }
 
 /**
  * Formats a display-unit or SI float64 cleanly via `Number(val.toPrecision(12)).toString()`
+ * (or custom `significantDigits` in `[2, 12]` for experimental readouts applied to inputs)
  * with `-0` normalized to `0`, preventing IEEE-754 decimal drift such as `15.000000000000002`.
  */
-export function formatDisplayNumber(value: number): string {
+export function formatDisplayNumber(value: number, significantDigits: number = 12): string {
     if (!Number.isFinite(value)) {
         return '';
     }
@@ -892,12 +990,21 @@ export function formatDisplayNumber(value: number): string {
     if (clean === 0) {
         return '0';
     }
-    const rounded = Number(clean.toPrecision(12));
+    const digits = Math.min(12, Math.max(2, Math.trunc(significantDigits)));
+    if (digits < 12) {
+        const abs = Math.abs(clean);
+        if (abs >= 1e5 || abs < 1e-3) {
+            return Number(clean.toPrecision(digits))
+                .toExponential()
+                .replace('e+', 'e');
+        }
+    }
+    const rounded = Number(clean.toPrecision(digits));
     if (Number.isFinite(rounded) && rounded !== 0) {
         return normalizeZero(rounded).toString();
     }
-    // Extreme subnormal fallback where `toPrecision(12)` round-trips accurately via `toExponential`
-    return clean.toExponential(11).replace(/\.?0+e/, 'e');
+    // Extreme subnormal fallback where `toPrecision` round-trips accurately via `toExponential`
+    return clean.toExponential(Math.max(1, digits - 1)).replace(/\.?0+e/, 'e');
 }
 
 /** Converts an SI value into the requested display unit (`null` on invalid unit or non-finite value). */
@@ -905,7 +1012,11 @@ export function convertFromSi(siValue: number, displayUnit: string): number | nu
     if (!isFiniteNumber(siValue)) {
         return null;
     }
-    const canonical = UNIT_ALIAS_MAP[displayUnit] ?? displayUnit;
+    const stripped = replaceUnicodeSuperscripts(stripOptionalSiLabelSuffix(displayUnit)).replace(
+        /[\u00b5\u03bc]/g,
+        'u',
+    );
+    const canonical = UNIT_ALIAS_MAP[stripped] ?? stripped;
     const entry = UNIT_BY_CANONICAL.get(canonical);
     if (!entry) {
         return null;
@@ -919,7 +1030,11 @@ export function convertToSi(displayValue: number, displayUnit: string): number |
     if (!isFiniteNumber(displayValue)) {
         return null;
     }
-    const canonical = UNIT_ALIAS_MAP[displayUnit] ?? displayUnit;
+    const stripped = replaceUnicodeSuperscripts(stripOptionalSiLabelSuffix(displayUnit)).replace(
+        /[\u00b5\u03bc]/g,
+        'u',
+    );
+    const canonical = UNIT_ALIAS_MAP[stripped] ?? stripped;
     const entry = UNIT_BY_CANONICAL.get(canonical);
     if (!entry) {
         return null;
@@ -1023,8 +1138,7 @@ function resolveExplicitUnitToken(
     rawUnitToken: string,
     expectedCategory: UnitDimensionCategory,
 ): { entry: UnitScaleEntry } | { errorCode: 'unknown-unit' | 'incompatible-unit' } {
-    const normalizedCompound = rawUnitToken
-        .trim()
+    const normalizedCompound = stripOptionalSiLabelSuffix(rawUnitToken)
         .replace(/[\u00b7\u22c5\u2219]/g, '*')
         .replace(/([A-Za-z])\s+([A-Za-z]+(?:\^\s*[+-]?\d+|[+-]\d+))/g, '$1*$2');
     const cleaned = normalizedCompound.replace(/\s+/g, '');
@@ -1394,6 +1508,15 @@ export function flipDraftStringSign(draft: string): string {
     return `-${trimmed}`;
 }
 
+export interface SetSiValueOptions {
+    /**
+     * Optional significant-digit count (`[2, 12]`) used strictly for formatted `<input>` display
+     * while preserving exact IEEE-754 float64 precision in `siValue.value` (e.g., when applying
+     * SQUID/VSM or atomistic conversions). Cleared automatically on manual user edit.
+     */
+    readonly displaySignificantDigits?: number | null;
+}
+
 export interface NumericFieldController {
     readonly key: CalculatorFieldKey;
     readonly spec: CalculatorFieldSpec;
@@ -1418,7 +1541,7 @@ export interface NumericFieldController {
     /** Toggles `+/-` sign on signed fields without losing focus or cursor context. */
     flipSign(): void;
     /** Programmatically sets authoritative SI value (`null` marks field explicitly unset/unmeasured). */
-    setSiValue(nextSi: number | null): void;
+    setSiValue(nextSi: number | null, options?: SetSiValueOptions): void;
     /** Sets an optional per-field display unit override (`null` restores global `unitSystem`). */
     setUnitOverride(unit: string | null): void;
 }
@@ -1449,6 +1572,7 @@ export function createNumericFieldController(
     const focusedState: Signal<boolean> = signal(false);
     const errorState: Signal<FieldValidationError | null> = signal(null);
     const unitOverrideState: Signal<string | null> = signal(null);
+    const displaySigDigitsState: Signal<number | null> = signal(null);
 
     const displayUnit = computed(() =>
         resolveFieldDisplayUnit(
@@ -1464,7 +1588,13 @@ export function createNumericFieldController(
             return '';
         }
         const converted = convertFromSi(currentSi, displayUnit.value);
-        return converted !== null ? formatDisplayNumber(converted) : '';
+        if (converted === null) {
+            return '';
+        }
+        const sigDigits = displaySigDigitsState.value;
+        return sigDigits !== null
+            ? formatDisplayNumber(converted, sigDigits)
+            : formatDisplayNumber(converted);
     });
 
     const displayText = computed(() => {
@@ -1503,6 +1633,7 @@ export function createNumericFieldController(
             const parsed = parseFieldInput(rawText, options.fieldKey, displayUnit.value);
             batch(() => {
                 draftState.value = rawText;
+                displaySigDigitsState.value = null;
                 if (parsed.ok) {
                     siState.value = parsed.siValue;
                     errorState.value = null;
@@ -1575,13 +1706,14 @@ export function createNumericFieldController(
             });
         },
 
-        setSiValue(nextSi: number | null): void {
+        setSiValue(nextSi: number | null, setOpts?: SetSiValueOptions): void {
             batch(() => {
                 const prevSi = siState.value;
                 if (nextSi === null) {
                     siState.value = null;
                     draftState.value = null;
                     errorState.value = null;
+                    displaySigDigitsState.value = null;
                     if (prevSi !== null) {
                         options.onUserMutation?.(options.fieldKey, null);
                     }
@@ -1592,6 +1724,14 @@ export function createNumericFieldController(
                 }
                 const clean = normalizeZero(nextSi);
                 const domainErr = validateDomainRule(clean, spec.domain, spec);
+                if (setOpts?.displaySignificantDigits !== undefined) {
+                    displaySigDigitsState.value =
+                        setOpts.displaySignificantDigits === null
+                            ? null
+                            : Math.min(12, Math.max(2, Math.trunc(setOpts.displaySignificantDigits)));
+                } else if (!Object.is(prevSi, clean)) {
+                    displaySigDigitsState.value = null;
+                }
                 siState.value = clean;
                 errorState.value = domainErr;
                 draftState.value = focusedState.value ? formattedFromSi.value : null;
@@ -1603,10 +1743,24 @@ export function createNumericFieldController(
 
         setUnitOverride(unit: string | null): void {
             batch(() => {
-                if (unit !== null && !spec.supportedUnits.includes(unit)) {
-                    return;
+                let nextOverride: string | null = null;
+                if (unit !== null) {
+                    const cleaned = stripOptionalSiLabelSuffix(unit);
+                    const normalizedAscii = replaceUnicodeSuperscripts(cleaned).replace(
+                        /[\u00b5\u03bc]/g,
+                        'u',
+                    );
+                    const candidate = spec.supportedUnits.includes(cleaned)
+                        ? cleaned
+                        : (UNIT_ALIAS_MAP[cleaned] ??
+                          UNIT_ALIAS_MAP[normalizedAscii] ??
+                          normalizedAscii);
+                    if (!spec.supportedUnits.includes(candidate)) {
+                        return;
+                    }
+                    nextOverride = candidate;
                 }
-                unitOverrideState.value = unit;
+                unitOverrideState.value = nextOverride;
                 if (errorState.value === null) {
                     draftState.value = focusedState.value ? formattedFromSi.value : null;
                 }

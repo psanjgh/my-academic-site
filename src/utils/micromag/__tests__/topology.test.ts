@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+    MAX_LTEM_TILT_DEG,
     analyzeTopologicalTexture,
     buildTopologyMx3Hint,
     classifyLtemFresnelVisibility,
     classifySpinTextureKind,
+    classifyTiltedLtemFresnelVisibility,
     computeAnalyticalTopologicalCharge,
     computeBergLuscherSolidAngle,
     computeBergLuscherTopologicalCharge,
+    computeTiltedFresnelPhaseGradientGrid,
     evaluateTopologicalSpinTexture,
     sampleSpinTextureGrid,
+    type SpinTextureSampledGrid,
     type SpinVector3D,
+    type TiltedFresnelLtemOptions,
     type TopologyAnsatzInput,
 } from '../topology.ts';
 
@@ -991,6 +996,345 @@ describe('Topological Spin Texture Math Kernel (topology.ts)', () => {
             });
             assertNoNonFiniteAnywhere(badPeriodicGrid);
             assert.equal(badPeriodicGrid.valid, false);
+        });
+    });
+
+    describe('5. Thin-Sample Tilted Fresnel LTEM Specimen Tilt Physics (Stage 4)', () => {
+        it('preserves exact beta = 0 deg regression parity, reveals bipolar Neel crescents at +-15 deg, and inverts sign identically', () => {
+            const rTex = 16e-9;
+            const neelAnsatz: TopologyAnsatzInput = {
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: rTex,
+            };
+            const blochAnsatz: TopologyAnsatzInput = {
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0.5 * Math.PI,
+                characteristicRadius: rTex,
+            };
+            const antiAnsatz: TopologyAnsatzInput = {
+                polarity: 1,
+                vorticity: -1,
+                helicityRad: 0,
+                characteristicRadius: rTex,
+            };
+
+            // 1. Exact beta = 0 deg classification parity
+            for (const ansatz of [neelAnsatz, blochAnsatz, antiAnsatz]) {
+                assert.deepEqual(
+                    classifyTiltedLtemFresnelVisibility(ansatz, 0),
+                    classifyLtemFresnelVisibility(ansatz),
+                );
+                assert.deepEqual(
+                    classifyTiltedLtemFresnelVisibility(ansatz, -0),
+                    classifyLtemFresnelVisibility(ansatz),
+                );
+            }
+
+            const visNeelPlus15 = classifyTiltedLtemFresnelVisibility(neelAnsatz, 15)!;
+            const visNeelMinus15 = classifyTiltedLtemFresnelVisibility(neelAnsatz, -15)!;
+            assertNoNonFiniteAnywhere(visNeelPlus15);
+            assertNoNonFiniteAnywhere(visNeelMinus15);
+            assert.equal(visNeelPlus15.visibility, 'visible');
+            assert.equal(visNeelPlus15.pattern, 'tilted-bipolar-crescent');
+            assert.equal(visNeelPlus15.requiresSampleTilt, false);
+            assert.equal(visNeelPlus15.azimuthalLobeCount, 2);
+            assert.equal(visNeelMinus15.visibility, 'visible');
+            assert.equal(visNeelMinus15.pattern, 'tilted-bipolar-crescent');
+
+            // 2. Grid evaluation on 64 x 64 pure Neel skyrmion: invisible at 0 deg, strong bipolar crescent at +-15 deg
+            const neelGrid = sampleSpinTextureGrid(neelAnsatz, {
+                Nx: 64,
+                Ny: 64,
+                Lx: 100e-9,
+                Ly: 100e-9,
+            });
+            assert.equal(neelGrid.valid, true);
+
+            const zeroField = computeTiltedFresnelPhaseGradientGrid(neelGrid, { tiltDeg: 0 });
+            const defaultField = computeTiltedFresnelPhaseGradientGrid(neelGrid);
+            assertNoNonFiniteAnywhere(zeroField);
+            assert.equal(zeroField.valid, true);
+            assert.equal(zeroField.foreshorteningCosBeta, 1);
+            assert.equal(zeroField.tanBeta, 0);
+            assert.deepEqual(zeroField.effectiveCurlField, defaultField.effectiveCurlField);
+            assert.ok(
+                zeroField.maxAbsEffectiveCurlZ * rTex < 5e-3,
+                `Expected curl-free pure Neel at 0 deg on 64x64 grid, got dimensionless curl ${zeroField.maxAbsEffectiveCurlZ * rTex}`,
+            );
+
+            // Verify 4th-order O(dx^4) convergence toward 0 on finer 128x128 grid
+            const neelFine128 = sampleSpinTextureGrid(neelAnsatz, {
+                Nx: 128,
+                Ny: 128,
+                Lx: 100e-9,
+                Ly: 100e-9,
+            });
+            const zeroField128 = computeTiltedFresnelPhaseGradientGrid(neelFine128, { tiltDeg: 0 });
+            assert.ok(
+                zeroField128.maxAbsEffectiveCurlZ < 0.25 * zeroField.maxAbsEffectiveCurlZ,
+                'Expected discrete 0-tilt Neel curl residual to shrink steeply under 2x grid refinement',
+            );
+
+            const plus15 = computeTiltedFresnelPhaseGradientGrid(neelGrid, { tiltDeg: 15 });
+            const minus15 = computeTiltedFresnelPhaseGradientGrid(neelGrid, { tiltDeg: -15 });
+            assertNoNonFiniteAnywhere(plus15);
+            assertNoNonFiniteAnywhere(minus15);
+            assert.equal(plus15.valid, true);
+            assert.equal(minus15.valid, true);
+            assert.ok(
+                Math.abs(plus15.foreshorteningCosBeta - Math.cos((15 * Math.PI) / 180)) < 1e-15,
+            );
+            assert.equal(plus15.foreshorteningCosBeta, minus15.foreshorteningCosBeta);
+            assert.equal(plus15.tanBeta, -minus15.tanBeta);
+            assert.ok(
+                plus15.maxAbsEffectiveCurlZ * rTex > 0.25,
+                `Expected strong tilted Neel contrast at +15 deg, got ${plus15.maxAbsEffectiveCurlZ * rTex}`,
+            );
+
+            // Verify bipolar left/right opposite signs across x = 0 along midline iy = 32
+            const midIy = 32;
+            const leftIx = 22; // x < 0 across Neel wall
+            const rightIx = 41; // symmetric x > 0 across Neel wall
+            const cLeftPlus = plus15.effectiveCurlField[leftIx * 64 + midIy]!;
+            const cRightPlus = plus15.effectiveCurlField[rightIx * 64 + midIy]!;
+            assert.ok(Math.abs(cLeftPlus) * rTex > 0.15);
+            assert.ok(cLeftPlus * cRightPlus < 0, 'Expected opposite bipolar crescent signs across x = 0');
+            assert.ok(Math.abs(cLeftPlus + cRightPlus) / Math.abs(cLeftPlus) < 1e-10);
+
+            // Independent analytical check against [(dm_y/dx - (1/cos^2(15 deg))*dm_x/dy) - (dm_z/dx)*tan(15 deg)] at y = Y / cos(15 deg)
+            const beta15Rad = (15 * Math.PI) / 180;
+            const cos15 = Math.cos(beta15Rad);
+            const invCos2_15 = 1 / (cos15 * cos15);
+            const tan15 = Math.tan(beta15Rad);
+            const xProbe = neelGrid.xCoords[rightIx]!;
+            const yDetProbe = neelGrid.yCoords[midIy]!;
+            const ySampleProbe = yDetProbe / cos15;
+            const h = 1e-13;
+            const sPx = evaluateTopologicalSpinTexture(neelAnsatz, xProbe + h, ySampleProbe)!.spin;
+            const sMx = evaluateTopologicalSpinTexture(neelAnsatz, xProbe - h, ySampleProbe)!.spin;
+            const sPy = evaluateTopologicalSpinTexture(neelAnsatz, xProbe, ySampleProbe + h)!.spin;
+            const sMy = evaluateTopologicalSpinTexture(neelAnsatz, xProbe, ySampleProbe - h)!.spin;
+            const dmyDxCont = (sPx[1] - sMx[1]) / (2 * h);
+            const dmxDyCont = (sPy[0] - sMy[0]) / (2 * h);
+            const dmzDxCont = (sPx[2] - sMx[2]) / (2 * h);
+            const analyticalTiltedCurl =
+                (dmyDxCont - invCos2_15 * dmxDyCont) - dmzDxCont * tan15;
+            assert.ok(
+                Math.abs(cRightPlus - analyticalTiltedCurl) / Math.abs(analyticalTiltedCurl) < 5e-3,
+                `Expected grid tilted curl ${cRightPlus} to match continuum exact formula ${analyticalTiltedCurl}`,
+            );
+
+            // 3. Exact even + odd tilt decomposition & sign inversion between +15 deg and -15 deg:
+            //    (a) Dominant crescent lobes across x = 0 invert sign cleanly between +15 deg and -15 deg.
+            const cLeftMinus = minus15.effectiveCurlField[leftIx * 64 + midIy]!;
+            const cRightMinus = minus15.effectiveCurlField[rightIx * 64 + midIy]!;
+            assert.ok(cLeftPlus * cLeftMinus < 0);
+            assert.ok(cRightPlus * cRightMinus < 0);
+
+            //    (b) On an odd-Ny (65 x 65) Neel skyrmion grid, the exact midline iy = 32 has Y = y = 0,
+            //        where dm_y/dx = dm_x/dy = 0 identically, so C_eff(X, 0; -15) === -C_eff(X, 0; +15)!
+            const neelOdd65 = sampleSpinTextureGrid(neelAnsatz, {
+                Nx: 65,
+                Ny: 65,
+                Lx: 100e-9,
+                Ly: 100e-9,
+            });
+            const odd65Plus15 = computeTiltedFresnelPhaseGradientGrid(neelOdd65, { tiltDeg: 15 });
+            const odd65Minus15 = computeTiltedFresnelPhaseGradientGrid(neelOdd65, { tiltDeg: -15 });
+            for (let ix = 0; ix < 65; ix++) {
+                const vP = odd65Plus15.effectiveCurlField[ix * 65 + 32]!;
+                const vM = odd65Minus15.effectiveCurlField[ix * 65 + 32]!;
+                assert.ok(
+                    Math.abs(vP + vM) <= 1e-14 * odd65Plus15.maxAbsEffectiveCurlZ,
+                    `Expected exact midline Y=0 odd inversion at ix=${ix}: +15=${vP}, -15=${vM}`,
+                );
+            }
+
+            //    (c) Off-midline in diagonal quadrants (X != 0, Y != 0) of a pure Neel skyrmion,
+            //        the 1/cos^2(beta) path-length * foreshortened-derivative factor yields a non-zero
+            //        even quadrupolar contribution:
+            //          0.5 * [C_eff(X, Y; +15) + C_eff(X, Y; -15)] = [dm_y/dx - (1/cos^2(15))*dm_x/dy]_{(X, Y/cos(15))}
+            //                                                      ~ -tan^2(15) * (dm_x/dy)_{(X, Y/cos(15))}.
+            const diagIx = 22;
+            const diagIy = 22;
+            const diagX = neelGrid.xCoords[diagIx]!;
+            const diagY = neelGrid.yCoords[diagIy]! / cos15;
+            const dPx = evaluateTopologicalSpinTexture(neelAnsatz, diagX + h, diagY)!.spin;
+            const dMx = evaluateTopologicalSpinTexture(neelAnsatz, diagX - h, diagY)!.spin;
+            const dPy = evaluateTopologicalSpinTexture(neelAnsatz, diagX, diagY + h)!.spin;
+            const dMy = evaluateTopologicalSpinTexture(neelAnsatz, diagX, diagY - h)!.spin;
+            const expectedEvenDiag =
+                (dPx[1] - dMx[1]) / (2 * h) - invCos2_15 * ((dPy[0] - dMy[0]) / (2 * h));
+            const expectedOddDiag = -((dPx[2] - dMx[2]) / (2 * h)) * tan15;
+            const actualPlusDiag = plus15.effectiveCurlField[diagIx * 64 + diagIy]!;
+            const actualMinusDiag = minus15.effectiveCurlField[diagIx * 64 + diagIy]!;
+            const actualEvenDiag = 0.5 * (actualPlusDiag + actualMinusDiag);
+            const actualOddDiag = 0.5 * (actualPlusDiag - actualMinusDiag);
+            assert.ok(
+                Math.abs(expectedEvenDiag) * rTex > 0.01,
+                'Expected non-zero -tan^2(15)*dm_x/dy even foreshortening term in diagonal quadrant',
+            );
+            assert.ok(
+                Math.abs(actualEvenDiag - expectedEvenDiag) / Math.abs(expectedEvenDiag) < 1e-2,
+                `Expected even tilt sum ${actualEvenDiag} to match (dm_y/dx - (1/cos^2 15)*dm_x/dy) = ${expectedEvenDiag}`,
+            );
+            assert.ok(
+                Math.abs(actualOddDiag - expectedOddDiag) / Math.abs(expectedOddDiag) < 1e-2,
+                `Expected odd tilt difference ${actualOddDiag} to match -(dm_z/dx)*tan(15) = ${expectedOddDiag}`,
+            );
+
+            //    (d) On an exact curl-free OOP profile (m_x = m_y = 0, m_z = m_z(rho)), C_eff(-15) === -C_eff(+15) to 1e-15!
+            const pureOopFlat = new Float64Array(neelGrid.flatSpins.length);
+            for (let i = 0; i < 64 * 64; i++) {
+                pureOopFlat[3 * i + 2] = neelGrid.flatSpins[3 * i + 2]!;
+            }
+            const pureOopGrid: SpinTextureSampledGrid = { ...neelGrid, flatSpins: pureOopFlat };
+            const oopPlus15 = computeTiltedFresnelPhaseGradientGrid(pureOopGrid, { tiltDeg: 15 });
+            const oopMinus15 = computeTiltedFresnelPhaseGradientGrid(pureOopGrid, { tiltDeg: -15 });
+            assert.equal(oopPlus15.maxAbsZeroTiltCurlZ, 0);
+            for (let k = 0; k < oopPlus15.effectiveCurlField.length; k++) {
+                assert.ok(
+                    Math.abs(oopPlus15.effectiveCurlField[k]! + oopMinus15.effectiveCurlField[k]!) <=
+                        1e-15 * oopPlus15.maxAbsEffectiveCurlZ,
+                    `Exact curl-free OOP inversion failed at cell ${k}`,
+                );
+            }
+
+            // 4. Direct quantitative verification of the 1 / cos^2(beta) factor across beta in {0, 15, 30, 45, 60} deg:
+            //    Construct an x-invariant shear field m(x, y) = (sin(q*y), 0, cos(q*y)) on an odd 65 x 65 grid
+            //    so dm_y/dx === 0 and dm_z/dx === 0 everywhere, isolating C_eff(0, 0; beta) = -(1 / cos^2(beta)) * q!
+            const shearN = 65;
+            const shearL = 100e-9;
+            const shearD = shearL / shearN;
+            const shearCoords: number[] = [];
+            for (let i = 0; i < shearN; i++) {
+                shearCoords.push((i - 0.5 * (shearN - 1)) * shearD);
+            }
+            const qWave = Math.PI / (2 * shearL);
+            const shearFlat = new Float64Array(3 * shearN * shearN);
+            const shearSpins: SpinVector3D[][] = [];
+            for (let ix = 0; ix < shearN; ix++) {
+                const col: SpinVector3D[] = [];
+                for (let iy = 0; iy < shearN; iy++) {
+                    const y = shearCoords[iy]!;
+                    const mx = Math.sin(qWave * y);
+                    const mz = Math.cos(qWave * y);
+                    const vec: SpinVector3D = [mx, 0, mz];
+                    col.push(vec);
+                    const off = 3 * (ix * shearN + iy);
+                    shearFlat[off] = mx;
+                    shearFlat[off + 1] = 0;
+                    shearFlat[off + 2] = mz;
+                }
+                shearSpins.push(col);
+            }
+            const shearGrid: SpinTextureSampledGrid = {
+                valid: true,
+                Nx: shearN,
+                Ny: shearN,
+                Lx: shearL,
+                Ly: shearL,
+                dx: shearD,
+                dy: shearD,
+                xCoords: shearCoords,
+                yCoords: shearCoords,
+                spins: shearSpins,
+                flatSpins: shearFlat,
+            };
+            const centerCell = 32 * shearN + 32; // (X = 0, Y = 0) -> y = 0 / cos(beta) = 0
+            const c0Shear = computeTiltedFresnelPhaseGradientGrid(shearGrid, {
+                tiltDeg: 0,
+            }).effectiveCurlField[centerCell]!;
+            assert.ok(Math.abs(c0Shear - -qWave) / qWave < 1e-6);
+
+            for (const tiltCheckDeg of [15, -15, 30, -30, 45, 60]) {
+                const tiltedShear = computeTiltedFresnelPhaseGradientGrid(shearGrid, {
+                    tiltDeg: tiltCheckDeg,
+                });
+                assertNoNonFiniteAnywhere(tiltedShear);
+                assert.equal(tiltedShear.valid, true);
+                const cosB = Math.cos((tiltCheckDeg * Math.PI) / 180);
+                const expectedRatio = 1 / (cosB * cosB);
+                const actualCenter = tiltedShear.effectiveCurlField[centerCell]!;
+                const actualRatio = actualCenter / c0Shear;
+                assert.ok(
+                    Math.abs(actualRatio - expectedRatio) < 1e-12,
+                    `Expected exact 1/cos^2(${tiltCheckDeg} deg) = ${expectedRatio}, got ${actualRatio}`,
+                );
+            }
+
+            // 5. Perpendicular y-axis geometric foreshortening check at +60 deg (cos(60 deg) = 0.5)
+            const plus60 = computeTiltedFresnelPhaseGradientGrid(neelGrid, { tiltDeg: 60 });
+            assertNoNonFiniteAnywhere(plus60);
+            assert.equal(plus60.valid, true);
+            assert.ok(Math.abs(plus60.foreshorteningCosBeta - 0.5) < 1e-15);
+            // Outer detector row iy = 60 has |Y| = 44.5 nm -> |y_sample| = 89 nm > R_outer (32 nm), so curl must vanish!
+            assert.equal(plus60.effectiveCurlField[rightIx * 64 + 60], 0);
+        });
+
+        it('enforces boundary guards for NaN, Infinity, and extreme |tiltDeg| > MAX_LTEM_TILT_DEG', () => {
+            const ansatz: TopologyAnsatzInput = {
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: 16e-9,
+            };
+            const grid = sampleSpinTextureGrid(ansatz, {
+                Nx: 16,
+                Ny: 16,
+                Lx: 80e-9,
+                Ly: 80e-9,
+            });
+
+            // Boundary +-MAX_LTEM_TILT_DEG (75 deg) succeeds
+            for (const edgeTilt of [-MAX_LTEM_TILT_DEG, MAX_LTEM_TILT_DEG]) {
+                const okVis = classifyTiltedLtemFresnelVisibility(ansatz, edgeTilt);
+                assert.ok(okVis !== null);
+                const okField = computeTiltedFresnelPhaseGradientGrid(grid, {
+                    tiltDeg: edgeTilt,
+                    periodic: true,
+                });
+                assertNoNonFiniteAnywhere(okField);
+                assert.equal(okField.valid, true);
+            }
+
+            // Out-of-domain or non-finite tilt angles fail closed
+            for (const badTilt of [
+                Number.NaN,
+                Number.POSITIVE_INFINITY,
+                Number.NEGATIVE_INFINITY,
+                MAX_LTEM_TILT_DEG + 0.01,
+                -(MAX_LTEM_TILT_DEG + 0.01),
+                89,
+                -89,
+                90,
+                -90,
+                180,
+            ]) {
+                assert.equal(classifyTiltedLtemFresnelVisibility(ansatz, badTilt), null);
+                const badField = computeTiltedFresnelPhaseGradientGrid(grid, { tiltDeg: badTilt });
+                assertNoNonFiniteAnywhere(badField);
+                assert.equal(badField.valid, false);
+                assert.equal(badField.effectiveCurlField.length, 0);
+            }
+
+            // Malformed grid and options guards
+            const badGridRes = computeTiltedFresnelPhaseGradientGrid(
+                { ...grid, valid: false } as SpinTextureSampledGrid,
+                { tiltDeg: 15 },
+            );
+            assertNoNonFiniteAnywhere(badGridRes);
+            assert.equal(badGridRes.valid, false);
+
+            const badOptRes = computeTiltedFresnelPhaseGradientGrid(
+                grid,
+                null as unknown as TiltedFresnelLtemOptions,
+            );
+            assertNoNonFiniteAnywhere(badOptRes);
+            assert.equal(badOptRes.valid, false);
         });
     });
 });

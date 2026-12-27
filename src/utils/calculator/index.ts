@@ -72,7 +72,9 @@ export {
     createNumericFieldController,
     flipDraftStringSign,
     formatDisplayNumber,
+    formatUnitOptionLabel,
     getFieldInputAttributes,
+    isDimensionlessFieldSpec,
     normalizeNumericInputString,
     parseFieldInput,
     resolveFieldDisplayUnit,
@@ -81,6 +83,7 @@ export {
     type CreateNumericFieldOptions,
     type FieldDomainRule,
     type NumericFieldController,
+    type SetSiValueOptions,
     type UnitDimensionCategory,
     type UnitScaleEntry,
 } from './units.ts';
@@ -122,6 +125,8 @@ export {
     loadDiagnosticsModule,
     loadDynamicsModule,
     loadExperimentModule,
+    loadFeaturedMaterialsCatalogAsync,
+    loadFeaturedMaterialsExplorerModule,
     loadMaterialsExplorerCatalogAsync,
     loadMaterialsExplorerModule,
     loadMultiscaleModule,
@@ -145,6 +150,7 @@ export {
     runThermalFluctuationsAsync,
     runUnitCellMagnetizationAsync,
     runZhangLiAsync,
+    type FeaturedMaterialsExplorerCatalogSnapshot,
     type InteractiveTopologyResult,
     type MaterialsExplorerCatalogSnapshot,
     type Mx3GuidedRepairResult,
@@ -241,6 +247,7 @@ export {
     buildStonerWohlfarthPlot,
     escapeXml,
     renderSvgPlotToString,
+    wrapSvgHeaderText,
     type CallenCallenPlotInput,
     type DomainWallPlotInput,
     type KittelFmrPlotInput,
@@ -263,6 +270,7 @@ export {
 } from './chartsSvg.ts';
 
 export {
+    MAX_CANVAS_LTEM_TILT_DEG,
     computeFresnelLtemRgbaBuffer,
     computeQuiverArrows,
     computeSpinTextureRgbaBuffer,
@@ -287,12 +295,15 @@ export {
 // 8. Two-Tier Reactive `@preact/signals-core` Headless Store
 export {
     DEFAULT_CALCULATOR_FIELDS_SI,
+    DEFAULT_SVG_PLOT_BUILDERS,
     computeDeterministicSignature,
     createCalculatorStore,
+    createCalculatorStoreCore,
     createStaleResultGuard,
     type CalculatorStore,
     type CommittedTier2Plots,
     type CreateCalculatorStoreOptions,
     type PromotionReadinessTarget,
     type SolverPromotionReadiness,
+    type StoreSvgPlotBuilders,
 } from './store.ts';

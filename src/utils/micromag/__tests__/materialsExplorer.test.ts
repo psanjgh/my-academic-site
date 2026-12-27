@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+    FEATURED_MATERIALS_EXPLORER_PRESETS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_IDS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_LIST,
     GAMMA_LL_CODATA,
     GAMMA_LL_MUMAX3,
     HBAR,
@@ -16,7 +19,9 @@ import {
     MATERIALS_EXPLORER_REGIME_LIST,
     MU_0,
     MU_BOHR,
+    TOTAL_MATERIALS_EXPLORER_PRESET_COUNT,
     analyzeMx3Diagnostics,
+    buildFeaturedPresetPatch,
     buildPartialPresetPatch,
     computeCoreStatics,
     computeDynamics,
@@ -26,15 +31,18 @@ import {
     evaluateMaterialsExplorerParameters,
     evaluateMaterialsExplorerPreset,
     generateMx3Script,
+    getFeaturedMaterialsExplorerPreset,
     getMaterialsExplorerPreset,
     getMaterialsExplorerPresetsByRegime,
     getMaterialsExplorerRegime,
+    isFeaturedMaterialsExplorerPresetId,
     resolvePresetCoreStaticInput,
     resolvePresetMx3MaterialInput,
     solveSkyrmionVariational,
     type BilingualText,
     type CoreStaticOutput,
     type DemagMode,
+    type FeaturedMaterialsExplorerPresetId,
     type GammaConfig,
     type MaterialsExplorerDmiSignConvention,
     type MaterialsExplorerDmiType,
@@ -3275,6 +3283,70 @@ describe('Materials Explorer Catalog, Provenance & Zero-Fallback Partial Engine'
                     'fe3gete2-low-t-garland-2025-stepped-sim'
                 ].caveats.some((c) => c.summary.en.includes('4 K stochastic')),
                 true,
+            );
+        });
+
+        it('maintains exact featured-subset (12) vs full-catalog (33) parity and buildFeaturedPresetPatch equivalence', () => {
+            assert.equal(TOTAL_MATERIALS_EXPLORER_PRESET_COUNT, 33);
+            assert.equal(MATERIALS_EXPLORER_PRESET_LIST.length, TOTAL_MATERIALS_EXPLORER_PRESET_COUNT);
+            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_IDS.length, 12);
+            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_LIST.length, 12);
+
+            // Every regime's featuredPresetIds matches FEATURED_MATERIALS_EXPLORER_PRESETS in order
+            const regimeFeaturedFlat = MATERIALS_EXPLORER_REGIME_LIST.flatMap(
+                (r) => r.featuredPresetIds,
+            );
+            assert.deepEqual(regimeFeaturedFlat, FEATURED_MATERIALS_EXPLORER_PRESET_IDS);
+
+            const sampleCurrentState: NonNullable<PartialPresetPatchOptions['currentState']> = {
+                M_s: 5.8e5,
+                A_ex: 1.5e-11,
+                K_u1: 8.0e5,
+                D: 4.0e-3,
+                D_ind: 4.0e-3,
+                D_bulk: 0,
+                alpha: 0.3,
+                g_factor: 2.0,
+                thickness_m: 0.4e-9,
+                temperature_K: 300,
+            };
+
+            for (const fId of FEATURED_MATERIALS_EXPLORER_PRESET_IDS) {
+                assert.equal(isFeaturedMaterialsExplorerPresetId(fId), true);
+                const featObj = getFeaturedMaterialsExplorerPreset(fId);
+                const fullObj = getMaterialsExplorerPreset(fId);
+                assert.ok(featObj !== null);
+                assert.strictEqual(featObj, fullObj);
+                assert.strictEqual(FEATURED_MATERIALS_EXPLORER_PRESETS[fId], fullObj);
+                assert.equal(featObj.tier, 'featured');
+
+                // Exact deep equivalence on both clean and multi-hop carried-over patch builds
+                assert.deepEqual(
+                    buildFeaturedPresetPatch(fId),
+                    buildPartialPresetPatch(fId),
+                    `Clean patch parity failed for ${fId}`,
+                );
+                assert.deepEqual(
+                    buildFeaturedPresetPatch(featObj, { currentState: sampleCurrentState }),
+                    buildPartialPresetPatch(fullObj, { currentState: sampleCurrentState }),
+                    `Carried-over patch parity failed for ${fId}`,
+                );
+            }
+
+            // Extended-series presets return null / false in featured lookup without throwing
+            assert.equal(
+                isFeaturedMaterialsExplorerPresetId('pt-co-300k-metaxas-2007-0p6nm'),
+                false,
+            );
+            assert.equal(
+                getFeaturedMaterialsExplorerPreset('pt-co-300k-metaxas-2007-0p6nm'),
+                null,
+            );
+            assert.equal(
+                buildFeaturedPresetPatch(
+                    'pt-co-300k-metaxas-2007-0p6nm' as unknown as FeaturedMaterialsExplorerPresetId,
+                ).ok,
+                false,
             );
         });
     });

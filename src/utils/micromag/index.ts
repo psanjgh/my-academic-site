@@ -143,6 +143,9 @@ export {
 export { generateMx3Script } from './codegen.ts';
 
 export {
+    FEATURED_MATERIALS_EXPLORER_PRESETS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_IDS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_LIST,
     MATERIAL_PRESETS,
     MATERIAL_PRESET_LIST,
     MATERIALS_EXPLORER_PRESETS,
@@ -150,15 +153,20 @@ export {
     MATERIALS_EXPLORER_REGIMES,
     MATERIALS_EXPLORER_REGIME_IDS,
     MATERIALS_EXPLORER_REGIME_LIST,
+    TOTAL_MATERIALS_EXPLORER_PRESET_COUNT,
+    buildFeaturedPresetPatch,
     buildPartialPresetPatch,
     evaluateMaterialsExplorerParameters,
     evaluateMaterialsExplorerPreset,
+    getFeaturedMaterialsExplorerPreset,
     getMaterialPreset,
     getMaterialsExplorerPreset,
     getMaterialsExplorerPresetsByRegime,
     getMaterialsExplorerRegime,
+    isFeaturedMaterialsExplorerPresetId,
     resolvePresetCoreStaticInput,
     resolvePresetMx3MaterialInput,
+    type FeaturedMaterialsExplorerPresetId,
 } from './presets.ts';
 
 export type {
@@ -235,6 +243,7 @@ export type {
     Mx3BooleanEntry,
     Mx3CellSizeEntry,
     Mx3DefRegionRecord,
+    Mx3DynamicExcitationEntry,
     Mx3ExtractedParameters,
     Mx3FixedLayerPosition,
     Mx3FixedLayerPositionEntry,
@@ -269,13 +278,16 @@ export type {
 } from './diagnostics.ts';
 
 export {
+    MAX_LTEM_TILT_DEG,
     analyzeTopologicalTexture,
     buildTopologyMx3Hint,
     classifyLtemFresnelVisibility,
     classifySpinTextureKind,
+    classifyTiltedLtemFresnelVisibility,
     computeAnalyticalTopologicalCharge,
     computeBergLuscherSolidAngle,
     computeBergLuscherTopologicalCharge,
+    computeTiltedFresnelPhaseGradientGrid,
     evaluateTopologicalSpinTexture,
     sampleSpinTextureGrid,
 } from './topology.ts';
@@ -291,6 +303,8 @@ export type {
     SpinTexturePointSample,
     SpinTextureSampledGrid,
     SpinVector3D,
+    TiltedFresnelFieldResult,
+    TiltedFresnelLtemOptions,
     TopologyAnalyticalChargeResult,
     TopologyAnsatzInput,
     TopologyEvaluationInput,

@@ -387,6 +387,9 @@ export function serializePublicationSvg(
         readonly theme?: CalculatorThemeMode;
         readonly palette?: ResolvedSvgPalette;
         readonly includeBackgroundRect?: boolean;
+        readonly includeHeaderAndLegend?: boolean;
+        readonly subtitle?: string;
+        readonly titleOverride?: string;
     },
 ): string {
     const palette =
@@ -397,6 +400,9 @@ export function serializePublicationSvg(
     return renderSvgPlotToString(plot, {
         xmlDeclaration: true,
         includeBackgroundRect: options?.includeBackgroundRect !== false,
+        includeHeaderAndLegend: options?.includeHeaderAndLegend !== false,
+        ...(options?.subtitle !== undefined ? { subtitle: options.subtitle } : {}),
+        ...(options?.titleOverride !== undefined ? { titleOverride: options.titleOverride } : {}),
         palette,
     });
 }
@@ -509,10 +515,12 @@ export function downloadBlobSafe(params: {
     try {
         anchor.click();
     } finally {
-        removeAnchor(anchor);
-        if (revokeUrl !== null) {
-            scheduleRevoke(() => revokeUrl(blobUrl), 1000);
-        }
+        scheduleRevoke(() => {
+            removeAnchor(anchor);
+            if (revokeUrl !== null) {
+                revokeUrl(blobUrl);
+            }
+        }, 1500);
     }
 
     return { triggered: true, filename: cleanFilename, blobUrl };

@@ -50,6 +50,7 @@ import type {
 import type {
     CoreStaticResolutionOptions,
     CoreStaticResolutionResult,
+    FeaturedMaterialsExplorerPresetId,
     MaterialsExplorerEvaluationOutput,
     MaterialsExplorerParameters,
     MaterialsExplorerPreset,
@@ -83,6 +84,7 @@ type SpintronicsMod = typeof import('../micromag/spintronics.ts');
 type ThermalMod = typeof import('../micromag/thermal.ts');
 type MultiscaleMod = typeof import('../micromag/multiscale.ts');
 type CodegenMod = typeof import('../micromag/codegen.ts');
+type FeaturedMaterialsExplorerMod = typeof import('../micromag/materialsExplorerFeatured.ts');
 type MaterialsExplorerMod = typeof import('../micromag/materialsExplorer.ts');
 type Mx3ParserMod = typeof import('../micromag/mx3Parser.ts');
 type DiagnosticsMod = typeof import('../micromag/diagnostics.ts');
@@ -94,6 +96,7 @@ let spintronicsPromise: Promise<SpintronicsMod> | null = null;
 let thermalPromise: Promise<ThermalMod> | null = null;
 let multiscalePromise: Promise<MultiscaleMod> | null = null;
 let codegenPromise: Promise<CodegenMod> | null = null;
+let featuredMaterialsExplorerPromise: Promise<FeaturedMaterialsExplorerMod> | null = null;
 let materialsExplorerPromise: Promise<MaterialsExplorerMod> | null = null;
 let mx3ParserPromise: Promise<Mx3ParserMod> | null = null;
 let diagnosticsPromise: Promise<DiagnosticsMod> | null = null;
@@ -148,6 +151,18 @@ export function loadCodegenModule(): Promise<CodegenMod> {
         });
     }
     return codegenPromise;
+}
+
+export function loadFeaturedMaterialsExplorerModule(): Promise<FeaturedMaterialsExplorerMod> {
+    if (featuredMaterialsExplorerPromise === null) {
+        featuredMaterialsExplorerPromise = import('../micromag/materialsExplorerFeatured.ts').catch(
+            (err: unknown) => {
+                featuredMaterialsExplorerPromise = null;
+                throw err;
+            },
+        );
+    }
+    return featuredMaterialsExplorerPromise;
 }
 
 export function loadMaterialsExplorerModule(): Promise<MaterialsExplorerMod> {
@@ -295,8 +310,38 @@ export async function formatMx3ExportAsync(
 export type { ExportMx3ScriptOptions, ExportMx3ScriptResult };
 
 // ---------------------------------------------------------------------------
-// 2. Materials Explorer Catalog & Promotion Bridges (33 Single-Source Presets)
+// 2. Materials Explorer Catalog & Promotion Bridges (12 Featured + 33 Full)
 // ---------------------------------------------------------------------------
+
+export interface FeaturedMaterialsExplorerCatalogSnapshot {
+    readonly regimeIds: readonly MaterialsExplorerRegimeId[];
+    readonly regimeList: readonly MaterialsExplorerRegimeGroup[];
+    readonly regimes: Readonly<Record<MaterialsExplorerRegimeId, MaterialsExplorerRegimeGroup>>;
+    readonly featuredPresetIds: readonly FeaturedMaterialsExplorerPresetId[];
+    readonly featuredPresetList: readonly MaterialsExplorerPreset[];
+    readonly featuredPresets: Readonly<
+        Record<FeaturedMaterialsExplorerPresetId, MaterialsExplorerPreset>
+    >;
+    readonly totalCatalogPresetCount: number;
+}
+
+/**
+ * Loads ONLY the lightweight 12-preset featured Materials Explorer catalog and 6 regime
+ * summaries (`materialsExplorerFeatured.ts`) without fetching the full 33-preset catalog
+ * and evaluator chunk (`materialsExplorer.ts`).
+ */
+export async function loadFeaturedMaterialsCatalogAsync(): Promise<FeaturedMaterialsExplorerCatalogSnapshot> {
+    const mod = await loadFeaturedMaterialsExplorerModule();
+    return Object.freeze({
+        regimeIds: mod.MATERIALS_EXPLORER_REGIME_IDS,
+        regimeList: mod.MATERIALS_EXPLORER_REGIME_LIST,
+        regimes: mod.MATERIALS_EXPLORER_REGIMES,
+        featuredPresetIds: mod.FEATURED_MATERIALS_EXPLORER_PRESET_IDS,
+        featuredPresetList: mod.FEATURED_MATERIALS_EXPLORER_PRESET_LIST,
+        featuredPresets: mod.FEATURED_MATERIALS_EXPLORER_PRESETS,
+        totalCatalogPresetCount: mod.TOTAL_MATERIALS_EXPLORER_PRESET_COUNT,
+    });
+}
 
 export interface MaterialsExplorerCatalogSnapshot {
     readonly regimeIds: readonly MaterialsExplorerRegimeId[];
@@ -390,7 +435,7 @@ export async function runGuidedMeshAdvisorAsync(
 }
 
 interface ScannedMx3CallSpan {
-    readonly fnLower: 'setgridsize' | 'setcellsize';
+    readonly fnLower: 'setgridsize' | 'setcellsize' | 'setmesh';
     readonly startOffset: number;
     readonly endOffset: number;
     readonly startLine: number;
@@ -505,7 +550,9 @@ function scanTopLevelMx3MeshCalls(scriptLf: string): readonly ScannedMx3CallSpan
             const isTopLevelCallCandidate =
                 braceDepth === 0 &&
                 prevNonWsChar !== '.' &&
-                (identLower === 'setgridsize' || identLower === 'setcellsize');
+                (identLower === 'setgridsize' ||
+                    identLower === 'setcellsize' ||
+                    identLower === 'setmesh');
             prevNonWsChar = 'a';
 
             if (!isTopLevelCallCandidate) {
@@ -568,7 +615,7 @@ function scanTopLevelMx3MeshCalls(scriptLf: string): readonly ScannedMx3CallSpan
 
             if (closeEndOffset !== -1) {
                 spans.push({
-                    fnLower: identLower as 'setgridsize' | 'setcellsize',
+                    fnLower: identLower as 'setgridsize' | 'setcellsize' | 'setmesh',
                     startOffset: identStart,
                     endOffset: closeEndOffset,
                     startLine: identLine,
@@ -587,7 +634,7 @@ function scanTopLevelMx3MeshCalls(scriptLf: string): readonly ScannedMx3CallSpan
 
 function selectActiveCallSpan(
     spans: readonly ScannedMx3CallSpan[],
-    fnLower: 'setgridsize' | 'setcellsize',
+    fnLower: 'setgridsize' | 'setcellsize' | 'setmesh',
     targetLine: number | null,
 ): ScannedMx3CallSpan | null {
     const matchingFn = spans.filter((s) => s.fnLower === fnLower);
@@ -638,6 +685,30 @@ export function applyGuidedMeshRepairToScript(
     const allCallSpans = scanTopLevelMx3MeshCalls(normalizedScript);
     const gridSpan = selectActiveCallSpan(allCallSpans, 'setgridsize', gridLineNum);
     const cellSpan = selectActiveCallSpan(allCallSpans, 'setcellsize', cellLineNum);
+    const setMeshSpan =
+        gridLineNum !== null && gridLineNum === cellLineNum
+            ? selectActiveCallSpan(allCallSpans, 'setmesh', gridLineNum)
+            : null;
+
+    if (setMeshSpan !== null && gridSpan === null && cellSpan === null) {
+        const pbc = report.parseResult.extracted.pbc;
+        const rx = pbc?.rx ?? 0;
+        const ry = pbc?.ry ?? 0;
+        const rz = pbc?.rz ?? 0;
+        const a = suggestion.after;
+        const fmtN = (v: number): string => (v === 0 ? '0' : String(v));
+        const setMeshLine = `SetMesh(${a.Nx}, ${a.Ny}, ${a.Nz}, ${fmtN(a.dx)}, ${fmtN(a.dy)}, ${fmtN(a.dz)}, ${rx}, ${ry}, ${rz})`;
+        const updatedMeshScript =
+            normalizedScript.slice(0, setMeshSpan.startOffset) +
+            setMeshLine +
+            normalizedScript.slice(setMeshSpan.endOffset);
+        return {
+            repaired: true,
+            script: updatedMeshScript,
+            replacedGridLine: setMeshSpan.startLine,
+            replacedCellLine: setMeshSpan.startLine,
+        };
+    }
 
     const edits: Array<{ startOffset: number; endOffset: number; replacement: string }> = [];
     if (gridSpan !== null) {

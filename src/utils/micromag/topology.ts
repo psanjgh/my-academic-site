@@ -225,14 +225,57 @@ export interface BergLuscherDiscretizationResult {
 /** Qualitative normal-incidence (zero-tilt) Fresnel LTEM magnetic contrast visibility tier. */
 export type LtemVisibilityLevel = 'visible' | 'partially-visible' | 'invisible';
 
-/** Spatial symmetry pattern of normal-incidence Fresnel LTEM defocus magnetic contrast. */
+/** Spatial symmetry pattern of Fresnel LTEM defocus magnetic contrast. */
 export type LtemContrastPattern =
     | 'none-curl-free'
     | 'axisymmetric-spot'
     | 'axisymmetric-concentric-rings'
     | 'cloverleaf-quadrupolar'
     | 'multipolar-alternating-lobes'
-    | 'bimeron-dipolar';
+    | 'bimeron-dipolar'
+    | 'tilted-bipolar-crescent';
+
+/**
+ * Maximum physically valid thin-sample Fresnel LTEM specimen tilt angle |beta| [deg].
+ * Angles exceeding 75 deg approach grazing incidence (cos(beta) -> 0, tan(beta) -> infinity)
+ * where the thin-sample projection approximation breaks down.
+ */
+export const MAX_LTEM_TILT_DEG = 75;
+
+/** Options for thin-sample tilted Fresnel LTEM effective phase-curl evaluation. */
+export interface TiltedFresnelLtemOptions {
+    /** Specimen tilt angle beta [deg] around the in-plane x-axis in [-75, +75] (default 0). */
+    readonly tiltDeg?: number;
+    /** Periodic finite-difference and y-projection wrap flag (default false). */
+    readonly periodic?: boolean;
+}
+
+/**
+ * Thin-sample tilted Fresnel LTEM projected phase-curl field on an (Nx, Ny) detector grid.
+ * Combines the foreshortened in-plane curl (dm_y/dx - (1 / cos^2(beta)) * dm_x/dy) with the
+ * out-of-plane magnetization gradient projection -(dm_z/dx)*tan(beta), resampled at
+ * foreshortened sample coordinate y = Y / cos(beta) along the perpendicular axis.
+ */
+export interface TiltedFresnelFieldResult {
+    readonly valid: boolean;
+    readonly reason?: string;
+    readonly Nx: number;
+    readonly Ny: number;
+    readonly tiltDeg: number;
+    readonly tiltRad: number;
+    readonly tanBeta: number;
+    /** Perpendicular y-axis geometric foreshortening factor cos(beta) in (0, 1]. */
+    readonly foreshorteningCosBeta: number;
+    /** Maximum absolute zero-tilt curl |(dm_y/dx - dm_x/dy)| [1/m] on the sample grid. */
+    readonly maxAbsZeroTiltCurlZ: number;
+    /** Maximum absolute tilted effective phase-curl |C_eff(X, Y; beta)| [1/m] on the detector grid. */
+    readonly maxAbsEffectiveCurlZ: number;
+    /**
+     * Detector-grid effective phase-curl field C_eff(X_ix, Y_iy; beta) [1/m] of length Nx * Ny
+     * indexed as `ix * Ny + iy`.
+     */
+    readonly effectiveCurlField: Float64Array;
+}
 
 /** Normal-incidence (zero-tilt) Fresnel LTEM magnetic contrast analysis based on (curl m_perp)_z. */
 export interface LtemFresnelVisibility {
@@ -1384,6 +1427,307 @@ export function classifyLtemFresnelVisibility(
         radialRingCount: ringCount,
         curlMechanismSummary:
             `Non-unit vorticity (m = ${v.vorticity}) modulates (curl m_perp)_z proportional to sin((${v.vorticity - 1})*phi + gamma_h), producing ${lobeCount} azimuthally alternating bright/dark multipolar Fresnel LTEM lobes (2*|m - 1|-fold lobe count) visible at zero sample tilt.`,
+    };
+}
+
+/**
+ * Classifies Fresnel LTEM magnetic contrast visibility under specimen tilt angle `tiltDeg` [deg]
+ * around the in-plane x-axis in the thin-sample projection approximation (`|tiltDeg| <= 75`).
+ * At `tiltDeg = 0`, matches `classifyLtemFresnelVisibility` identically.
+ * Returns `null` if ansatz parameters or `tiltDeg` fail boundary validation.
+ */
+export function classifyTiltedLtemFresnelVisibility(
+    input: TopologyAnsatzInput,
+    tiltDeg = 0,
+): LtemFresnelVisibility | null {
+    if (!isFiniteNumber(tiltDeg) || Math.abs(tiltDeg) > MAX_LTEM_TILT_DEG) {
+        return null;
+    }
+    const cleanTiltDeg = normalizeZero(tiltDeg);
+    const zeroTilt = classifyLtemFresnelVisibility(input);
+    if (zeroTilt === null || cleanTiltDeg === 0) {
+        return zeroTilt;
+    }
+
+    const check = validateAnsatz(input);
+    if (!check.ok) {
+        return null;
+    }
+    const v = check.value;
+    const ringCount = v.windingMode === 'meron' ? 1 : v.radialWindingK;
+    const signLabel = cleanTiltDeg > 0 ? `+${cleanTiltDeg}` : `${cleanTiltDeg}`;
+
+    if (!v.inPlaneRotation && v.vorticity === 1) {
+        const absSinGamma = normalizeZero(Math.abs(Math.sin(v.helicityRad)));
+        if (absSinGamma <= HELICITY_PURE_TOL) {
+            return {
+                visibility: 'visible',
+                pattern: 'tilted-bipolar-crescent',
+                requiresSampleTilt: false,
+                blochContrastAmplitudeFactor: 0,
+                azimuthalLobeCount: 2,
+                radialRingCount: ringCount,
+                curlMechanismSummary:
+                    `Under thin-sample specimen tilt beta = ${signLabel} deg around the x-axis, the projected path length t/cos(beta) and foreshortened derivative d/dY = (1/cos(beta))*d/dy yield C_eff = (dm_y/dx - (1/cos^2(beta))*dm_x/dy) - (dm_z/dx)*tan(beta) at y = Y/cos(beta), breaking radial curl cancellation of pure Neel textures and producing dominant bipolar bright/dark crescent Fresnel LTEM contrast whose OOP gradient term inverts sign under beta -> -beta.`,
+            };
+        }
+        return {
+            visibility: 'visible',
+            pattern:
+                absSinGamma < 1 - HELICITY_PURE_TOL
+                    ? 'tilted-bipolar-crescent'
+                    : zeroTilt.pattern,
+            requiresSampleTilt: false,
+            blochContrastAmplitudeFactor: zeroTilt.blochContrastAmplitudeFactor,
+            azimuthalLobeCount: absSinGamma < 1 - HELICITY_PURE_TOL ? 2 : 0,
+            radialRingCount: ringCount,
+            curlMechanismSummary:
+                `Under thin-sample specimen tilt beta = ${signLabel} deg around the x-axis, C_eff = (dm_y/dx - (1/cos^2(beta))*dm_x/dy) - (dm_z/dx)*tan(beta) superposes the foreshortened in-plane curl term with the tilt-projected OOP gradient -(dm_z/dx)*tan(beta) at y = Y/cos(beta).`,
+        };
+    }
+
+    return {
+        ...zeroTilt,
+        requiresSampleTilt: false,
+        curlMechanismSummary:
+            `${zeroTilt.curlMechanismSummary} Under specimen tilt beta = ${signLabel} deg, C_eff = (dm_y/dx - (1/cos^2(beta))*dm_x/dy) - (dm_z/dx)*tan(beta) includes projected path-length and d/dY foreshortening along y.`,
+    };
+}
+
+/**
+ * Evaluates the thin-sample tilted Fresnel LTEM effective phase-curl source field on an
+ * `(Nx, Ny)` detector grid for specimen tilt angle `beta` (`tiltDeg` in `[-75, +75]` deg)
+ * around the in-plane x-axis:
+ *
+ *   C_eff(X, Y; beta) = [(dm_y/dx - (1 / cos^2(beta)) * dm_x/dy) - (dm_z/dx) * tan(beta)]_{(x = X, y = Y / cos(beta))}
+ *
+ * The `1 / cos^2(beta)` factor combines the tilted beam path length `t / cos(beta)` on `M_X = M_s m_x`
+ * with the foreshortened detector derivative `d/dY = (1 / cos(beta)) d/dy` (whereas on
+ * `M_Y = M_s (m_y cos(beta) - m_z sin(beta))`, `cos(beta)` cancels `1 / cos(beta)` in `m_y`
+ * and yields `-m_z tan(beta)`). Preserves exact IEEE-754 parity with zero-tilt
+ * `(curl m_perp)_z = dm_y/dx - dm_x/dy` at `tiltDeg = 0`, produces bipolar bright/dark crescent
+ * contrast on pure Neel skyrmions at non-zero tilt, and satisfies exact sign inversion
+ * `C_eff(X, Y; -beta) = -C_eff(X, Y; +beta)` whenever `m_x = m_y = 0` (or along `dm_y/dx = dm_x/dy = 0`).
+ */
+export function computeTiltedFresnelPhaseGradientGrid(
+    grid: SpinTextureSampledGrid,
+    options?: TiltedFresnelLtemOptions,
+): TiltedFresnelFieldResult {
+    const fail = (reason: string): TiltedFresnelFieldResult => ({
+        valid: false,
+        reason,
+        Nx: 0,
+        Ny: 0,
+        tiltDeg: 0,
+        tiltRad: 0,
+        tanBeta: 0,
+        foreshorteningCosBeta: 1,
+        maxAbsZeroTiltCurlZ: 0,
+        maxAbsEffectiveCurlZ: 0,
+        effectiveCurlField: new Float64Array(0),
+    });
+
+    if (grid === null || typeof grid !== 'object' || !grid.valid) {
+        return fail('Sampled spin-texture grid must be a valid SpinTextureSampledGrid');
+    }
+    const { Nx, Ny, dx, dy, flatSpins } = grid;
+    if (
+        !Number.isSafeInteger(Nx) ||
+        Nx < 2 ||
+        !Number.isSafeInteger(Ny) ||
+        Ny < 2 ||
+        !isPositiveFinite(dx) ||
+        !isPositiveFinite(dy) ||
+        !(flatSpins instanceof Float64Array) ||
+        flatSpins.length !== 3 * Nx * Ny
+    ) {
+        return fail('Sampled spin-texture grid has invalid dimensions, cell spacing, or flatSpins buffer');
+    }
+    const totalSites = Nx * Ny;
+    if (!Number.isSafeInteger(totalSites) || totalSites > MAX_TOPOLOGY_GRID_SITES) {
+        return fail(`Grid site count Nx * Ny (${totalSites}) exceeds maximum safe limit (${MAX_TOPOLOGY_GRID_SITES})`);
+    }
+
+    if (options !== undefined && (options === null || typeof options !== 'object')) {
+        return fail('TiltedFresnelLtemOptions must be an object when supplied');
+    }
+    const rawTiltDeg = options?.tiltDeg ?? 0;
+    if (!isFiniteNumber(rawTiltDeg)) {
+        return fail('Specimen tilt angle tiltDeg [deg] must be a finite number');
+    }
+    if (Math.abs(rawTiltDeg) > MAX_LTEM_TILT_DEG) {
+        return fail(
+            `Specimen tilt angle |tiltDeg| (${Math.abs(rawTiltDeg)} deg) exceeds thin-sample limit (${MAX_LTEM_TILT_DEG} deg)`,
+        );
+    }
+    if (options?.periodic !== undefined && typeof options.periodic !== 'boolean') {
+        return fail('periodic option must be a boolean when supplied');
+    }
+
+    const periodic = options?.periodic === true;
+    const cleanTiltDeg = normalizeZero(rawTiltDeg);
+    const tiltRad = cleanTiltDeg === 0 ? 0 : normalizeZero((cleanTiltDeg * Math.PI) / 180);
+    const tanBeta = cleanTiltDeg === 0 ? 0 : normalizeZero(Math.tan(tiltRad));
+    const cosBeta = cleanTiltDeg === 0 ? 1 : normalizeZero(Math.cos(tiltRad));
+    const invCos2Beta = cleanTiltDeg === 0 ? 1 : 1 / (cosBeta * cosBeta);
+
+    if (!isFiniteNumber(tanBeta) || !isPositiveFinite(cosBeta) || !isPositiveFinite(invCos2Beta)) {
+        return fail('Computed tilt projection factors tan(beta) or cos(beta) are out of domain');
+    }
+
+    const getComp = (ix: number, iy: number, comp: 0 | 1 | 2): number =>
+        flatSpins[3 * (ix * Ny + iy) + comp] ?? 0;
+    const wrapX = (i: number): number => ((i % Nx) + Nx) % Nx;
+    const wrapY = (j: number): number => ((j % Ny) + Ny) % Ny;
+
+    const derivX = (iy: number, ix: number, comp: 0 | 1 | 2): number => {
+        if (periodic && Nx >= 5) {
+            return (
+                (-getComp(wrapX(ix + 2), iy, comp) +
+                    8 * getComp(wrapX(ix + 1), iy, comp) -
+                    8 * getComp(wrapX(ix - 1), iy, comp) +
+                    getComp(wrapX(ix - 2), iy, comp)) /
+                (12 * dx)
+            );
+        }
+        if (ix >= 2 && ix <= Nx - 3) {
+            return (
+                (-getComp(ix + 2, iy, comp) +
+                    8 * getComp(ix + 1, iy, comp) -
+                    8 * getComp(ix - 1, iy, comp) +
+                    getComp(ix - 2, iy, comp)) /
+                (12 * dx)
+            );
+        }
+        if (ix >= 1 && ix <= Nx - 2) {
+            return (getComp(ix + 1, iy, comp) - getComp(ix - 1, iy, comp)) / (2 * dx);
+        }
+        if (ix === 0) {
+            return (getComp(1, iy, comp) - getComp(0, iy, comp)) / dx;
+        }
+        return (getComp(Nx - 1, iy, comp) - getComp(Nx - 2, iy, comp)) / dx;
+    };
+
+    const derivY = (ix: number, iy: number, comp: 0 | 1 | 2): number => {
+        if (periodic && Ny >= 5) {
+            return (
+                (-getComp(ix, wrapY(iy + 2), comp) +
+                    8 * getComp(ix, wrapY(iy + 1), comp) -
+                    8 * getComp(ix, wrapY(iy - 1), comp) +
+                    getComp(ix, wrapY(iy - 2), comp)) /
+                (12 * dy)
+            );
+        }
+        if (iy >= 2 && iy <= Ny - 3) {
+            return (
+                (-getComp(ix, iy + 2, comp) +
+                    8 * getComp(ix, iy + 1, comp) -
+                    8 * getComp(ix, iy - 1, comp) +
+                    getComp(ix, iy - 2, comp)) /
+                (12 * dy)
+            );
+        }
+        if (iy >= 1 && iy <= Ny - 2) {
+            return (getComp(ix, iy + 1, comp) - getComp(ix, iy - 1, comp)) / (2 * dy);
+        }
+        if (iy === 0) {
+            return (getComp(ix, 1, comp) - getComp(ix, 0, comp)) / dy;
+        }
+        return (getComp(ix, Ny - 1, comp) - getComp(ix, Ny - 2, comp)) / dy;
+    };
+
+    const sampleCurl = new Float64Array(totalSites);
+    let maxAbsZeroCurl = 0;
+
+    for (let ix = 0; ix < Nx; ix++) {
+        for (let iy = 0; iy < Ny; iy++) {
+            const dmyDx = derivX(iy, ix, 1);
+            const dmxDy = derivY(ix, iy, 0);
+            const zeroCurlRaw = dmyDx - dmxDy;
+            const zeroCurl = Number.isFinite(zeroCurlRaw) ? normalizeZero(zeroCurlRaw) : 0;
+            const absZero = Math.abs(zeroCurl);
+            if (absZero > maxAbsZeroCurl) {
+                maxAbsZeroCurl = absZero;
+            }
+
+            let cEffSample = zeroCurl;
+            if (cleanTiltDeg !== 0) {
+                const dmzDx = derivX(iy, ix, 2);
+                const tiltedRaw = dmyDx - invCos2Beta * dmxDy - dmzDx * tanBeta;
+                cEffSample = Number.isFinite(tiltedRaw) ? normalizeZero(tiltedRaw) : 0;
+            }
+            sampleCurl[ix * Ny + iy] = cEffSample;
+        }
+    }
+
+    if (cleanTiltDeg === 0) {
+        return {
+            valid: true,
+            Nx,
+            Ny,
+            tiltDeg: 0,
+            tiltRad: 0,
+            tanBeta: 0,
+            foreshorteningCosBeta: 1,
+            maxAbsZeroTiltCurlZ: normalizeZero(maxAbsZeroCurl),
+            maxAbsEffectiveCurlZ: normalizeZero(maxAbsZeroCurl),
+            effectiveCurlField: sampleCurl,
+        };
+    }
+
+    // Resample onto detector grid with geometric foreshortening Y = y * cos(beta) -> y = Y / cos(beta)
+    const detectorCurl = new Float64Array(totalSites);
+    const halfNyMinus1 = 0.5 * (Ny - 1);
+    let maxAbsDetectorCurl = 0;
+
+    for (let iyDet = 0; iyDet < Ny; iyDet++) {
+        const uY = halfNyMinus1 + (iyDet - halfNyMinus1) / cosBeta;
+        if (periodic) {
+            const wrapped = ((uY % Ny) + Ny) % Ny;
+            const j0 = Math.floor(wrapped) % Ny;
+            const j1 = (j0 + 1) % Ny;
+            const frac = wrapped - Math.floor(wrapped);
+            const w0 = 1 - frac;
+            for (let ix = 0; ix < Nx; ix++) {
+                const base = ix * Ny;
+                const interp = w0 * (sampleCurl[base + j0] ?? 0) + frac * (sampleCurl[base + j1] ?? 0);
+                const cleanVal = Number.isFinite(interp) ? normalizeZero(interp) : 0;
+                detectorCurl[base + iyDet] = cleanVal;
+                const absVal = Math.abs(cleanVal);
+                if (absVal > maxAbsDetectorCurl) {
+                    maxAbsDetectorCurl = absVal;
+                }
+            }
+        } else if (uY >= 0 && uY <= Ny - 1) {
+            const j0 = Math.min(Ny - 1, Math.floor(uY));
+            const j1 = Math.min(Ny - 1, j0 + 1);
+            const frac = uY - j0;
+            const w0 = 1 - frac;
+            for (let ix = 0; ix < Nx; ix++) {
+                const base = ix * Ny;
+                const interp = w0 * (sampleCurl[base + j0] ?? 0) + frac * (sampleCurl[base + j1] ?? 0);
+                const cleanVal = Number.isFinite(interp) ? normalizeZero(interp) : 0;
+                detectorCurl[base + iyDet] = cleanVal;
+                const absVal = Math.abs(cleanVal);
+                if (absVal > maxAbsDetectorCurl) {
+                    maxAbsDetectorCurl = absVal;
+                }
+            }
+        }
+        // Outside [0, Ny - 1] in non-periodic uniform background: gradient vanishes -> detectorCurl = 0
+    }
+
+    return {
+        valid: true,
+        Nx,
+        Ny,
+        tiltDeg: cleanTiltDeg,
+        tiltRad,
+        tanBeta,
+        foreshorteningCosBeta: cosBeta,
+        maxAbsZeroTiltCurlZ: normalizeZero(maxAbsZeroCurl),
+        maxAbsEffectiveCurlZ: normalizeZero(maxAbsDetectorCurl),
+        effectiveCurlField: detectorCurl,
     };
 }
 

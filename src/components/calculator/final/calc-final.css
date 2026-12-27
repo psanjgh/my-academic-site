@@ -1,0 +1,433 @@
+/*
+ * Stage 4 Unified Production Candidate Stylesheet (`src/components/calculator/final/calc-final.css`)
+ *
+ * Scoped strictly to `.cf-root` so zero rules bleed onto any other page or component.
+ * Zero external webfont requests (0 KB external):
+ * - UI & CJK labels: site-bundled Inter (400-600) + native OS CJK sans (PingFang SC, Microsoft YaHei, Noto Sans SC)
+ * - Live numbers, inputs & KPIs: site-bundled Inter (500 inputs; 600 Light / 500 Dark KPIs) with tabular-nums lining-nums
+ * - Physics math symbols (<var>): screen-hinted serif true italic (Georgia, "Times New Roman", Times, serif) at 1.05x
+ * - .mx3 code & copyable SI strings: site-bundled JetBrains Mono (400) at 0.92x
+ */
+
+.cf-root {
+    --cf-ui-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --cf-cjk-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --cf-popover-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --cf-num-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --cf-math-font: Georgia, "Times New Roman", Times, serif;
+    --cf-code-font: "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    /* WCAG-AA-verified surface hierarchy (resolves flat `--surface === --background` themes):
+     * Light: #ffffff elevated cards on #f9fafb canvas/wells (>= 4.63:1 muted, >= 4.96:1 accent)
+     * Dark:  #241f1c elevated cards on #1c1815 recessed wells (>= 5.22:1 muted & accent) */
+    --cf-card-bg: #ffffff;
+    --cf-well-bg: var(--surface);
+    font-family: var(--cf-ui-font);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--foreground);
+    font-kerning: normal;
+}
+
+[data-theme="dark"] .cf-root {
+    --cf-card-bg: var(--background);
+    --cf-well-bg: #1c1815;
+}
+
+/* WCAG AA safeguard: prevent global `p { opacity: 0.92 }` from dimming muted or foreground text */
+.cf-root p,
+.cf-root .cf-label,
+.cf-root .cf-sublabel,
+.cf-root .cf-unit,
+.cf-root .cf-pill,
+.cf-root .cf-hint {
+    opacity: 1;
+}
+
+/* Keep subscripts and superscripts crisp without inflating line height */
+.cf-root sub,
+.cf-root sup {
+    font-size: 0.74em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+}
+
+.cf-root sup {
+    top: -0.44em;
+}
+
+.cf-root sub {
+    bottom: -0.22em;
+}
+
+/* Section headers & column headers */
+.cf-root .cf-section-title {
+    font-family: var(--cf-ui-font);
+    font-weight: 600;
+    font-size: 0.90625rem;
+    letter-spacing: -0.01em;
+    line-height: 1.35;
+}
+
+.cf-root .cf-col-head,
+.cf-root .cf-col-head th {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+    line-height: 1.35;
+}
+
+/* Comfortable 1.00x UI parameter labels (13px) */
+.cf-root .cf-label {
+    font-family: var(--cf-ui-font);
+    font-weight: 400;
+    font-size: 0.8125rem;
+    line-height: 1.38;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-sublabel {
+    font-family: var(--cf-ui-font);
+    font-weight: 400;
+    font-size: 0.75rem;
+    line-height: 1.42;
+    letter-spacing: 0;
+}
+
+/* Ensure both <html lang="en*"> and <html lang="zh*"> toggle cleanly across calc-final header and .cf-root */
+html[lang^="en"] .cf-page-shell .lang-zh,
+html[lang^="en"] .cf-root .lang-zh {
+    display: none;
+}
+
+html[lang^="zh"] .cf-page-shell .lang-en,
+html[lang^="zh"] .cf-root .lang-en {
+    display: none;
+}
+
+/* CJK rhythm tuning for PingFang SC & Microsoft YaHei */
+.cf-root .cf-label .lang-zh,
+html[lang^="zh"] .cf-root .cf-label {
+    font-family: var(--cf-cjk-font);
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: 0.012em;
+}
+
+.cf-root .cf-sublabel .lang-zh,
+html[lang^="zh"] .cf-root .cf-sublabel {
+    font-family: var(--cf-cjk-font);
+    font-weight: 400;
+    line-height: 1.46;
+    letter-spacing: 0.012em;
+}
+
+.cf-root .cf-section-title .lang-zh,
+html[lang^="zh"] .cf-root .cf-section-title {
+    font-family: var(--cf-cjk-font);
+    font-weight: 600;
+    letter-spacing: 0.018em;
+    line-height: 1.4;
+}
+
+/* Unified (i) parameter popover typography: identical font family across titles & body prose */
+.cf-root .cf-info-popover,
+.cf-root .cf-info-popover .cf-popover-heading,
+.cf-root .cf-info-popover .cf-popover-body,
+.cf-root .cf-info-popover .lang-en,
+.cf-root .cf-info-popover .lang-zh {
+    font-family: var(--cf-popover-font);
+    opacity: 1;
+}
+
+.cf-root .cf-info-popover .cf-popover-heading {
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover .cf-popover-eq {
+    font-family: var(--cf-popover-font);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.cf-root .cf-info-popover .cf-popover-body {
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.48;
+    letter-spacing: 0.008em;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover {
+    background-color: var(--cf-well-bg);
+}
+
+.cf-root .cf-inline-code {
+    font-size: 0.875em;
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.2rem;
+    padding: 0.03rem 0.26rem;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover .cf-inline-code,
+.cf-root .bg-surface .cf-inline-code {
+    background-color: var(--cf-card-bg);
+}
+
+/* 1.05x Optical Ratio Math Variables (true screen-hinted serif italic) */
+.cf-root .cf-math-var {
+    display: inline;
+    white-space: nowrap;
+    font-family: var(--cf-math-font);
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+    line-height: 1.2;
+}
+
+.cf-root .cf-math-base {
+    font-family: var(--cf-math-font);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.05em;
+    padding-right: 0.02em;
+}
+
+.cf-root .cf-math-roman {
+    font-family: var(--cf-math-font);
+    font-style: normal;
+    font-weight: 400;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+}
+
+.cf-root .cf-math-sub,
+.cf-root .cf-math-sup {
+    font-family: var(--cf-math-font);
+    font-style: normal;
+    font-weight: 400;
+    font-size: 0.74em;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+}
+
+/* Mandatory tabular lining numerals on all live inputs, readouts, tables & deltas */
+.cf-root .cf-input,
+.cf-root .cf-kpi-value,
+.cf-root .cf-tabular,
+.cf-root .cf-delta {
+    font-family: var(--cf-num-font);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
+}
+
+/* Numeric inputs: comfortable 14.5px at weight 500 */
+.cf-root .cf-input {
+    font-weight: 500;
+    font-size: 0.90625rem;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+}
+
+/* Primary KPI readouts: 15px, weight 600 in Light mode softening to 500 in Dark mode */
+.cf-root .cf-kpi-value {
+    font-weight: 600;
+    font-size: 0.9375rem;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+}
+
+[data-theme="dark"] .cf-root .cf-kpi-value {
+    font-weight: 500;
+}
+
+.cf-root .cf-tabular {
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+.cf-root .cf-delta {
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+.cf-root .cf-regime-value {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.84375rem;
+    line-height: 1.38;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.cf-root .cf-unit {
+    font-family: var(--cf-num-font);
+    font-weight: 400;
+    font-size: 0.78125rem;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1, "cv05" 1;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-pill {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+.cf-root .cf-btn,
+.cf-root .cf-seg-btn {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-btn[aria-pressed="true"],
+.cf-root .cf-seg-btn[aria-pressed="true"],
+.cf-root .cf-btn.bg-accent,
+.cf-root .cf-seg-btn.bg-accent {
+    font-weight: 600;
+}
+
+/* 0.92x Optical Ratio JetBrains Mono (strictly weight 400) for .mx3 code & copyable SI strings */
+.cf-root .cf-code {
+    font-family: var(--cf-code-font);
+    font-weight: 400;
+    font-size: 0.92em;
+    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "calt" 0;
+}
+
+.cf-root pre.cf-code,
+.cf-root textarea.cf-code {
+    font-size: 0.805rem;
+    line-height: 1.55;
+}
+
+.cf-root .cf-code .cf-unit {
+    font-family: var(--cf-code-font);
+    font-size: 1em;
+}
+
+/* Cross-browser (Blink / Gecko / WebKit) form control baseline, appearance & dark-mode option parity */
+.cf-root input,
+.cf-root select,
+.cf-root button,
+.cf-root textarea {
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.cf-root select.cf-select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    line-height: 1.3;
+    padding-right: 1.45rem;
+    background-clip: padding-box;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.42rem center;
+    background-size: 0.6rem auto;
+}
+
+.cf-root button::-moz-focus-inner,
+.cf-root input::-moz-focus-inner,
+.cf-root select::-moz-focus-inner {
+    border: 0;
+    padding: 0;
+}
+
+[data-theme="dark"] .cf-root select.cf-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a8a29e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.cf-root select.cf-select:not(.rounded) {
+    border-radius: 0;
+}
+
+.cf-root select option {
+    background-color: var(--background);
+    color: var(--foreground);
+}
+
+.cf-root input::placeholder,
+.cf-root textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 0.78;
+}
+
+/* Crisp card/well surface layering across Light & Dark themes */
+.cf-root .bg-surface {
+    background-color: var(--cf-well-bg);
+}
+
+.cf-root [data-field-row],
+.cf-root [data-readout-row],
+.cf-root [data-kpi-box],
+.cf-root .cf-card-surface {
+    background-color: var(--cf-card-bg);
+}
+
+/* Architectural Sub-Tool Workspace Module Deck (distinct from inline form option toggles) */
+.cf-root .cf-module-deck {
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+}
+
+.cf-root .cf-module-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.25rem;
+    text-align: left;
+    border-radius: 0.3125rem;
+    padding: 0.55rem 0.75rem;
+    background-color: var(--cf-card-bg);
+    border: 1px solid var(--border);
+    transition: border-color 120ms ease, color 120ms ease;
+}
+
+.cf-root .cf-module-card:hover {
+    border-color: var(--accent);
+}
+
+.cf-root .cf-module-card[aria-selected="true"] {
+    border-color: var(--accent);
+    border-left-width: 3px;
+    padding-left: calc(0.75rem - 2px);
+}
+
+/* Zero-CLS loading skeleton pulse for in-flight lazy Specialized Lab chunks */
+@keyframes cf-skeleton-pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.52;
+    }
+}
+
+.cf-root .cf-skeleton-pulse {
+    animation: cf-skeleton-pulse 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cf-root .cf-module-card {
+        transition: none;
+    }
+    .cf-root .cf-skeleton-pulse {
+        animation: none;
+    }
+}

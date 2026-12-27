@@ -102,6 +102,16 @@ export interface Mx3PbcEntry {
     line: number;
 }
 
+export interface Mx3DynamicExcitationEntry {
+    kind: 'sinc' | 'harmonic' | 'time-dependent';
+    staticBias: Vector3Tuple;
+    rfAmplitude?: number;
+    fMaxHz?: number;
+    t0Sec?: number;
+    line: number;
+    expression: string;
+}
+
 export interface Mx3DefRegionRecord {
     regionId: number;
     shapeExpression: string;
@@ -160,6 +170,9 @@ export interface Mx3ExtractedParameters {
     DisableSlonczewskiTorque?: Mx3BooleanEntry;
     EnableDemag?: Mx3BooleanEntry;
     EdgeSmooth?: Mx3ScalarEntry;
+    dynamicExcitation?: Mx3DynamicExcitationEntry;
+    tableAutoSaveDt?: Mx3ScalarEntry;
+    runDuration?: Mx3ScalarEntry;
     defRegions: Mx3DefRegionRecord[];
     setRegions: Mx3SetRegionRecord[];
     hasCustomFieldTerm: boolean;
@@ -585,6 +598,41 @@ interface UserVarValue {
 
 const MAX_EXPR_PAREN_DEPTH = 256;
 
+/**
+ * Standard MuMax3 built-in scalar/enum constants (`engine/save.go`, `engine/ovf*.go`,
+ * `engine/slonczewski.go`, `engine/math.go`). Cannot be shadowed by user variables.
+ */
+const MUMAX3_RESERVED_SCALAR_CONSTANTS: Readonly<Record<string, number>> = {
+    pi: Math.PI,
+    ovf1_binary: 1,
+    ovf1_binary4: 1,
+    ovf1_binary8: 1,
+    ovf1_text: 2,
+    ovf2_binary: 3,
+    ovf2_binary4: 3,
+    ovf2_binary8: 3,
+    ovf2_text: 4,
+    fixedlayer_top: 1,
+    fixedlayer_bottom: 2,
+};
+
+/**
+ * Standard MuMax3 Runge-Kutta solver IDs (`engine/rk.go`: 1=Euler, 2=Heun,
+ * 3=Bogacki-Shampine/RK23, 4=RK4, 5=Dormand-Prince/RK45, 6=Fehlberg/RK56).
+ * Resolved as built-in fallback identifiers if not shadowed by a user variable.
+ */
+const MUMAX3_SOLVER_SCALAR_CONSTANTS: Readonly<Record<string, number>> = {
+    euler: 1,
+    heun: 2,
+    bogackishampine: 3,
+    rk23: 3,
+    rk4: 4,
+    dormandprince: 5,
+    rk45: 5,
+    fehlberg: 6,
+    rk56: 6,
+};
+
 class ScalarExpressionParser {
     private readonly tokens: readonly Token[];
     private idx: number;
@@ -839,8 +887,8 @@ class ScalarExpressionParser {
             }
 
             const lower = tok.value.toLowerCase();
-            if (lower === 'pi') {
-                return { ok: true, value: Math.PI };
+            if (Object.prototype.hasOwnProperty.call(MUMAX3_RESERVED_SCALAR_CONSTANTS, lower)) {
+                return { ok: true, value: normalizeZero(MUMAX3_RESERVED_SCALAR_CONSTANTS[lower]!) };
             }
             if (lower === 'true' || lower === 'false') {
                 return {
@@ -853,6 +901,12 @@ class ScalarExpressionParser {
 
             const entry = this.varsLower.get(lower);
             if (entry === undefined) {
+                if (Object.prototype.hasOwnProperty.call(MUMAX3_SOLVER_SCALAR_CONSTANTS, lower)) {
+                    return {
+                        ok: true,
+                        value: normalizeZero(MUMAX3_SOLVER_SCALAR_CONSTANTS[lower]!),
+                    };
+                }
                 return {
                     ok: false,
                     value: null,
@@ -986,6 +1040,24 @@ const BOOLEAN_PARAM_MAP: Readonly<Record<string, BooleanParamKey>> = {
     enabledemag: 'EnableDemag',
 };
 
+/**
+ * Non-physics MuMax3 I/O, formatting, and scheduling configuration variables
+ * assigned via `=` in valid `.mx3` scripts (e.g., `outputFormat = OVF1_TEXT`,
+ * `SnapshotFormat = "png"`, `FilenameFormat = "%s_%06d"`).
+ */
+const BENIGN_IO_CONFIG_VARS: ReadonlySet<string> = new Set([
+    'outputformat',
+    'ovfformat',
+    'snapshotformat',
+    'filenameformat',
+    'tableprint',
+    'headroom',
+    'minimizerstop',
+    'minimizersamples',
+    'demagaccuracy',
+    'maxangle',
+]);
+
 const BENIGN_RUNTIME_CALLS: ReadonlySet<string> = new Set([
     'run',
     'steps',
@@ -996,22 +1068,48 @@ const BENIGN_RUNTIME_CALLS: ReadonlySet<string> = new Set([
     'tableaddvar',
     'tablesave',
     'tableautosave',
+    'tableprint',
     'save',
     'saveas',
     'autosave',
     'snapshot',
+    'snapshotas',
     'autosnapshot',
     'snapshotformat',
     'ovfformat',
     'outputformat',
+    'filenameformat',
     'print',
+    'println',
     'sprint',
+    'sprintf',
     'fprintln',
+    'flush',
+    'sync',
+    'pause',
+    'expect',
+    'expectv',
+    'crop',
+    'croplayer',
+    'cropx',
+    'cropy',
+    'cropz',
     'setgeom',
     'ext_makegrains',
+    'ext_make3dgrains',
     'ext_centerwall',
     'ext_topologicalcharge',
+    'ext_topologicalchargedensity',
     'ext_rmsurfacecharge',
+    'ext_bubbledist',
+    'ext_bubblepos',
+    'ext_bubblespeed',
+    'ext_dwpos',
+    'ext_dwspeed',
+    'ext_dwtilt',
+    'ext_corepos',
+    'ext_enableunsafe',
+    'ext_scaleexchange',
 ]);
 
 const CONTINUATION_OPS: ReadonlySet<string> = new Set([
@@ -1080,6 +1178,7 @@ const STATEMENT_ASSIGN_OPS: ReadonlySet<string> = new Set([
 ]);
 
 const VOID_STATEMENT_CALLS: ReadonlySet<string> = new Set([
+    'setmesh',
     'setgridsize',
     'setcellsize',
     'setpbc',
@@ -1097,17 +1196,41 @@ const VOID_STATEMENT_CALLS: ReadonlySet<string> = new Set([
     'tableaddvar',
     'tablesave',
     'tableautosave',
+    'tableprint',
     'save',
     'saveas',
     'autosave',
     'snapshot',
+    'snapshotas',
     'autosnapshot',
+    'snapshotformat',
+    'ovfformat',
+    'outputformat',
+    'filenameformat',
     'print',
+    'println',
     'fprintln',
+    'flush',
+    'sync',
+    'pause',
+    'expect',
+    'expectv',
     'setgeom',
     'ext_makegrains',
+    'ext_make3dgrains',
     'ext_centerwall',
+    'ext_topologicalcharge',
+    'ext_topologicalchargedensity',
     'ext_rmsurfacecharge',
+    'ext_bubbledist',
+    'ext_bubblepos',
+    'ext_bubblespeed',
+    'ext_dwpos',
+    'ext_dwspeed',
+    'ext_dwtilt',
+    'ext_corepos',
+    'ext_enableunsafe',
+    'ext_scaleexchange',
 ]);
 
 const VOID_STATEMENT_METHODS: ReadonlySet<string> = new Set([
@@ -1422,6 +1545,287 @@ function evalScalarArg(
     varsLower: ReadonlyMap<string, UserVarValue>,
 ): Mx3ArithmeticEvalResult {
     return new ScalarExpressionParser(argTokens, 0, argTokens.length, varsLower).evaluateFull();
+}
+
+const DYNAMIC_TIME_MATH_FUNCS: ReadonlySet<string> = new Set(['sinc', 'sin', 'cos', 'exp']);
+
+/**
+ * Attempts to extract static DC bias and RF `sinc` / harmonic excitation parameters
+ * from a time-dependent `B_ext = vector(bx(t), by(t), bz(t))` expression without
+ * executing arbitrary code. Returns `null` if the expression contains syntax errors
+ * or genuinely unresolved non-time identifiers.
+ */
+function tryExtractDynamicBext(
+    rhsRaw: readonly Token[],
+    varsLower: ReadonlyMap<string, UserVarValue>,
+    line: number,
+    expression: string,
+): Mx3DynamicExcitationEntry | null {
+    let rhs = stripSurroundingNewlines(rhsRaw);
+    let signMult = 1;
+    let uIdx = 0;
+    while (
+        uIdx < rhs.length &&
+        (rhs[uIdx]!.type === 'newline' ||
+            (rhs[uIdx]!.type === 'op' && (rhs[uIdx]!.value === '+' || rhs[uIdx]!.value === '-')))
+    ) {
+        if (rhs[uIdx]!.type === 'op' && rhs[uIdx]!.value === '-') {
+            signMult = -signMult;
+        }
+        uIdx++;
+    }
+    if (uIdx > 0) {
+        rhs = stripSurroundingNewlines(rhs.slice(uIdx));
+    }
+    if (
+        rhs.length < 4 ||
+        rhs[0]!.type !== 'ident' ||
+        rhs[0]!.value.toLowerCase() !== 'vector' ||
+        rhs[1]!.type !== 'lparen' ||
+        rhs[rhs.length - 1]!.type !== 'rparen'
+    ) {
+        return null;
+    }
+
+    let depth = 0;
+    for (let i = 1; i < rhs.length; i++) {
+        if (rhs[i]!.type === 'lparen') depth++;
+        else if (rhs[i]!.type === 'rparen') {
+            depth--;
+            if (depth === 0 && i !== rhs.length - 1) return null;
+        }
+    }
+
+    const argSlices = splitCallArguments(rhs.slice(2, rhs.length - 1));
+    if (argSlices === null || argSlices.length !== 3) {
+        return null;
+    }
+
+    let sawSinc = false;
+    let sawHarmonic = false;
+    let sawTimeToken = false;
+
+    // Validate all identifiers across the 3 components first so typos still fail closed
+    for (const comp of argSlices) {
+        for (let k = 0; k < comp.length; k++) {
+            const tok = comp[k]!;
+            if (tok.type === 'bad-number' || tok.type === 'unknown' || tok.type === 'string') {
+                return null;
+            }
+            if (tok.type === 'ident') {
+                const lower = tok.value.toLowerCase();
+                let nextIdx = k + 1;
+                while (nextIdx < comp.length && comp[nextIdx]!.type === 'newline') {
+                    nextIdx++;
+                }
+                const isCall = nextIdx < comp.length && comp[nextIdx]!.type === 'lparen';
+                if (isCall) {
+                    if (!DYNAMIC_TIME_MATH_FUNCS.has(lower)) {
+                        return null;
+                    }
+                    if (lower === 'sinc') sawSinc = true;
+                    else if (lower === 'sin' || lower === 'cos') sawHarmonic = true;
+                } else if (lower === 't') {
+                    sawTimeToken = true;
+                } else if (
+                    !hasOwnKey(MUMAX3_RESERVED_SCALAR_CONSTANTS, lower) &&
+                    !hasOwnKey(MUMAX3_SOLVER_SCALAR_CONSTANTS, lower) &&
+                    !varsLower.has(lower)
+                ) {
+                    return null;
+                }
+            }
+        }
+    }
+
+    if (!sawSinc && !sawHarmonic && !sawTimeToken) {
+        return null;
+    }
+
+    const staticBias: [number, number, number] = [0, 0, 0];
+    let rfAmplitude: number | undefined;
+    let fMaxHz: number | undefined;
+    let t0Sec: number | undefined;
+
+    const evalPhaseLinear = (
+        innerArg: readonly Token[],
+    ): { fHz: number; t0?: number } | null => {
+        const evalAtT = (tVal: number): number | null => {
+            const withT = new Map(varsLower);
+            withT.set('t', { name: 't', kind: 'scalar', scalar: tVal });
+            const res = new ScalarExpressionParser(
+                innerArg,
+                0,
+                innerArg.length,
+                withT,
+            ).evaluateFull();
+            return res.ok && res.value !== null ? res.value : null;
+        };
+        const dtProbe = 1e-9;
+        const y0 = evalAtT(0);
+        const y1 = evalAtT(dtProbe);
+        const y2 = evalAtT(2 * dtProbe);
+        if (y0 === null || y1 === null || y2 === null) return null;
+        const d1 = y1 - y0;
+        const d2 = y2 - y1;
+        if (Math.abs(d2 - d1) > 1e-6 * Math.max(Math.abs(d1), 1)) {
+            return null;
+        }
+        const omega = d1 / dtProbe;
+        if (!Number.isFinite(omega) || Math.abs(omega) <= 0) {
+            return null;
+        }
+        const fHz = normalizeZero(Math.abs(omega) / (2 * Math.PI));
+        if (!isFiniteNumber(fHz) || fHz <= 0) return null;
+        const rawT0 = -y0 / omega;
+        const cleanT0 =
+            isFiniteNumber(rawT0) && rawT0 >= -1e-18
+                ? normalizeZero(Math.max(0, rawT0))
+                : undefined;
+        return cleanT0 !== undefined ? { fHz, t0: cleanT0 } : { fHz };
+    };
+
+    for (let c = 0; c < 3; c++) {
+        const comp = stripSurroundingNewlines(argSlices[c]!);
+        const staticAttempt = evalScalarArg(comp, varsLower);
+        if (staticAttempt.ok && staticAttempt.value !== null) {
+            staticBias[c] = normalizeZero(signMult * staticAttempt.value);
+            continue;
+        }
+
+        // Split component into top-level additive terms `term_0 (+|-) term_1 ...`
+        const additiveTerms: Array<{ sign: 1 | -1; tokens: Token[] }> = [];
+        let pDepth = 0;
+        let curSign: 1 | -1 = 1;
+        let curSlice: Token[] = [];
+        for (let k = 0; k < comp.length; k++) {
+            const tk = comp[k]!;
+            if (tk.type === 'lparen') {
+                pDepth++;
+                curSlice.push(tk);
+            } else if (tk.type === 'rparen') {
+                pDepth = Math.max(0, pDepth - 1);
+                curSlice.push(tk);
+            } else if (
+                pDepth === 0 &&
+                tk.type === 'op' &&
+                (tk.value === '+' || tk.value === '-')
+            ) {
+                const trimmed = stripSurroundingNewlines(curSlice);
+                if (trimmed.length === 0) {
+                    if (tk.value === '-') curSign = (curSign * -1) as 1 | -1;
+                } else {
+                    const prevTok = trimmed[trimmed.length - 1]!;
+                    if (prevTok.type === 'op') {
+                        curSlice.push(tk);
+                    } else {
+                        additiveTerms.push({ sign: curSign, tokens: trimmed });
+                        curSlice = [];
+                        curSign = tk.value === '-' ? -1 : 1;
+                    }
+                }
+            } else {
+                curSlice.push(tk);
+            }
+        }
+        const finalTrim = stripSurroundingNewlines(curSlice);
+        if (finalTrim.length > 0) {
+            additiveTerms.push({ sign: curSign, tokens: finalTrim });
+        }
+
+        let dcAcc = 0;
+        for (const term of additiveTerms) {
+            const termStatic = evalScalarArg(term.tokens, varsLower);
+            if (termStatic.ok && termStatic.value !== null) {
+                dcAcc += term.sign * termStatic.value;
+                continue;
+            }
+            // Inspect dynamic term for `amp * sinc(arg)` or `sinc(arg)` or `amp * sin(arg)`
+            let fnIdx = -1;
+            let fnOpenParen = -1;
+            let fnCloseParen = -1;
+            for (let k = 0; k < term.tokens.length; k++) {
+                const tk = term.tokens[k]!;
+                if (
+                    tk.type === 'ident' &&
+                    (tk.value.toLowerCase() === 'sinc' ||
+                        tk.value.toLowerCase() === 'sin' ||
+                        tk.value.toLowerCase() === 'cos')
+                ) {
+                    let nxt = k + 1;
+                    while (nxt < term.tokens.length && term.tokens[nxt]!.type === 'newline') nxt++;
+                    if (nxt < term.tokens.length && term.tokens[nxt]!.type === 'lparen') {
+                        let d = 0;
+                        for (let m = nxt; m < term.tokens.length; m++) {
+                            if (term.tokens[m]!.type === 'lparen') d++;
+                            else if (term.tokens[m]!.type === 'rparen') {
+                                d--;
+                                if (d === 0) {
+                                    fnIdx = k;
+                                    fnOpenParen = nxt;
+                                    fnCloseParen = m;
+                                    break;
+                                }
+                            }
+                        }
+                        if (fnIdx !== -1) break;
+                    }
+                }
+            }
+
+            if (fnIdx !== -1 && fnOpenParen !== -1 && fnCloseParen !== -1) {
+                const innerPhase = stripSurroundingNewlines(
+                    term.tokens.slice(fnOpenParen + 1, fnCloseParen),
+                );
+                const phaseRes = evalPhaseLinear(innerPhase);
+                if (phaseRes !== null && fMaxHz === undefined) {
+                    fMaxHz = phaseRes.fHz;
+                    if (phaseRes.t0 !== undefined) {
+                        t0Sec = phaseRes.t0;
+                    }
+                }
+
+                // Evaluate multiplicative amplitude factor around the function call by substituting 1 for fn(...)
+                const syntheticOneTokens: Token[] = [
+                    ...term.tokens.slice(0, fnIdx),
+                    {
+                        type: 'number',
+                        value: '1',
+                        line,
+                        startOffset: 0,
+                        endOffset: 1,
+                    },
+                    ...term.tokens.slice(fnCloseParen + 1),
+                ];
+                const ampRes = evalScalarArg(syntheticOneTokens, varsLower);
+                if (ampRes.ok && ampRes.value !== null && isFiniteNumber(ampRes.value)) {
+                    const absAmp = normalizeZero(Math.abs(ampRes.value));
+                    if (absAmp > 0 && (rfAmplitude === undefined || absAmp > rfAmplitude)) {
+                        rfAmplitude = absAmp;
+                    }
+                }
+            }
+        }
+        if (Number.isFinite(dcAcc)) {
+            staticBias[c] = normalizeZero(signMult * dcAcc);
+        }
+    }
+
+    const kind: Mx3DynamicExcitationEntry['kind'] = sawSinc
+        ? 'sinc'
+        : sawHarmonic
+          ? 'harmonic'
+          : 'time-dependent';
+
+    return {
+        kind,
+        staticBias,
+        ...(rfAmplitude !== undefined ? { rfAmplitude } : {}),
+        ...(fMaxHz !== undefined ? { fMaxHz } : {}),
+        ...(t0Sec !== undefined ? { t0Sec } : {}),
+        line,
+        expression,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -2089,7 +2493,12 @@ function processTopLevelStatement(
             });
             return;
         }
-        if (identLower === 'pi' || identLower === 'true' || identLower === 'false') {
+        if (
+            identLower === 'pi' ||
+            identLower === 'true' ||
+            identLower === 'false' ||
+            hasOwnKey(MUMAX3_RESERVED_SCALAR_CONSTANTS, identLower)
+        ) {
             skipped.push({
                 line: stmtLine,
                 statement: stmtText,
@@ -2263,12 +2672,116 @@ function processTopLevelStatement(
             return;
         }
 
+        // Non-physics MuMax3 I/O and formatting assignments (`outputFormat = OVF1_TEXT`, `SnapshotFormat = "png"`, `FilenameFormat = "%s_%06d"`)
+        if (BENIGN_IO_CONFIG_VARS.has(identLower)) {
+            const cleanRhs = stripSurroundingNewlines(rhsTokens);
+            const isValidStringExprRhs = (() => {
+                if (cleanRhs.length === 0 || !cleanRhs.some((t) => t.type === 'string')) {
+                    return false;
+                }
+                let idx = 0;
+                let expectTerm = true;
+                while (idx < cleanRhs.length) {
+                    while (idx < cleanRhs.length && cleanRhs[idx]!.type === 'newline') idx++;
+                    if (idx >= cleanRhs.length) break;
+                    const tk = cleanRhs[idx]!;
+                    if (expectTerm) {
+                        if (tk.type === 'string') {
+                            idx++;
+                            expectTerm = false;
+                            continue;
+                        }
+                        if (
+                            tk.type === 'ident' &&
+                            (tk.value.toLowerCase() === 'sprint' ||
+                                tk.value.toLowerCase() === 'sprintf') &&
+                            idx + 1 < cleanRhs.length &&
+                            cleanRhs[idx + 1]!.type === 'lparen'
+                        ) {
+                            let d = 0;
+                            let closeAt = -1;
+                            for (let m = idx + 1; m < cleanRhs.length; m++) {
+                                if (cleanRhs[m]!.type === 'lparen') d++;
+                                else if (cleanRhs[m]!.type === 'rparen') {
+                                    d--;
+                                    if (d === 0) {
+                                        closeAt = m;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (closeAt === -1) return false;
+                            idx = closeAt + 1;
+                            expectTerm = false;
+                            continue;
+                        }
+                        return false;
+                    }
+                    if (tk.type === 'op' && tk.value === '+') {
+                        idx++;
+                        expectTerm = true;
+                        continue;
+                    }
+                    return false;
+                }
+                return !expectTerm;
+            })();
+            if (isValidStringExprRhs) {
+                skipped.push({
+                    line: stmtLine,
+                    statement: stmtText,
+                    kind: 'runtime-command',
+                    reason: 'runtime-command',
+                    detail: `MuMax3 output/formatting directive '${identRaw}' skipped during static parameter extraction.`,
+                });
+                return;
+            }
+            const ioEval = evaluateRhsTokens(cleanRhs, varsLower);
+            if (ioEval.ok) {
+                skipped.push({
+                    line: stmtLine,
+                    statement: stmtText,
+                    kind: 'runtime-command',
+                    reason: 'runtime-command',
+                    detail: `MuMax3 output/formatting directive '${identRaw}' skipped during static parameter extraction.`,
+                });
+                return;
+            }
+            skipped.push({
+                line: stmtLine,
+                statement: stmtText,
+                kind:
+                    ioEval.reason === 'unsupported-call'
+                        ? 'unsupported-expression'
+                        : 'evaluation-error',
+                reason: ioEval.reason,
+                detail: `Failed to evaluate '${identRaw}': ${ioEval.detail}`,
+            });
+            return;
+        }
+
         const canonicalParam = resolveCanonicalParamName(identRaw);
 
         // Known MuMax3 engine parameter assignment
         if (canonicalParam !== null) {
             const evalRes = evaluateRhsTokens(rhsTokens, varsLower);
             if (!evalRes.ok) {
+                if (canonicalParam === 'B_ext') {
+                    const dynB = tryExtractDynamicBext(rhsTokens, varsLower, stmtLine, rhsText);
+                    if (dynB !== null) {
+                        varsLower.delete(identLower);
+                        delete extracted.B_ext;
+                        extracted.dynamicExcitation = dynB;
+                        skipped.push({
+                            line: stmtLine,
+                            statement: stmtText,
+                            kind: 'unsupported-expression',
+                            reason: 'unsupported-call',
+                            detail: `Time-dependent dynamic excitation on 'B_ext' (${dynB.kind}) extracted for FMR/dynamics setup.`,
+                        });
+                        return;
+                    }
+                }
                 varsLower.delete(identLower);
                 deleteExtractedParam(extracted, identLower);
                 skipped.push({
@@ -2279,6 +2792,9 @@ function processTopLevelStatement(
                     detail: `Failed to evaluate '${canonicalParam}': ${evalRes.detail}`,
                 });
                 return;
+            }
+            if (canonicalParam === 'B_ext') {
+                delete extracted.dynamicExcitation;
             }
 
             if (hasOwnKey(SCALAR_PARAM_MAP, identLower)) {
@@ -2397,8 +2913,7 @@ function processTopLevelStatement(
             identLower === 'pi' ||
             identLower === 'true' ||
             identLower === 'false' ||
-            identLower === 'fixedlayer_top' ||
-            identLower === 'fixedlayer_bottom'
+            hasOwnKey(MUMAX3_RESERVED_SCALAR_CONSTANTS, identLower)
         ) {
             skipped.push({
                 line: stmtLine,
@@ -2587,6 +3102,98 @@ function processTopLevelStatement(
             const fnRaw = first.value;
             const fnLower = fnRaw.toLowerCase();
             const innerTokens = stmt.slice(2, stmt.length - 1);
+
+            if (fnLower === 'setmesh') {
+                const args = splitCallArguments(innerTokens);
+                if (args === null || args.length !== 9) {
+                    delete extracted.grid;
+                    delete extracted.cellSize;
+                    delete extracted.pbc;
+                    skipped.push({
+                        line: stmtLine,
+                        statement: stmtText,
+                        kind: 'evaluation-error',
+                        reason: 'invalid-argument',
+                        detail: 'SetMesh(Nx, Ny, Nz, dx, dy, dz, Rx, Ry, Rz) requires exactly 9 arguments.',
+                    });
+                    return;
+                }
+                const vals: number[] = [];
+                for (let a = 0; a < 9; a++) {
+                    const r = evalScalarArg(args[a]!, varsLower);
+                    if (!r.ok || r.value === null) {
+                        delete extracted.grid;
+                        delete extracted.cellSize;
+                        delete extracted.pbc;
+                        skipped.push({
+                            line: stmtLine,
+                            statement: stmtText,
+                            kind: 'evaluation-error',
+                            reason: r.reason ?? 'syntax-error',
+                            detail: `Failed to evaluate SetMesh argument ${a + 1}: ${r.error ?? 'invalid expression'}`,
+                        });
+                        return;
+                    }
+                    vals.push(normalizeZero(r.value));
+                }
+                if (
+                    !Number.isSafeInteger(vals[0]) ||
+                    vals[0]! < 1 ||
+                    !Number.isSafeInteger(vals[1]) ||
+                    vals[1]! < 1 ||
+                    !Number.isSafeInteger(vals[2]) ||
+                    vals[2]! < 1
+                ) {
+                    delete extracted.grid;
+                    delete extracted.cellSize;
+                    delete extracted.pbc;
+                    skipped.push({
+                        line: stmtLine,
+                        statement: stmtText,
+                        kind: 'evaluation-error',
+                        reason: 'invalid-argument',
+                        detail: 'SetMesh grid counts (Nx, Ny, Nz) must be positive integers >= 1.',
+                    });
+                    return;
+                }
+                if (vals[3]! <= 0 || vals[4]! <= 0 || vals[5]! <= 0) {
+                    delete extracted.grid;
+                    delete extracted.cellSize;
+                    delete extracted.pbc;
+                    skipped.push({
+                        line: stmtLine,
+                        statement: stmtText,
+                        kind: 'evaluation-error',
+                        reason: 'invalid-argument',
+                        detail: 'SetMesh cell sizes (dx, dy, dz) must be strictly positive > 0.',
+                    });
+                    return;
+                }
+                if (
+                    !Number.isSafeInteger(vals[6]) ||
+                    vals[6]! < 0 ||
+                    !Number.isSafeInteger(vals[7]) ||
+                    vals[7]! < 0 ||
+                    !Number.isSafeInteger(vals[8]) ||
+                    vals[8]! < 0
+                ) {
+                    delete extracted.grid;
+                    delete extracted.cellSize;
+                    delete extracted.pbc;
+                    skipped.push({
+                        line: stmtLine,
+                        statement: stmtText,
+                        kind: 'evaluation-error',
+                        reason: 'invalid-argument',
+                        detail: 'SetMesh PBC repeat counts (Rx, Ry, Rz) must be non-negative integers >= 0.',
+                    });
+                    return;
+                }
+                extracted.grid = { Nx: vals[0]!, Ny: vals[1]!, Nz: vals[2]!, line: stmtLine };
+                extracted.cellSize = { dx: vals[3]!, dy: vals[4]!, dz: vals[5]!, line: stmtLine };
+                extracted.pbc = { rx: vals[6]!, ry: vals[7]!, rz: vals[8]!, line: stmtLine };
+                return;
+            }
 
             if (fnLower === 'setgridsize') {
                 const args = splitCallArguments(innerTokens);
@@ -2872,6 +3479,28 @@ function processTopLevelStatement(
             }
 
             if (BENIGN_RUNTIME_CALLS.has(fnLower)) {
+                if (fnLower === 'tableautosave' || fnLower === 'run') {
+                    const args = splitCallArguments(innerTokens);
+                    if (args !== null && args.length === 1) {
+                        const argRes = evalScalarArg(args[0]!, varsLower);
+                        if (argRes.ok && argRes.value !== null && argRes.value > 0) {
+                            const cleanVal = normalizeZero(argRes.value);
+                            if (fnLower === 'tableautosave') {
+                                extracted.tableAutoSaveDt = {
+                                    value: cleanVal,
+                                    line: stmtLine,
+                                    expression: sliceText(script, args[0]!),
+                                };
+                            } else {
+                                extracted.runDuration = {
+                                    value: cleanVal,
+                                    line: stmtLine,
+                                    expression: sliceText(script, args[0]!),
+                                };
+                            }
+                        }
+                    }
+                }
                 skipped.push({
                     line: stmtLine,
                     statement: stmtText,

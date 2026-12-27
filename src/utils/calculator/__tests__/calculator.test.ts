@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import {
     Bi,
+    CALCULATOR_FIELD_SPECS,
     CSS_VAR_SVG_PALETTE,
     DESIGN_CONTRACT,
+    MAX_CANVAS_LTEM_TILT_DEG,
     PERMALINK_NULL_SENTINEL,
     PERMALINK_SCHEMA_VERSION,
     PRIMARY_SIGNED_CALCULATOR_FIELDS,
@@ -37,8 +39,12 @@ import {
     computeQuiverArrows,
     computeSpinTextureRgbaBuffer,
     convertExperimentalMagnetizationAsync,
+    convertFromSi,
+    convertToSi,
     createBrowserRuntime,
     createCalculatorStore,
+    createCalculatorStoreCore,
+    escapeXml,
     createNumericFieldController,
     createSkyrmionWorkerClient,
     createSnapshotManager,
@@ -54,8 +60,12 @@ import {
     formatLatexExport,
     formatMarkdownExport,
     formatMx3ExportAsync,
+    formatUnitOptionLabel,
     getFieldInputAttributes,
+    isDimensionlessFieldSpec,
+    loadFeaturedMaterialsCatalogAsync,
     loadMaterialsExplorerCatalogAsync,
+    loadTopologyModule,
     normalizeNumericInputString,
     paintFresnelLtemCanvas,
     paintSpinTextureCanvas,
@@ -63,6 +73,7 @@ import {
     parseFieldInput,
     pickBilingual,
     renderSvgPlotToString,
+    resolveFieldDisplayUnit,
     runAtomisticToContinuumAsync,
     runCallenCallenAsync,
     runDynamicsAsync,
@@ -74,6 +85,7 @@ import {
     spinToRgb,
     untracked,
     writePermalinkToHistory,
+    type CalculatorFieldKey,
     type Canvas2DContextLike,
     type CanvasElementLike,
     type DocumentLike,
@@ -2657,5 +2669,1460 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
         assert.equal(pinned.inputs.A_ex, 1.5e-11);
 
         store.dispose();
+    });
+
+    it('enforces Stage 4 unit ordering (engineering first, canonical "(SI)" last) and dimensionless hygiene', () => {
+        for (const key of Object.keys(CALCULATOR_FIELD_SPECS) as CalculatorFieldKey[]) {
+            const spec = CALCULATOR_FIELD_SPECS[key];
+            if (isDimensionlessFieldSpec(spec)) {
+                assert.deepEqual(
+                    spec.supportedUnits,
+                    [''],
+                    `Dimensionless field ${key} must have supportedUnits=[''] with zero '1' option`,
+                );
+                assert.equal(spec.siUnit, '');
+                assert.equal(spec.engineeringUnit, '');
+                assert.equal(formatUnitOptionLabel('', spec), '');
+                assert.equal(formatUnitOptionLabel('1', spec), '');
+            } else {
+                assert.ok(
+                    spec.supportedUnits.length >= 1,
+                    `Expected dimensional field ${key} to list at least its canonical unit`,
+                );
+                const expectedSiOption =
+                    spec.category === 'angle-deg' ? 'rad' : spec.siUnit;
+                const lastUnit = spec.supportedUnits[spec.supportedUnits.length - 1];
+                assert.equal(
+                    lastUnit,
+                    expectedSiOption,
+                    `Expected canonical SI option '${expectedSiOption}' to sit last in ${key}.supportedUnits, got '${String(lastUnit)}'`,
+                );
+                if (spec.engineeringUnit !== expectedSiOption) {
+                    assert.notEqual(
+                        spec.supportedUnits[0],
+                        expectedSiOption,
+                        `Expected engineering unit first on ${key}, got SI '${expectedSiOption}'`,
+                    );
+                }
+
+                // Verify formatUnitOptionLabel appends ' (SI)' strictly to canonical SI unit
+                for (let idx = 0; idx < spec.supportedUnits.length; idx++) {
+                    const u = spec.supportedUnits[idx]!;
+                    const label = formatUnitOptionLabel(u, spec);
+                    if (u === expectedSiOption) {
+                        assert.equal(
+                            label.endsWith(' (SI)'),
+                            true,
+                            `Expected SI label for ${key} (${u}) to end with ' (SI)', got '${label}'`,
+                        );
+                    } else {
+                        assert.equal(
+                            label.endsWith(' (SI)'),
+                            false,
+                            `Expected engineering label for ${key} (${u}) not to end with ' (SI)', got '${label}'`,
+                        );
+                    }
+                    // Every formatted option label (including ' (SI)') resolves and round-trips cleanly
+                    assert.equal(resolveFieldDisplayUnit(key, 'engineering', label), u);
+                }
+            }
+        }
+
+        // Exact A_ex order example from specification: pJ/m, nJ/m, erg/cm, J/m (SI)
+        const aexLabels = CALCULATOR_FIELD_SPECS.A_ex.supportedUnits.map((u) =>
+            formatUnitOptionLabel(u, CALCULATOR_FIELD_SPECS.A_ex),
+        );
+        assert.deepEqual(aexLabels, ['pJ/m', 'nJ/m', 'erg/cm', 'J/m (SI)']);
+
+        // Round-trip conversion and controller selection with '(SI)' label suffix
+        assert.equal(convertToSi(1.5e-11, 'J/m (SI)'), 1.5e-11);
+        assert.equal(convertFromSi(1.5e-11, 'J/m (SI)'), 1.5e-11);
+        const parsedSiSuffix = parseFieldInput('1.5e-11 J/m (SI)', 'A_ex', 'pJ/m');
+        assert.equal(parsedSiSuffix.ok, true);
+        if (parsedSiSuffix.ok) {
+            assert.equal(parsedSiSuffix.siValue, 1.5e-11);
+            assert.equal(parsedSiSuffix.explicitUnit, 'J/m');
+        }
+
+        // Legacy pasted '1' dimensionless unit token continues to parse backward-compatibly
+        const parsedAlphaOne = parseFieldInput('0.02 1', 'alpha', '');
+        assert.equal(parsedAlphaOne.ok, true);
+        if (parsedAlphaOne.ok) {
+            assert.equal(parsedAlphaOne.siValue, 0.02);
+        }
+
+        const unitMode = signal<'engineering' | 'si'>('engineering');
+        const aexField = createNumericFieldController({
+            fieldKey: 'A_ex',
+            initialSiValue: 1.5e-11,
+            unitSystem: unitMode,
+        });
+        aexField.setUnitOverride('J/m (SI)');
+        assert.equal(aexField.displayUnit.value, 'J/m');
+        assert.equal(aexField.displayText.value, '1.5e-11');
+    });
+
+    it('splits featured (12) vs full (33) Materials Explorer into distinct Vite async chunks and hydrates featured presets cleanly', async () => {
+        const featuredSnap = await loadFeaturedMaterialsCatalogAsync();
+        assert.equal(featuredSnap.featuredPresetList.length, 12);
+        assert.equal(featuredSnap.regimeList.length, 6);
+        assert.equal(featuredSnap.totalCatalogPresetCount, 33);
+
+        // Verify Vite/Rolldown emits separate async chunks for materialsExplorerFeatured.ts vs materialsExplorer.ts
+        const { build: viteBuild } = await import('vite');
+        const calcEntry = fileURLToPath(new URL('../index.ts', import.meta.url));
+        const buildOut = await viteBuild({
+            logLevel: 'silent',
+            build: {
+                write: false,
+                target: 'es2022',
+                lib: {
+                    entry: calcEntry,
+                    formats: ['es'],
+                    fileName: 'calculator-featured-split-probe',
+                },
+            },
+        });
+        const outputs = Array.isArray(buildOut) ? buildOut : [buildOut];
+        const allItems = outputs.flatMap((o) => ('output' in o ? o.output : []));
+        const entryChunk = allItems.find((item) => item.type === 'chunk' && item.isEntry);
+        assert.ok(entryChunk && entryChunk.type === 'chunk', 'Expected entry chunk');
+
+        assert.equal(
+            entryChunk.moduleIds.some((id) =>
+                id.replace(/\\/g, '/').includes('materialsExplorer'),
+            ),
+            false,
+            'Synchronous entry chunk must not bundle either featured or full Materials Explorer',
+        );
+
+        const featuredOnlyChunks = allItems.filter((c) => {
+            if (c.type !== 'chunk' || c.isEntry) return false;
+            const norm = c.moduleIds.map((id) => id.replace(/\\/g, '/'));
+            return (
+                norm.some((id) => id.endsWith('micromag/materialsExplorerFeatured.ts')) &&
+                !norm.some((id) => id.endsWith('micromag/materialsExplorer.ts'))
+            );
+        });
+        const fullCatalogChunks = allItems.filter(
+            (c) =>
+                c.type === 'chunk' &&
+                !c.isEntry &&
+                c.moduleIds.some((id) =>
+                    id.replace(/\\/g, '/').endsWith('micromag/materialsExplorer.ts'),
+                ),
+        );
+
+        assert.ok(
+            featuredOnlyChunks.length >= 1,
+            'Expected a dedicated lightweight async chunk for materialsExplorerFeatured.ts that excludes materialsExplorer.ts',
+        );
+        assert.ok(
+            fullCatalogChunks.length >= 1,
+            'Expected a separate async chunk for the full 33-preset materialsExplorer.ts',
+        );
+
+        // Store applies featured and extended presets identically and hydrates featured permalinks
+        const store = createCalculatorStore({ wideViewSignal: signal(false) });
+        const applyFeat = await store.applyMaterialsPresetCleanAsync('fe3gate2-300k-huang-2026-synapse-sim');
+        assert.equal(applyFeat.ok, true);
+        assert.equal(store.singleSourcePresetId.value, 'fe3gate2-300k-huang-2026-synapse-sim');
+        assert.equal(store.fields.M_s.siValue.value, 3.76e5);
+
+        const urlFeat = store.encodePermalink();
+        const storeHydrate = createCalculatorStore({ wideViewSignal: signal(false) });
+        await storeHydrate.hydratePermalinkAsync(urlFeat);
+        assert.equal(
+            storeHydrate.singleSourcePresetId.value,
+            'fe3gate2-300k-huang-2026-synapse-sim',
+        );
+
+        // Extended-series preset fallback still works
+        const applyExt = await store.applyMaterialsPresetCleanAsync('pt-co-300k-metaxas-2007-0p6nm');
+        assert.equal(applyExt.ok, true);
+        assert.equal(store.singleSourcePresetId.value, 'pt-co-300k-metaxas-2007-0p6nm');
+
+        store.dispose();
+        storeHydrate.dispose();
+    });
+
+    it('renders tilted Fresnel L-TEM canvas buffers with 0 deg parity, +-15 deg Neel crescents, exact byte-level sign inversion, and tilt guards', async () => {
+        const neelTopo = await analyzeInteractiveTopologyAsync({
+            ansatz: {
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: 16e-9,
+            },
+            grid: { Nx: 64, Ny: 64, Lx: 100e-9, Ly: 100e-9 },
+        });
+        assert.ok(neelTopo.sampledGrid !== null);
+        const grid = neelTopo.sampledGrid;
+
+        // 1. 0 deg parity: pure Neel skyrmion remains uniform mid-gray (invisible)
+        const bufDefault = computeFresnelLtemRgbaBuffer(grid);
+        const bufZero = computeFresnelLtemRgbaBuffer(grid, { tiltDeg: 0 });
+        assert.equal(bufDefault.valid, true);
+        assert.equal(bufZero.valid, true);
+        assert.equal(bufZero.effectiveTiltDeg, 0);
+        assert.equal(bufZero.foreshorteningCosBeta, 1);
+        assert.deepEqual(bufZero.data, bufDefault.data);
+        assert.ok(
+            bufZero.maxGrayDeviation <= 1,
+            `Expected invisible pure Neel at 0 deg (maxGrayDeviation <= 1), got ${bufZero.maxGrayDeviation}`,
+        );
+
+        // 2. +-15 deg tilted Fresnel L-TEM: strong bipolar crescents + exact pixel-by-pixel contrast inversion
+        const bufPlus15 = computeFresnelLtemRgbaBuffer(grid, { tiltDeg: 15 });
+        const bufMinus15 = computeFresnelLtemRgbaBuffer(grid, { tiltDeg: -15 });
+        assert.equal(bufPlus15.valid, true);
+        assert.equal(bufMinus15.valid, true);
+        assert.equal(bufPlus15.effectiveTiltDeg, 15);
+        assert.equal(bufMinus15.effectiveTiltDeg, -15);
+        assert.ok(
+            bufPlus15.maxGrayDeviation >= 80,
+            `Expected strong bipolar contrast at +15 deg (>= 80), got ${bufPlus15.maxGrayDeviation}`,
+        );
+        assert.equal(bufPlus15.maxGrayDeviation, bufMinus15.maxGrayDeviation);
+
+        // Cross-module numerical parity with micromag/topology.ts computeTiltedFresnelPhaseGradientGrid
+        const topoMod = await loadTopologyModule();
+        const kernelPlus15 = topoMod.computeTiltedFresnelPhaseGradientGrid(grid, { tiltDeg: 15 });
+        assert.equal(kernelPlus15.valid, true);
+        assert.ok(
+            Math.abs(bufPlus15.maxAbsCurlZ - kernelPlus15.maxAbsEffectiveCurlZ) <=
+                1e-12 * kernelPlus15.maxAbsEffectiveCurlZ,
+        );
+
+        // Verify left vs right halves on mid-row have opposite bright/dark crescents and invert sign at -15 deg
+        const midRow = 31;
+        const leftGrayPlus = bufPlus15.data[4 * (midRow * 64 + 22)]!;
+        const rightGrayPlus = bufPlus15.data[4 * (midRow * 64 + 41)]!;
+        const leftGrayMinus = bufMinus15.data[4 * (midRow * 64 + 22)]!;
+        const rightGrayMinus = bufMinus15.data[4 * (midRow * 64 + 41)]!;
+        assert.ok(Math.abs(leftGrayPlus - 128) >= 50);
+        assert.ok((leftGrayPlus - 128) * (rightGrayPlus - 128) < 0);
+        assert.ok((leftGrayPlus - 128) * (leftGrayMinus - 128) < 0);
+        assert.ok((rightGrayPlus - 128) * (rightGrayMinus - 128) < 0);
+
+        // Cross-module pixel-by-pixel parity with micromag/topology.ts exact (1 / cos^2(beta)) kernel
+        const charLen = Math.max(0.15 * Math.min(grid.Lx, grid.Ly), Math.max(grid.dx, grid.dy));
+        const normScale = Math.max(kernelPlus15.maxAbsEffectiveCurlZ, 0.5 / charLen);
+        for (let row = 0; row < grid.Ny; row++) {
+            const iy = grid.Ny - 1 - row;
+            for (let col = 0; col < grid.Nx; col++) {
+                const cVal = kernelPlus15.effectiveCurlField[col * grid.Ny + iy]!;
+                const scaledDelta = 118 * Math.tanh((-1 * cVal * 1.4) / normScale);
+                const signedOffset =
+                    scaledDelta === 0
+                        ? 0
+                        : scaledDelta > 0
+                          ? Math.round(scaledDelta)
+                          : -Math.round(-scaledDelta);
+                const expectedGray = Math.min(255, Math.max(0, 128 + signedOffset));
+                const actualGray = bufPlus15.data[4 * (row * grid.Nx + col)]!;
+                assert.equal(
+                    actualGray,
+                    expectedGray,
+                    `Pixel (${row},${col}) diverged from topology.ts kernel: actual=${actualGray}, expected=${expectedGray}`,
+                );
+            }
+        }
+
+        // Direct quantitative 1 / cos^2(beta) canvas buffer scaling on an x-invariant shear field
+        const shearSpins = new Float64Array(grid.flatSpins.length);
+        const alphaShear = 0.01 / 1e-9;
+        for (let ix = 0; ix < grid.Nx; ix++) {
+            for (let iy = 0; iy < grid.Ny; iy++) {
+                const y = grid.yCoords[iy]!;
+                const ay = alphaShear * y;
+                const base = 3 * (ix * grid.Ny + iy);
+                shearSpins[base] = Math.sin(ay);
+                shearSpins[base + 1] = 0;
+                shearSpins[base + 2] = Math.cos(ay);
+            }
+        }
+        const shearGrid = { ...grid, flatSpins: shearSpins };
+        const shear0 = computeFresnelLtemRgbaBuffer(shearGrid, { tiltDeg: 0 });
+        const shear30 = computeFresnelLtemRgbaBuffer(shearGrid, { tiltDeg: 30 });
+        const shear45 = computeFresnelLtemRgbaBuffer(shearGrid, { tiltDeg: 45 });
+        assert.ok(
+            Math.abs(shear30.maxAbsCurlZ / shear0.maxAbsCurlZ - 4 / 3) < 5e-4,
+            `Expected 1/cos^2(30 deg) = 4/3 canvas curl ratio, got ${shear30.maxAbsCurlZ / shear0.maxAbsCurlZ}`,
+        );
+        assert.ok(
+            Math.abs(shear45.maxAbsCurlZ / shear0.maxAbsCurlZ - 2) < 1e-3,
+            `Expected 1/cos^2(45 deg) = 2 canvas curl ratio, got ${shear45.maxAbsCurlZ / shear0.maxAbsCurlZ}`,
+        );
+
+        // Exact 0-LSB byte-level inversion when in-plane curl vanishes identically (pure OOP bubble m_x = m_y = 0)
+        const pureOopSpins = new Float64Array(grid.flatSpins.length);
+        for (let i = 0; i < grid.Nx * grid.Ny; i++) {
+            pureOopSpins[3 * i + 2] = grid.flatSpins[3 * i + 2]!;
+        }
+        const pureOopGrid = { ...grid, flatSpins: pureOopSpins };
+        const oopPlus15 = computeFresnelLtemRgbaBuffer(pureOopGrid, { tiltDeg: 15 });
+        const oopMinus15 = computeFresnelLtemRgbaBuffer(pureOopGrid, { tiltDeg: -15 });
+        assert.ok(oopPlus15.maxGrayDeviation >= 80);
+        for (let px = 0; px < 64 * 64; px++) {
+            assert.equal(
+                (oopPlus15.data[4 * px]! - 128) + (oopMinus15.data[4 * px]! - 128),
+                0,
+                `Exact curl-free OOP pixel ${px} failed zero-tolerance +15/-15 inversion`,
+            );
+        }
+
+        // 3. Boundary guards on invalid/extreme tiltDeg in both buffer and canvas painter
+        const mockCtx: Canvas2DContextLike = {
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            lineCap: 'butt',
+            lineJoin: 'miter',
+            setTransform() {},
+            clearRect() {},
+            fillRect() {},
+            beginPath() {},
+            moveTo() {},
+            lineTo() {},
+            stroke() {},
+        };
+        const mockCanvas: CanvasElementLike = {
+            width: 0,
+            height: 0,
+            style: {},
+            getContext: () => mockCtx,
+        };
+
+        const okPaint = paintFresnelLtemCanvas(mockCanvas, grid, {
+            cssWidth: 128,
+            cssHeight: 128,
+            tiltDeg: 15,
+        });
+        assert.equal(okPaint.painted, true);
+        assert.equal(okPaint.effectiveTiltDeg, 15);
+        assert.ok(okPaint.maxGrayDeviation >= 80);
+
+        for (const badTilt of [
+            Number.NaN,
+            Number.POSITIVE_INFINITY,
+            MAX_CANVAS_LTEM_TILT_DEG + 1,
+            -(MAX_CANVAS_LTEM_TILT_DEG + 5),
+        ]) {
+            const badBuf = computeFresnelLtemRgbaBuffer(grid, { tiltDeg: badTilt });
+            assert.equal(badBuf.valid, false);
+            const badPaint = paintFresnelLtemCanvas(mockCanvas, grid, {
+                cssWidth: 128,
+                cssHeight: 128,
+                tiltDeg: badTilt,
+            });
+            assert.equal(badPaint.painted, false);
+        }
+    });
+
+    it('enforces Stage 4 calc-final JSX escape hygiene, Split B initial closure, and .mx3 B_ext/preset-badge sync', async () => {
+        const finalDir = path.join(REPO_ROOT, 'src', 'components', 'calculator', 'final');
+        const finalAstroPath = path.join(REPO_ROOT, 'src', 'pages', 'dev-tools', 'calc-final.astro');
+        const finalFiles = [
+            ...fs.readdirSync(finalDir).map((f) => path.join(finalDir, f)),
+            finalAstroPath,
+        ];
+
+        for (const fp of finalFiles) {
+            const rel = path.relative(REPO_ROOT, fp);
+            const src = fs.readFileSync(fp, 'utf8');
+            assert.equal(src.includes('\u2014'), false, `Forbidden U+2014 em-dash in ${rel}`);
+            assert.equal(
+                /shadow-(sm|md|lg|xl|2xl|inner)\b/.test(src),
+                false,
+                `Forbidden shadow-* utility in ${rel}`,
+            );
+            assert.equal(
+                src.includes('inline-baseline'),
+                false,
+                `Invalid CSS display: inline-baseline in ${rel}`,
+            );
+            assert.equal(
+                /dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\s*\(|new\s+Function\s*\(/.test(src),
+                false,
+                `Forbidden unsafe DOM/eval construct in ${rel}`,
+            );
+            if (fp.endsWith('.astro')) {
+                assert.equal(/<style\b/i.test(src), false, `Forbidden <style> tag in ${rel}`);
+            }
+            for (const bm of src.matchAll(/<button\b[^>]*>/gs)) {
+                assert.equal(
+                    /\btype=/.test(bm[0]),
+                    true,
+                    `Missing explicit type attribute on <button> in ${rel}: ${bm[0]}`,
+                );
+            }
+        }
+
+        // Compile CalcFinalApp.tsx via in-memory Vite 8 / Rolldown with Preact JSX transform
+        // and verify zero literal \\uXXXX JSX attribute/text escape leaks and zero Split B leaks!
+        const { build: viteBuild } = await import('vite');
+        const buildResult = await viteBuild({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            worker: {
+                format: 'es',
+            },
+            build: {
+                write: false,
+                minify: false,
+                target: 'es2022',
+                rollupOptions: {
+                    input: path.join(finalDir, 'CalcFinalApp.tsx'),
+                    preserveEntrySignatures: 'exports-only',
+                },
+            },
+        });
+        const outputs = Array.isArray(buildResult) ? buildResult : [buildResult];
+        const chunks = outputs
+            .flatMap((o) => ('output' in o ? o.output : []))
+            .filter((item): item is Extract<typeof item, { type: 'chunk' }> => item.type === 'chunk');
+        assert.ok(chunks.length >= 6, 'Expected CalcFinalApp entry + lazy lab/modal/Split-B chunks');
+
+        const entryChunk = chunks.find((c) => c.isEntry);
+        assert.ok(entryChunk, 'Expected CalcFinalApp entry chunk');
+        assert.equal(
+            entryChunk.code.includes('MATERIALS_EXPLORER_PRESET_LIST'),
+            false,
+            'CalcFinalApp entry chunk must not inline full 33-preset catalog',
+        );
+        assert.equal(
+            entryChunk.code.includes('FEATURED_MATERIALS_EXPLORER_PRESET_LIST'),
+            false,
+            'CalcFinalApp entry chunk must lazy-load featured presets on modal open',
+        );
+
+        for (const ch of chunks) {
+            // Check for literal backslash-u escape sequences inside string literals produced by JSX attribute/text mistakes
+            const badLiteralEscapes = [...ch.code.matchAll(/\\{2}u[0-9a-fA-F]{4}/g)];
+            assert.equal(
+                badLiteralEscapes.length,
+                0,
+                `Found literal \\\\uXXXX escape leak in compiled chunk ${ch.fileName}: ${badLiteralEscapes
+                    .slice(0, 3)
+                    .map((m) => m[0])
+                    .join(', ')}`,
+            );
+        }
+
+        // Verify applyExtractedMx3ToStore extracts B_ext, FreeLayerThickness, 3D box dimensions,
+        // and invalidates singleSourcePresetId even for mesh-only .mx3 imports.
+        const { applyExtractedMx3ToStore, describeConciseRegime } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+        const store = createCalculatorStore();
+        await store.applyMaterialsPresetCleanAsync('pt-co-300k-sampaio-2013');
+        assert.equal(store.singleSourcePresetId.value, 'pt-co-300k-sampaio-2013');
+
+        // Verify DmiChiralityStateHint underlying store chirality contract for Pt/Co (D_ind > 0, p = -1)
+        assert.equal(store.chiralityPreview.value.cycloidHandedness, 'left-handed');
+        assert.equal(store.chiralityPreview.value.neelDirection, 'outward');
+
+        const meshAndFieldReport = await analyzeMx3ScriptAsync(`
+            SetGridsize(128, 64, 2)
+            SetCellsize(2e-9, 2e-9, 1e-9)
+            B_ext = vector(0.03, 0.04, 0.12)
+            FreeLayerThickness = 1.6e-9
+        `);
+        const applied = applyExtractedMx3ToStore(store, meshAndFieldReport);
+        assert.ok(applied.length >= 3);
+        assert.equal(store.singleSourcePresetId.value, null);
+        assert.equal(store.fields.Nx.siValue.value, 128);
+        assert.equal(store.fields.Ny.siValue.value, 64);
+        assert.equal(store.fields.Nz.siValue.value, 2);
+        assert.ok(Math.abs((store.fields.Lx.siValue.value ?? 0) - 256e-9) < 1e-18);
+        assert.ok(Math.abs((store.fields.Ly.siValue.value ?? 0) - 128e-9) < 1e-18);
+        assert.ok(Math.abs((store.fields.Lz.siValue.value ?? 0) - 2e-9) < 1e-18);
+        assert.ok(Math.abs((store.fields.B_z.siValue.value ?? 0) - 0.12) < 1e-15);
+        assert.ok(Math.abs((store.fields.B_ext.siValue.value ?? 0) - 0.13) < 1e-15);
+        assert.ok(Math.abs((store.fields.t_FM.siValue.value ?? 0) - 1.6e-9) < 1e-18);
+
+        const regime = describeConciseRegime(store.coreStatics.value);
+        assert.equal(regime.axisKind, 'pma');
+        assert.equal(regime.axisBadge.en.includes('K_eff'), false);
+
+        store.dispose();
+    });
+
+    it('verifies Stage 4-R1 feature-aware .mx3 extraction + lab recommendations, localized l_c invalidity pills, SVG metadata/legend serialization, and 70 unified (i) cards', async () => {
+        const {
+            applyExtractedMx3ToStore,
+            buildActiveParameterSubtitle,
+            localizeQuantityInvalidity,
+            recommendLabsForMx3Report,
+        } = await import('../../../components/calculator/final/finalTypes.ts');
+        const { createServer: createViteServer } = await import('vite');
+        const viteSsr = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false },
+            appType: 'custom',
+        });
+        let DERIVED_QUANTITY_INFO: Record<
+            string,
+            {
+                equation: () => unknown;
+                meaning: { en: string; zh: string };
+                convention: { en: string; zh: string };
+            }
+        >;
+        try {
+            const mathSemMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/MathSemantics.tsx',
+            );
+            DERIVED_QUANTITY_INFO = mathSemMod.DERIVED_QUANTITY_INFO;
+        } finally {
+            await viteSsr.close();
+        }
+
+        // 1. Feature-aware .mx3 import with outputFormat = OVF1_TEXT, SOT, Temp, and sinc FMR excitation
+        const richMx3 = `
+            SetGridsize(128, 128, 1)
+            SetCellsize(1.5e-9, 1.5e-9, 0.8e-9)
+            outputFormat = OVF1_TEXT
+            SnapshotFormat = "png"
+            FilenameFormat = "%s_%06d"
+            SetSolver(6)
+
+            Msat = 620e3
+            Aex = 14e-12
+            Ku1 = 750e3
+            anisU = vector(0, 0, 1)
+            Dind = 3.2e-3
+            alpha = 0.04
+
+            // SOT Slonczewski mapping + built-in enum
+            FixedLayerPosition = FIXEDLAYER_TOP
+            FreeLayerThickness = 0.8e-9
+            FixedLayer = vector(0, -1, 0)
+            Lambda = 1
+            Pol = 0.12
+            EpsilonPrime = 0.0036
+            DisableZhangLiTorque = true
+            J = vector(0, 0, 2.5e11)
+
+            // Finite temperature + FixDt
+            Temp = 300
+            FixDt = 40e-15
+
+            // Broadband FMR sinc pulse + sampling
+            B_ext = vector(0, 0.08, 0.0025 * sinc(2 * pi * 35e9 * (t - 200e-12)))
+            TableAdd(E_total)
+            TableAutoSave(5e-12)
+            AutoSave(m, 100e-12)
+            Run(8e-9)
+        `;
+
+        const report = await analyzeMx3ScriptAsync(richMx3);
+        const parseErrors = report.diagnostics.filter((d) => d.code === 'MX3_PARSE_ERROR');
+        assert.equal(
+            parseErrors.length,
+            0,
+            `Expected 0 MX3_PARSE_ERROR on valid OVF1_TEXT/SOT/sinc script, got: ${JSON.stringify(parseErrors)}`,
+        );
+
+        // Every diagnostic emitted must carry non-empty natural Chinese messageZh and remediationZh
+        for (const diag of report.diagnostics) {
+            assert.ok(
+                typeof diag.messageZh === 'string' && diag.messageZh.length > 0,
+                `Missing messageZh on diagnostic ${diag.code}`,
+            );
+            assert.ok(
+                /[\u4e00-\u9fff]/.test(diag.messageZh),
+                `Expected Chinese characters in messageZh for ${diag.code}: ${diag.messageZh}`,
+            );
+            assert.ok(
+                typeof diag.remediationZh === 'string' && /[\u4e00-\u9fff]/.test(diag.remediationZh),
+                `Expected Chinese characters in remediationZh for ${diag.code}`,
+            );
+        }
+
+        const store = createCalculatorStore();
+        const applied = applyExtractedMx3ToStore(store, report);
+        assert.ok(applied.length >= 10);
+        assert.equal(store.enableSot.value, true);
+        assert.equal(store.enableZhangLi.value, false);
+        assert.ok(Math.abs((store.fields.theta_SH.siValue.value ?? 0) - 0.12) < 1e-12);
+        // MuMax3 cuda/slonczewski2.cu at Lambda = 1: EpsilonPrime = 0.5 * Pol * eta_FL -> eta_FL = 2 * 0.0036 / 0.12 = 0.06
+        assert.ok(Math.abs((store.fields.eta_FL.siValue.value ?? 0) - 0.06) < 1e-12);
+        assert.ok(Math.abs((store.fields.J.siValue.value ?? 0) - 2.5e11) < 1e-3);
+        assert.equal(store.fields.T.siValue.value, 300);
+        assert.ok(Math.abs((store.fields.dt.siValue.value ?? 0) - 40e-15) < 1e-24);
+        assert.ok(Math.abs((store.fields.B_ext.siValue.value ?? 0) - 0.08) < 1e-12);
+        assert.ok(Math.abs((store.fields.B_rf.siValue.value ?? 0) - 0.0025) < 1e-12);
+        assert.ok(Math.abs((store.fields.f_max.siValue.value ?? 0) - 35e9) < 1e-2);
+        assert.ok(Math.abs((store.fields.t_0.siValue.value ?? 0) - 200e-12) < 1e-21);
+        assert.ok(Math.abs((store.fields.dt_sample.siValue.value ?? 0) - 5e-12) < 1e-21);
+        assert.ok(Math.abs((store.fields.T_total.siValue.value ?? 0) - 8e-9) < 1e-18);
+
+        // Exact round-trip check: exporting .mx3 from store with pure SOT and re-importing preserves eta_FL & theta_SH;
+        // exporting combined SOT (AddFieldTerm) + Zhang-Li and re-importing preserves enableSot, enableZhangLi, and Zhang-Li Pol!
+        const pureSotExport = await store.exportMx3ScriptAsync();
+        assert.ok(pureSotExport !== null && pureSotExport.valid);
+        assert.ok(pureSotExport.script.includes('EpsilonPrime = 0.0036'));
+
+        store.enableZhangLi.value = true;
+        store.fields.Pol.setSiValue(0.45);
+        store.fields.xi.setSiValue(0.02);
+        const combinedExport = await store.exportMx3ScriptAsync();
+        assert.ok(combinedExport !== null && combinedExport.valid);
+        const combinedRep = await analyzeMx3ScriptAsync(combinedExport.script);
+        const recipientCombined = createCalculatorStore();
+        applyExtractedMx3ToStore(recipientCombined, combinedRep);
+        assert.equal(recipientCombined.enableSot.value, true);
+        assert.equal(recipientCombined.enableZhangLi.value, true);
+        assert.ok(Math.abs((recipientCombined.fields.Pol.siValue.value ?? 0) - 0.45) < 1e-12);
+        // theta_SH must NOT be overwritten by Zhang-Li Pol = 0.45
+        assert.notEqual(recipientCombined.fields.theta_SH.siValue.value, 0.45);
+        recipientCombined.dispose();
+
+        // SetMesh in-place Guided Mesh Repair preserves PBC repeats
+        const primeSetMesh = 'SetMesh(137, 128, 1, 2e-9, 2e-9, 0.8e-9, 3, 3, 0)\nMsat = 580e3\nAex = 15e-12';
+        const primeSetMeshRep = await analyzeMx3ScriptAsync(primeSetMesh);
+        const repairedSetMesh = applyGuidedMeshRepairToScript(primeSetMesh, primeSetMeshRep);
+        assert.equal(repairedSetMesh.repaired, true);
+        assert.equal(primeSetMeshRep.guidedMeshAdvisor?.suggestion?.after.Nx, 135);
+        assert.ok(repairedSetMesh.script.startsWith('SetMesh(135, 128, 1,'));
+        assert.ok(repairedSetMesh.script.includes(', 3, 3, 0)'));
+
+        const recs = recommendLabsForMx3Report(report);
+        const recIds = recs.map((r) => r.id);
+        assert.ok(recIds.includes('rec-spintronics'));
+        assert.ok(recIds.includes('rec-fmr'));
+        assert.ok(recIds.includes('rec-thermal'));
+        assert.ok(recIds.includes('rec-skyrmion'));
+        for (const rec of recs) {
+            assert.ok(rec.buttonLabel.en.length > 0 && /[\u4e00-\u9fff]/.test(rec.buttonLabel.zh));
+            assert.ok(rec.reason.en.length > 0 && /[\u4e00-\u9fff]/.test(rec.reason.zh));
+            assert.equal(rec.buttonLabel.en.includes('\u2014'), false);
+            assert.equal(rec.reason.zh.includes('\u2014'), false);
+        }
+
+        // 2. Compact localized l_c invalidity pill when kappa >= 1 (sigma_DW <= 0)
+        store.fields.D_ind.setSiValue(6.5e-3);
+        const staticsOver = store.coreStatics.value;
+        assert.ok(staticsOver && staticsOver.valid);
+        assert.notEqual(staticsOver.l_c.status, 'ok');
+        const locInvalid = localizeQuantityInvalidity(staticsOver.l_c);
+        assert.equal(locInvalid.pill.en, 'N/A (\u03ba \u2265 1)');
+        assert.equal(locInvalid.pill.zh, '\u4e0d\u9002\u7528 (\u03ba \u2265 1)');
+        assert.ok(locInvalid.detail !== null);
+        assert.ok(locInvalid.detail.en.includes('Thiele'));
+        assert.ok(/[\u4e00-\u9fff]/.test(locInvalid.detail.zh));
+
+        // 3. Publication SVG serialization embeds title, multi-line wrapped active parameter subtitle (zero right-edge overflow), and legend
+        store.fields.D_ind.setSiValue(3.0e-3);
+        const committed = store.commitTier2Plots();
+        assert.ok(committed !== null);
+        const longSubtitle = buildActiveParameterSubtitle(
+            store,
+            'Ansatz R=15 nm, p=-1, m=1, \u03b3_h=0\u00b0, \u03b2=+15\u00b0',
+        );
+        assert.ok(longSubtitle.length > 100);
+        const pubSvg = serializePublicationSvg(committed.domainWall, {
+            theme: 'light',
+            subtitle: longSubtitle,
+            titleOverride: '一维 Walker 磁畴壁自旋剖面与网格离散采样',
+        });
+        assert.ok(pubSvg.includes('xmlns="http://www.w3.org/2000/svg"'));
+        assert.ok(/\bwidth="\d+"/.test(pubSvg) && /\bheight="\d+"/.test(pubSvg));
+        assert.ok(pubSvg.includes(escapeXml('一维 Walker 磁畴壁自旋剖面与网格离散采样')));
+        assert.ok(pubSvg.includes('M_s='));
+        assert.ok(pubSvg.includes('\u03b2=+15\u00b0'));
+        assert.ok(pubSvg.includes('data-svg-legend="true"'));
+        assert.equal(pubSvg.includes('var(--'), false);
+        // Verify subtitle was wrapped across >= 2 <text> lines so no single line exceeds 86 characters
+        const subtitleMatches = [...pubSvg.matchAll(/font-size="10\.5">([^<]+)<\/text>/g)].map(
+            (m) => m[1] ?? '',
+        );
+        assert.ok(
+            subtitleMatches.length >= 2,
+            `Expected long parameter subtitle (${longSubtitle.length} chars) to wrap onto >= 2 SVG text lines`,
+        );
+        for (const sLine of subtitleMatches) {
+            assert.ok(
+                sLine.length <= 86,
+                `Expected wrapped SVG subtitle line <= 86 chars to prevent 640px right-edge clipping, got ${sLine.length}: '${sLine}'`,
+            );
+        }
+
+        // Zero-temperature invalidity pill and .mx3 codegen warning localization checks
+        const { localizeMx3CodegenWarning } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+        const zeroTempOut = await runThermalFluctuationsAsync({ T: 0, V_cell: 1e-27, K_eff: 5e5 });
+        const zeroTempInvalid = localizeQuantityInvalidity(zeroTempOut.B_th_rms);
+        assert.equal(zeroTempInvalid.pill.en, 'N/A (T = 0 K)');
+        assert.equal(zeroTempInvalid.pill.zh, '\u4e0d\u9002\u7528 (T = 0 K)');
+        const codegenWarnLoc = localizeMx3CodegenWarning(
+            'Temp > 0 specified without FixDt: set an explicit FixDt > 0 in MuMax3.',
+        );
+        assert.ok(/[\u4e00-\u9fff]/.test(codegenWarnLoc.zh));
+        assert.ok(codegenWarnLoc.zh.includes('SetSolver(2)'));
+        const zhangLiWarnLoc = localizeMx3CodegenWarning(
+            'MuMax3 cuda/zhangli2.cu hardcodes Lande g = 2 in u_mx3, whereas active g = 2.17 shifts physical u_LLG by +8.50%. Scale MuMax3 Pol to 0.48825 (Pol * g / 2) if exact u_LLG parity is required.',
+        );
+        assert.ok(zhangLiWarnLoc.zh.includes('MuMax3 内核 cuda/zhangli2.cu'));
+        assert.ok(zhangLiWarnLoc.zh.includes('2.17') && zhangLiWarnLoc.zh.includes('+8.50%'));
+
+        // 4. All 70 unified 3-section (i) parameter info definitions are complete and em-dash free
+        const infoKeys = Object.keys(DERIVED_QUANTITY_INFO);
+        assert.ok(
+            infoKeys.length >= 70,
+            `Expected >= 70 DERIVED_QUANTITY_INFO entries across Core + Specialized Labs, got ${infoKeys.length}`,
+        );
+        for (const [key, entry] of Object.entries(DERIVED_QUANTITY_INFO)) {
+            assert.ok(entry.equation() !== null, `Null equation VNode on ${key}`);
+            assert.ok(entry.meaning.en.length > 8, `Short EN meaning on ${key}`);
+            assert.ok(/[\u4e00-\u9fff]/.test(entry.meaning.zh), `Missing ZH meaning on ${key}`);
+            assert.ok(entry.convention.en.length > 8, `Short EN convention on ${key}`);
+            assert.ok(
+                /[\u4e00-\u9fff]/.test(entry.convention.zh),
+                `Missing ZH convention on ${key}`,
+            );
+            assert.equal(entry.meaning.en.includes('\u2014'), false, `U+2014 in ${key} meaning.en`);
+            assert.equal(entry.meaning.zh.includes('\u2014'), false, `U+2014 in ${key} meaning.zh`);
+            assert.equal(
+                entry.convention.en.includes('\u2014'),
+                false,
+                `U+2014 in ${key} convention.en`,
+            );
+            assert.equal(
+                entry.convention.zh.includes('\u2014'),
+                false,
+                `U+2014 in ${key} convention.zh`,
+            );
+        }
+
+        store.dispose();
+    });
+
+    it('verifies Stage 4-R2 async chunk registry race safety, 33-preset clean-load mesh hygiene, SQUID/mesh 5-sig-fig formatting, 159 (i) cards + UI views with zero raw ASCII math leaks, and slimmed sync closure', async () => {
+        // 1. Race-safe, deduplicated, retryable async chunk registry (eliminates mid-load deadlock)
+        const { createAsyncChunkRegistry } = await import(
+            '../../../components/calculator/final/asyncViewLoader.ts'
+        );
+
+        let aCalls = 0;
+        let bCalls = 0;
+        let cCalls = 0;
+        let dShouldFail = true;
+        let dCalls = 0;
+
+        let resolveA!: (val: string) => void;
+        let resolveC!: (val: string) => void;
+
+        const registry = createAsyncChunkRegistry<
+            Record<'labA' | 'labB' | 'labC' | 'labD', string>
+        >({
+            labA: () => {
+                aCalls += 1;
+                return new Promise<string>((res) => {
+                    resolveA = res;
+                });
+            },
+            labB: async () => {
+                bCalls += 1;
+                return 'ComponentB';
+            },
+            labC: () => {
+                cCalls += 1;
+                return new Promise<string>((res) => {
+                    resolveC = res;
+                });
+            },
+            labD: async () => {
+                dCalls += 1;
+                if (dShouldFail) {
+                    throw new Error('simulated chunk network timeout');
+                }
+                return 'ComponentD_Recovered';
+            },
+        });
+
+        let notifications = 0;
+        const unsub = registry.subscribe(() => {
+            notifications += 1;
+        });
+
+        // Pre-load labB (simulates an already-visited lab)
+        assert.equal(await registry.load('labB'), 'ComponentB');
+        assert.equal(registry.getResolved('labB'), 'ComponentB');
+        assert.equal(bCalls, 1);
+
+        // Start loading labA (slow chunk in flight), warm('labA') & concurrent load('labA') must deduplicate
+        const pA1 = registry.load('labA');
+        registry.warm('labA');
+        const pA2 = registry.load('labA');
+        assert.equal(aCalls, 1, 'In-flight chunk import must be deduplicated');
+        assert.equal(pA1, pA2);
+        assert.equal(registry.isLoading('labA'), true);
+
+        // Switch mid-flight to already-loaded labB -> must be immediately available (0 ms, no global tabLoading deadlock!)
+        assert.equal(registry.getResolved('labB'), 'ComponentB');
+        assert.equal(registry.isLoading('labB'), false);
+
+        // Switch mid-flight to slow labC while labA is still pending
+        const pC = registry.load('labC');
+        assert.equal(registry.isLoading('labC'), true);
+
+        // Resolve labC BEFORE labA (out-of-order network completion)
+        resolveC('ComponentC');
+        assert.equal(await pC, 'ComponentC');
+        assert.equal(registry.getResolved('labC'), 'ComponentC');
+        assert.equal(registry.isLoading('labC'), false);
+        assert.equal(registry.isLoading('labA'), true);
+
+        // Now labA finishes in the background -> cached cleanly for instant future return!
+        resolveA('ComponentA');
+        assert.equal(await pA1, 'ComponentA');
+        assert.equal(registry.getResolved('labA'), 'ComponentA');
+        assert.equal(registry.isLoading('labA'), false);
+        assert.equal(aCalls, 1);
+        assert.equal(cCalls, 1);
+
+        // Failure & retry recovery without page refresh
+        await assert.rejects(() => registry.load('labD'), /simulated chunk network timeout/);
+        assert.equal(registry.isLoading('labD'), false);
+        assert.match(registry.getError('labD') ?? '', /simulated chunk network timeout/);
+        assert.equal(registry.getResolved('labD'), undefined);
+
+        dShouldFail = false;
+        const recovered = await registry.retry('labD');
+        assert.equal(recovered, 'ComponentD_Recovered');
+        assert.equal(registry.getError('labD'), null);
+        assert.equal(registry.getResolved('labD'), 'ComponentD_Recovered');
+        assert.equal(dCalls, 2);
+        assert.ok(notifications >= 6);
+        assert.ok(registry.getVersion() >= notifications);
+        unsub();
+
+        // Render-to-useEffect tear guard (Firefox/WebKit pointerenter warm() race):
+        // when warm() resolves while zero listeners are attached yet, getVersion() MUST still advance.
+        let resolveWarmGap!: (val: string) => void;
+        const gapRegistry = createAsyncChunkRegistry<Record<'popover', string>>({
+            popover: () =>
+                new Promise<string>((res) => {
+                    resolveWarmGap = res;
+                }),
+        });
+        const renderSnapshotVersion = gapRegistry.getVersion();
+        gapRegistry.warm('popover');
+        resolveWarmGap('DerivedEquationCard');
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(gapRegistry.getResolved('popover'), 'DerivedEquationCard');
+        assert.ok(
+            gapRegistry.getVersion() > renderSnapshotVersion,
+            'getVersion() must advance even when warm() resolves before useEffect subscribes',
+        );
+
+        // 2. All 33 literature presets: clean-load mesh hygiene (zero stale coarse mesh / 3D prism bleed)
+        const catalog = await loadMaterialsExplorerCatalogAsync();
+        assert.equal(catalog.presetList.length, 33);
+
+        const presetStore = createCalculatorStoreCore();
+        let recommendedCount = 0;
+        let partialNoMeshCount = 0;
+        let mx3VerifiedCompleteCount = 0;
+
+        for (const preset of catalog.presetList) {
+            // Pollute store with a stale coarse 3D prism mesh + PBC before each clean preset load
+            presetStore.demagMode.value = 'aharoni-prism';
+            presetStore.fields.Nx.setSiValue(65);
+            presetStore.fields.Ny.setSiValue(65);
+            presetStore.fields.Nz.setSiValue(15);
+            presetStore.fields.dx.setSiValue(12e-9);
+            presetStore.fields.dy.setSiValue(12e-9);
+            presetStore.fields.dz.setSiValue(12e-9);
+            presetStore.fields.Lx.setSiValue(780e-9);
+            presetStore.fields.Ly.setSiValue(780e-9);
+            presetStore.fields.Lz.setSiValue(180e-9);
+            presetStore.fields.PBC_x.setSiValue(4);
+
+            const res = await presetStore.applyMaterialsPresetCleanAsync(preset.id);
+            assert.equal(res.ok, true, `Clean load failed for ${preset.id}`);
+            assert.equal(
+                presetStore.demagMode.value,
+                'thin-film',
+                `Expected demagMode reset to thin-film on ${preset.id}`,
+            );
+            assert.equal(
+                presetStore.fields.PBC_x.siValue.value,
+                0,
+                `Expected PBC_x reset to 0 on ${preset.id}`,
+            );
+
+            if (preset.recommendedMesh !== null) {
+                recommendedCount += 1;
+                const rm = preset.recommendedMesh;
+                assert.equal(presetStore.fields.Nx.siValue.value, rm.Nx);
+                assert.equal(presetStore.fields.Ny.siValue.value, rm.Ny);
+                assert.equal(presetStore.fields.Nz.siValue.value, rm.Nz);
+                assert.ok(Math.abs((presetStore.fields.dx.siValue.value ?? 0) - rm.dx) < 1e-18);
+                assert.ok(
+                    Math.abs((presetStore.fields.Lx.siValue.value ?? 0) - rm.Nx * rm.dx) < 1e-18,
+                    `Expected Lx synced to recommendedMesh on ${preset.id}`,
+                );
+                assert.ok(
+                    Math.abs((presetStore.fields.Lz.siValue.value ?? 0) - rm.Nz * rm.dz) < 1e-18,
+                    `Expected Lz synced to recommendedMesh on ${preset.id}`,
+                );
+
+                // Confirm zero DMI, zero alpha (1D statics), or magnitude sign if unmeasured so we can audit the preset's mesh health
+                if (preset.params.D === null) {
+                    presetStore.confirmAssumptions({ assumeZeroDmi: true });
+                } else if (preset.params.D_sign_convention === 'magnitude-only') {
+                    presetStore.confirmAssumptions({ magnitudeSign: 1 });
+                }
+                if (preset.params.alpha === null) {
+                    presetStore.confirmAssumptions({ assumeZeroAlpha: true });
+                }
+
+                const mh = presetStore.meshHealth.value;
+                assert.ok(mh !== null, `Expected valid meshHealth on ${preset.id}`);
+                assert.equal(
+                    mh.activeGrade,
+                    'pass',
+                    `Expected recommendedMesh activeGrade === 'pass' on ${preset.id}, got ${mh.activeGrade}`,
+                );
+                assert.equal(
+                    mh.raw.cufft.allSmooth,
+                    true,
+                    `Expected 7-smooth cuFFT grid on ${preset.id}`,
+                );
+
+                // For the 6 presets with complete {M_s, A_ex, K_u1, D, alpha}, verify exported .mx3 passes static audit with 0 errors
+                if (preset.params.D !== null && preset.params.alpha !== null) {
+                    if (preset.params.g_factor === null) {
+                        presetStore.confirmAssumptions({ fallbackGammaMode: 'mumax3' });
+                    }
+                    const mx3Out = await presetStore.exportMx3ScriptAsync();
+                    assert.ok(mx3Out && mx3Out.valid, `Expected valid .mx3 export on ${preset.id}`);
+                    const audit = await analyzeMx3ScriptAsync(mx3Out.script);
+                    assert.equal(
+                        audit.counts.error,
+                        0,
+                        `Expected 0 MuMax3 audit errors on complete preset ${preset.id}, got: ${JSON.stringify(audit.diagnostics)}`,
+                    );
+                    mx3VerifiedCompleteCount += 1;
+                }
+            } else {
+                partialNoMeshCount += 1;
+                // Partial preset without recommendedMesh must reset to clean 1 nm 2D baseline (never keep stale 12 nm!)
+                assert.equal(presetStore.fields.Nz.siValue.value, 1);
+                assert.ok(Math.abs((presetStore.fields.dx.siValue.value ?? 0) - 1e-9) < 1e-18);
+                if (
+                    preset.params.thickness_m !== null &&
+                    Number.isFinite(preset.params.thickness_m) &&
+                    preset.params.thickness_m > 0
+                ) {
+                    assert.ok(
+                        Math.abs(
+                            (presetStore.fields.dz.siValue.value ?? 0) - preset.params.thickness_m,
+                        ) < 1e-18,
+                        `Expected dz synced to thickness_m on ${preset.id}`,
+                    );
+                }
+            }
+        }
+        assert.equal(recommendedCount, 12);
+        assert.equal(partialNoMeshCount, 21);
+        assert.equal(mx3VerifiedCompleteCount, 6);
+
+        // Verify { applyRecommendedMesh: false } preserves custom user mesh on clean load
+        presetStore.fields.dx.setSiValue(1.25e-9);
+        presetStore.fields.Nx.setSiValue(128);
+        await presetStore.applyMaterialsPresetCleanAsync('pt-co-300k-sampaio-2013', {
+            applyRecommendedMesh: false,
+        });
+        assert.equal(presetStore.fields.Nx.siValue.value, 128);
+        assert.ok(Math.abs((presetStore.fields.dx.siValue.value ?? 0) - 1.25e-9) < 1e-18);
+        presetStore.dispose();
+
+        // 3. SQUID-to-M_s applied display formatting: clean 5 sig figs in UI while keeping exact float64 SI in store
+        const squidConv = await convertExperimentalMagnetizationAsync({
+            mode: 'unit-cell',
+            formula: 'Fe3GaTe2',
+            n_mag: 3,
+            Z_fu: 2,
+            V_uc_A3: 238.5,
+            mu_atom_bohr: 1.68,
+        });
+        assert.equal(squidConv.valid, true);
+        const exactSquidMs = squidConv.M_s_A_m.value!;
+        assert.ok(Number.isFinite(exactSquidMs) && exactSquidMs > 3.9e5);
+
+        const sqStore = createCalculatorStoreCore();
+        sqStore.fields.M_s.setSiValue(exactSquidMs, { displaySignificantDigits: 5 });
+        assert.equal(
+            sqStore.fields.M_s.siValue.value,
+            exactSquidMs,
+            'Exact IEEE-754 float64 SI value must remain unrounded in store',
+        );
+        assert.equal(
+            sqStore.fields.M_s.displayText.value,
+            '391.96',
+            'Engineering kA/m input text must format cleanly to 5 sig figs without trailing decimal noise',
+        );
+        // Focus + blur without editing must NOT round away exact SI value
+        sqStore.fields.M_s.onFocus();
+        sqStore.fields.M_s.onBlur();
+        assert.equal(sqStore.fields.M_s.siValue.value, exactSquidMs);
+        assert.equal(sqStore.fields.M_s.displayText.value, '391.96');
+
+        // Switching Eng <-> SI units preserves exact SI value and clean 5-sig-fig display
+        sqStore.setUnitSystem('si');
+        assert.equal(sqStore.fields.M_s.siValue.value, exactSquidMs);
+        assert.equal(sqStore.fields.M_s.displayText.value, '3.9196e5');
+        sqStore.setUnitSystem('engineering');
+        assert.equal(sqStore.fields.M_s.siValue.value, exactSquidMs);
+        assert.equal(sqStore.fields.M_s.displayText.value, '391.96');
+
+        // Manual user input clears displaySignificantDigits cap
+        sqStore.fields.M_s.onInput('412.34567');
+        assert.equal(sqStore.fields.M_s.displayText.value, '412.34567');
+
+        // Guided 7-smooth mesh auto-fit display formatting: 5 sig figs in UI, exact float64 SI in store
+        const exactGuidedDx = 1536e-9 / 1176;
+        sqStore.applyGuidedMeshValues(
+            {
+                Nx: 1176,
+                Ny: 256,
+                Nz: 1,
+                dx: exactGuidedDx,
+                dy: 1.0e-9,
+                dz: 0.4e-9,
+            },
+            { displaySignificantDigits: 5 },
+        );
+        assert.equal(sqStore.fields.dx.siValue.value, exactGuidedDx);
+        assert.equal(sqStore.fields.dx.displayText.value, '1.3061');
+        assert.ok(Math.abs((sqStore.fields.Lx.siValue.value ?? 0) - 1536e-9) < 1e-21);
+        sqStore.dispose();
+
+        // 4. All 159 (i) cards (78 derived + 81 Core/Lab inputs) & zero raw ASCII math leaks across cards + UI views
+        const { createServer: createViteServer } = await import('vite');
+        const viteSsr = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+        try {
+            const { h } = await viteSsr.ssrLoadModule('preact');
+            const { render: renderToString } = await viteSsr.ssrLoadModule(
+                'preact-render-to-string',
+            );
+            const tokensMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/MathTokens.tsx',
+            );
+            const semMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/MathSemantics.tsx',
+            );
+            const coreViewMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/CoreDesignView.tsx',
+            );
+            const coreAdvMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/CoreAdvancedDrawers.tsx',
+            );
+            const plotsMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabPlotsSolvers.tsx',
+            );
+            const topoMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/SubLabTopology2D.tsx',
+            );
+            const dynMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabDynamicsSpintronics.tsx',
+            );
+            const thermMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabThermalMultiscale.tsx',
+            );
+            const mx3Mod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabMx3Magnetometry.tsx',
+            );
+            const expMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabExportsCompare.tsx',
+            );
+            const storeSsrMod = await viteSsr.ssrLoadModule(
+                '/src/utils/calculator/storeCore.ts',
+            );
+
+            const dict = semMod.DERIVED_QUANTITY_INFO as Record<
+                string,
+                {
+                    equation: () => unknown;
+                    meaning: { en: string; zh: string };
+                    convention: { en: string; zh: string };
+                }
+            >;
+            const fieldMap = tokensMod.FIELD_KEY_TO_INFO_ID as Record<string, string>;
+            const dictKeys = Object.keys(dict);
+            assert.equal(
+                dictKeys.length,
+                159,
+                `Expected 159 unified (i) parameter cards (78 derived + 81 inputs), got ${dictKeys.length}`,
+            );
+
+            // Every CalculatorFieldKey in FIELD_KEY_TO_INFO_ID must resolve to a valid 3-section (i) entry
+            for (const fk of Object.keys(CALCULATOR_FIELD_SPECS)) {
+                const mappedId = fieldMap[fk];
+                assert.ok(mappedId, `Missing FIELD_KEY_TO_INFO_ID mapping for input field ${fk}`);
+                assert.ok(dict[mappedId], `Missing DERIVED_QUANTITY_INFO entry for ${mappedId}`);
+            }
+
+            const stripCodePreAndTags = (rawHtml: string): string =>
+                rawHtml
+                    .replace(/<code[^>]*>[\s\S]*?<\/code>/g, ' ')
+                    .replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, ' ')
+                    .replace(/<textarea[^>]*>[\s\S]*?<\/textarea>/g, ' ')
+                    .replace(/<[^>]+>/g, ' ');
+
+            const rawUnderscoreTokenRe = /[A-Za-z\u0370-\u03ff]+_[A-Za-z0-9]+/g;
+
+            for (const [key, entry] of Object.entries(dict)) {
+                assert.ok(entry.equation() !== null, `Null equation VNode on ${key}`);
+                assert.ok(entry.meaning.en.length > 8, `Short EN meaning on ${key}`);
+                assert.ok(/[\u4e00-\u9fff]/.test(entry.meaning.zh), `Missing ZH meaning on ${key}`);
+                assert.ok(entry.convention.en.length > 8, `Short EN convention on ${key}`);
+                assert.ok(
+                    /[\u4e00-\u9fff]/.test(entry.convention.zh),
+                    `Missing ZH convention on ${key}`,
+                );
+                assert.equal(entry.meaning.en.includes('\u2014'), false);
+                assert.equal(entry.meaning.zh.includes('\u2014'), false);
+                assert.equal(entry.convention.en.includes('\u2014'), false);
+                assert.equal(entry.convention.zh.includes('\u2014'), false);
+
+                // Full SSR render check on every DerivedEquationCard: 0 raw underscore variables outside <code>!
+                const cardHtml = renderToString(
+                    h(semMod.DerivedEquationCard, {
+                        infoId: key,
+                        statusDetail: null,
+                        onClose: () => {},
+                    }),
+                ) as string;
+                const leakedInCard = stripCodePreAndTags(cardHtml).match(rawUnderscoreTokenRe) ?? [];
+                assert.deepEqual(
+                    leakedInCard,
+                    [],
+                    `Leaked raw ASCII underscore token(s) in rendered DerivedEquationCard('${key}'): ${leakedInCard.join(', ')}`,
+                );
+            }
+
+            // Full SSR audit of Core & Specialized Lab views for complete input (i) triggers and 0 raw ASCII math leaks
+            const ssrStore = storeSsrMod.createCalculatorStoreCore();
+            await ssrStore.commitTier2TopologyAsync();
+
+            const viewHtmlMap: Record<string, string> = {
+                coreBasic: renderToString(
+                    h(coreViewMod.CoreDesignView, {
+                        store: ssrStore,
+                        disclosureMode: 'basic',
+                        onSelectTab: () => {},
+                    }),
+                ),
+                coreAdvLeft: renderToString(
+                    h(coreAdvMod.CoreAdvancedDrawers, {
+                        side: 'left',
+                        store: ssrStore,
+                        effectiveDmiChannel: 'interfacial',
+                        onSelectDmiChannel: () => {},
+                        showDelta: false,
+                        onSelectTab: () => {},
+                        forceOpenPhysicsSeq: 1,
+                    }),
+                ),
+                plots1dAdv: renderToString(
+                    h(plotsMod.LabPlotsSolvers, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        committedAstroidPlot: null,
+                        onCommitAstroidPlot: () => {},
+                        activeSubTab: 'plots-1d',
+                    }),
+                ),
+                skyrmionAdv: renderToString(
+                    h(plotsMod.LabPlotsSolvers, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        committedAstroidPlot: null,
+                        onCommitAstroidPlot: () => {},
+                        activeSubTab: 'skyrmion-solver',
+                    }),
+                ),
+                topology2dAdv: renderToString(
+                    h(topoMod.SubLabTopology2D, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                    }),
+                ),
+                fmrAdv: renderToString(
+                    h(dynMod.LabDynamicsSpintronics, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        activeSubTab: 'fmr-dynamics',
+                    }),
+                ),
+                spintronicsAdv: renderToString(
+                    h(dynMod.LabDynamicsSpintronics, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        activeSubTab: 'spintronics',
+                    }),
+                ),
+                thermalAdv: renderToString(
+                    h(thermMod.LabThermalMultiscale, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        activeSubTab: 'thermal',
+                    }),
+                ),
+                multiscaleAdv: renderToString(
+                    h(thermMod.LabThermalMultiscale, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        activeSubTab: 'multiscale',
+                    }),
+                ),
+                mx3AuditAdv: renderToString(
+                    h(mx3Mod.LabMx3Magnetometry, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        importedMx3State: null,
+                        activeSubTab: 'mx3-audit',
+                    }),
+                ),
+                squidAdv: renderToString(
+                    h(mx3Mod.LabMx3Magnetometry, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        importedMx3State: null,
+                        activeSubTab: 'squid-converter',
+                    }),
+                ),
+                exportsAdv: renderToString(
+                    h(expMod.LabExportsCompare, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        committedAstroidPlot: null,
+                        activeSubTab: 'exports',
+                    }),
+                ),
+            };
+
+            // Also verify Permalloy K_eff <= 0 invalidity pills + multi-hop carried-over banner
+            await ssrStore.applyMaterialsPresetCleanAsync('permalloy-300k-mumag-sp4');
+            viewHtmlMap.corePermalloy = renderToString(
+                h(coreViewMod.CoreDesignView, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    onSelectTab: () => {},
+                }),
+            );
+            await ssrStore.applyMaterialsPresetAsync('pt-co-300k-belmeguenai-2015-0p6nm');
+            viewHtmlMap.coreMultiHop = renderToString(
+                h(coreViewMod.CoreDesignView, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    onSelectTab: () => {},
+                }),
+            );
+            ssrStore.dispose();
+
+            const combinedViewsHtml = Object.values(viewHtmlMap).join('\n');
+            for (const expectedTrigger of [
+                'in_demag_mode',
+                'in_dmi_convention',
+                'in_dmi_symmetry',
+                'in_gamma_mode',
+                'in_polarity',
+                'in_helicity_mode',
+                'in_winding_order',
+                'in_ltem_tilt',
+                'in_fmr_geom',
+                'in_n_surf',
+                'in_atom_conv',
+                'in_sq_source',
+            ]) {
+                assert.ok(
+                    combinedViewsHtml.includes(`data-info-trigger="${expectedTrigger}"`),
+                    `Expected input (i) trigger data-info-trigger="${expectedTrigger}" to render in UI`,
+                );
+            }
+
+            for (const [viewName, htmlStr] of Object.entries(viewHtmlMap)) {
+                const leakedTokens = stripCodePreAndTags(htmlStr).match(rawUnderscoreTokenRe) ?? [];
+                assert.deepEqual(
+                    leakedTokens,
+                    [],
+                    `Leaked raw ASCII underscore token(s) in rendered view '${viewName}': ${leakedTokens.join(', ')}`,
+                );
+            }
+
+            // Verify renderRichPhysicsProse converts inline ASCII math tokens into MathSym VNodes
+            // and literal MuMax3 tokens into <code> VNodes with zero raw l_ex string leaves!
+            const collectTextAndTags = (
+                node: unknown,
+                plainTexts: string[],
+                mathSymbols: string[],
+                codeTexts: string[],
+            ): void => {
+                if (node === null || node === undefined || typeof node === 'boolean') return;
+                if (typeof node === 'string') {
+                    plainTexts.push(node);
+                    return;
+                }
+                if (Array.isArray(node)) {
+                    for (const child of node) {
+                        collectTextAndTags(child, plainTexts, mathSymbols, codeTexts);
+                    }
+                    return;
+                }
+                if (typeof node === 'object') {
+                    const vnode = node as {
+                        type?: unknown;
+                        props?: { symbol?: string; children?: unknown };
+                    };
+                    if (
+                        vnode.type === tokensMod.MathSym &&
+                        typeof vnode.props?.symbol === 'string'
+                    ) {
+                        mathSymbols.push(vnode.props.symbol);
+                        return;
+                    }
+                    if (vnode.type === 'code') {
+                        if (typeof vnode.props?.children === 'string') {
+                            codeTexts.push(vnode.props.children);
+                        }
+                        return;
+                    }
+                    if (vnode.props && 'children' in vnode.props) {
+                        collectTextAndTags(
+                            vnode.props.children,
+                            plainTexts,
+                            mathSymbols,
+                            codeTexts,
+                        );
+                    }
+                }
+            };
+
+            const sampleNodes = semMod.renderRichPhysicsProse(
+                'Keep dx <= 0.5 l_ex and check Delta_eff, K_eff, Msat, and SetSolver(2).',
+            );
+            const plainLeaves: string[] = [];
+            const mathSyms: string[] = [];
+            const codes: string[] = [];
+            collectTextAndTags(sampleNodes, plainLeaves, mathSyms, codes);
+
+            assert.ok(mathSyms.includes('dx'));
+            assert.ok(mathSyms.includes('l_ex'));
+            assert.ok(mathSyms.includes('Delta_eff'));
+            assert.ok(mathSyms.includes('K_eff'));
+            assert.ok(codes.includes('Msat'));
+            assert.ok(codes.includes('SetSolver(2)'));
+            for (const leaf of plainLeaves) {
+                assert.equal(
+                    /\bl_ex\b|\bDelta_eff\b|\bK_eff\b/.test(leaf),
+                    false,
+                    `Raw ASCII math variable leaked into plain text leaf: '${leaf}'`,
+                );
+            }
+        } finally {
+            await viteSsr.close();
+        }
+
+        // 5. Verify CalcFinalApp initial synchronous JS closure excludes lazy MathSemantics, chartsSvg, exporters, canvas2d, and CoreAdvancedDrawers
+        const { build: viteBuild } = await import('vite');
+        const finalDir = path.join(REPO_ROOT, 'src', 'components', 'calculator', 'final');
+        const buildRes = await viteBuild({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            worker: { format: 'es' },
+            build: {
+                write: false,
+                minify: false,
+                target: 'es2022',
+                rollupOptions: {
+                    input: path.join(finalDir, 'CalcFinalApp.tsx'),
+                    preserveEntrySignatures: 'exports-only',
+                },
+            },
+        });
+        const outputs = Array.isArray(buildRes) ? buildRes : [buildRes];
+        const chunkMap = new Map(
+            outputs
+                .flatMap((o) => ('output' in o ? o.output : []))
+                .filter(
+                    (item): item is Extract<typeof item, { type: 'chunk' }> =>
+                        item.type === 'chunk',
+                )
+                .map((c) => [c.fileName, c]),
+        );
+        const entry = [...chunkMap.values()].find((c) => c.isEntry);
+        assert.ok(entry);
+
+        const syncVisited = new Set<string>();
+        const walkSync = (fileName: string): void => {
+            if (syncVisited.has(fileName)) return;
+            syncVisited.add(fileName);
+            const ch = chunkMap.get(fileName);
+            if (!ch) return;
+            for (const imp of ch.imports) {
+                walkSync(imp);
+            }
+        };
+        walkSync(entry.fileName);
+
+        const syncRenderedModules: string[] = [];
+        for (const fn of syncVisited) {
+            const ch = chunkMap.get(fn);
+            if (!ch) continue;
+            for (const [modId, modInfo] of Object.entries(ch.modules)) {
+                if (modInfo.renderedLength > 0) {
+                    syncRenderedModules.push(modId.replace(/\\/g, '/'));
+                }
+            }
+        }
+
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('final/MathSemantics.tsx')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle MathSemantics.tsx (${syncRenderedModules.join(', ')})`,
+        );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('calculator/exporters.ts')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle exporters.ts (${syncRenderedModules.join(', ')})`,
+        );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('calculator/chartsSvg.ts')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle chartsSvg.ts (${syncRenderedModules.join(', ')})`,
+        );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('calculator/canvas2d.ts')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle canvas2d.ts (${syncRenderedModules.join(', ')})`,
+        );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('final/CoreAdvancedDrawers.tsx')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle CoreAdvancedDrawers.tsx (${syncRenderedModules.join(', ')})`,
+        );
     });
 });

@@ -1,0 +1,13 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import SplitPaneInspectorApp from "../../components/calculator/v2/SplitPaneInspectorApp.tsx";
+---
+
+<BaseLayout
+    title="Micromagnetic Calculator (V2: Split-Pane Live Inspector)"
+    description="Stage 3B Prototype V2: Split-Pane Live Inspector for micromagnetic characteristic scales, transparent MuMax3 mesh diagnostics, 2D topology/L-TEM, and finite-thickness skyrmion variational solving."
+    robots="noindex, nofollow"
+    hasMath={false}
+>
+    <SplitPaneInspectorApp client:load />
+</BaseLayout>

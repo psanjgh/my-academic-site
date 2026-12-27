@@ -1,0 +1,35 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import TypoLabApp from "../../components/calculator/typo-lab/TypoLabApp.tsx";
+---
+
+<BaseLayout
+    title="Typography & Font Pairing Bake-Off (T1-T5) | Calculator Lab"
+    description="Stage 3B-Typo Typography and Font Pairing Bake-Off (T1 through T5) on the V5 two-column micromagnetic calculator layout."
+    robots="noindex, nofollow"
+    hasMath={false}
+>
+    <div class="space-y-2.5 min-w-0">
+        <header class="border-b border-border pb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div class="flex items-baseline gap-2.5 flex-wrap min-w-0">
+                <span class="text-xs font-semibold uppercase tracking-wider text-accent shrink-0">
+                    <span class="lang-en" lang="en">Stage 3B-Typo</span>
+                    <span class="lang-zh" lang="zh-CN">阶段 3B 字体比选</span>
+                </span>
+                <h1 class="text-lg sm:text-xl font-bold tracking-tight text-foreground m-0">
+                    <span class="lang-en" lang="en">Micromagnetic Calculator Typography Lab</span>
+                    <span class="lang-zh" lang="zh-CN">微磁学计算器字体与排版实验室</span>
+                </h1>
+            </div>
+            <a
+                href="/dev-tools/calc-compare"
+                class="text-xs font-semibold text-text-muted no-underline hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent shrink-0"
+            >
+                <span class="lang-en" lang="en">&larr; Prototype Matrix</span>
+                <span class="lang-zh" lang="zh-CN">&larr; 返回对比总览</span>
+            </a>
+        </header>
+
+        <TypoLabApp client:load />
+    </div>
+</BaseLayout>

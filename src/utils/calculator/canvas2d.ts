@@ -131,6 +131,9 @@ export function computeSpinTextureRgbaBuffer(grid: SpinTextureSampledGrid): Rgba
     return { width: Nx, height: Ny, data };
 }
 
+/** Maximum physically valid thin-sample Fresnel L-TEM specimen tilt angle |beta| [deg]. */
+export const MAX_CANVAS_LTEM_TILT_DEG = 75;
+
 export interface FresnelLtemBufferOptions {
     /** Defocus sign (`+1` overfocus, `-1` underfocus; default `+1`). */
     readonly defocusSign?: 1 | -1;
@@ -138,102 +141,214 @@ export interface FresnelLtemBufferOptions {
     readonly characteristicLength_m?: number;
     /** Periodic finite-difference wrap flag (default `false`). */
     readonly periodic?: boolean;
+    /**
+     * Specimen tilt angle beta [deg] around the in-plane x-axis in `[-75, +75]` (default `0`).
+     * Combines foreshortened in-plane curl `(dm_y/dx - (1/cos^2(beta))*dm_x/dy)` with OOP projection
+     * `-(dm_z/dx)*tan(beta)` and perpendicular `cos(beta)` geometric foreshortening under the
+     * thin-sample approximation.
+     */
+    readonly tiltDeg?: number;
 }
 
 export interface FresnelLtemRgbaResult extends RgbaImageBuffer {
-    /** Maximum absolute `(curl m_perp)_z` [1/m] measured on the grid. */
+    readonly valid: boolean;
+    readonly reason?: string;
+    /** Maximum absolute effective phase-curl `|C_eff|` [1/m] measured on the detector grid. */
     readonly maxAbsCurlZ: number;
     /** Maximum grayscale deviation from uniform mid-gray `128` (`[0..127]`). */
     readonly maxGrayDeviation: number;
+    /** Applied specimen tilt angle beta [deg] (`0` at normal incidence). */
+    readonly effectiveTiltDeg: number;
+    /** Perpendicular y-axis geometric foreshortening factor `cos(beta)` in `(0, 1]`. */
+    readonly foreshorteningCosBeta: number;
 }
 
 /**
- * Evaluates zero-tilt (normal-incidence) Fresnel L-TEM defocus intensity contrast
- * governed by `(curl m_perp)_z = dm_y/dx - dm_x/dy` using a 4th-order centered
- * interior stencil (2nd/1st-order boundary stencil) and physical length-scale
- * normalization so curl-free Neel skyrmions remain genuinely uniform mid-gray (`128`),
- * while Bloch skyrmions, antiskyrmions, skyrmionium, and bimerons render true magnetic contrast.
+ * Evaluates thin-sample Fresnel L-TEM defocus intensity contrast at specimen tilt
+ * angle `beta` (`options.tiltDeg`, defaulting to `0` deg normal incidence), governed by:
+ *
+ *   C_eff(X, Y; beta) = [(dm_y/dx - (1 / cos^2(beta)) * dm_x/dy) - (dm_z/dx)*tan(beta)]_{(x = X, y = Y / cos(beta))}
+ *
+ * Uses a 4th-order centered interior stencil (2nd/1st-order boundary stencil), physical
+ * length-scale normalization, and symmetric integer rounding around mid-gray `128` so
+ * curl-free Neel skyrmions remain uniform mid-gray (`128`) at `0` deg, exhibit classic
+ * bipolar black-white crescent contrast at `+-15` deg, and invert their dominant OOP
+ * crescent sign between `+15` deg and `-15` deg.
  */
 export function computeFresnelLtemRgbaBuffer(
     grid: SpinTextureSampledGrid,
     options?: FresnelLtemBufferOptions,
 ): FresnelLtemRgbaResult {
-    if (!grid.valid || grid.Nx < 2 || grid.Ny < 2 || !isPositiveFinite(grid.dx) || !isPositiveFinite(grid.dy)) {
-        return {
-            width: 1,
-            height: 1,
-            data: new Uint8ClampedArray([128, 128, 128, 255]),
-            maxAbsCurlZ: 0,
-            maxGrayDeviation: 0,
-        };
+    const failBuffer = (reason: string): FresnelLtemRgbaResult => ({
+        valid: false,
+        reason,
+        width: 1,
+        height: 1,
+        data: new Uint8ClampedArray([128, 128, 128, 255]),
+        maxAbsCurlZ: 0,
+        maxGrayDeviation: 0,
+        effectiveTiltDeg: 0,
+        foreshorteningCosBeta: 1,
+    });
+
+    if (
+        grid === null ||
+        typeof grid !== 'object' ||
+        !grid.valid ||
+        grid.Nx < 2 ||
+        grid.Ny < 2 ||
+        !isPositiveFinite(grid.dx) ||
+        !isPositiveFinite(grid.dy)
+    ) {
+        return failBuffer('Invalid or under-sized spin-texture grid for Fresnel L-TEM rendering');
+    }
+
+    const rawTiltDeg = options?.tiltDeg ?? 0;
+    if (!isFiniteNumber(rawTiltDeg) || Math.abs(rawTiltDeg) > MAX_CANVAS_LTEM_TILT_DEG) {
+        return failBuffer(
+            `Specimen tilt angle tiltDeg (${String(rawTiltDeg)}) must be finite and within [-${MAX_CANVAS_LTEM_TILT_DEG}, +${MAX_CANVAS_LTEM_TILT_DEG}] deg`,
+        );
     }
 
     const { Nx, Ny, dx, dy, flatSpins } = grid;
     const periodic = options?.periodic === true;
     const defocusSign = options?.defocusSign === -1 ? -1 : 1;
+    const cleanTiltDeg = normalizeZero(rawTiltDeg);
+    const tiltRad = cleanTiltDeg === 0 ? 0 : normalizeZero((cleanTiltDeg * Math.PI) / 180);
+    const tanBeta = cleanTiltDeg === 0 ? 0 : normalizeZero(Math.tan(tiltRad));
+    const cosBeta = cleanTiltDeg === 0 ? 1 : normalizeZero(Math.cos(tiltRad));
+    const invCos2Beta = cleanTiltDeg === 0 ? 1 : 1 / (cosBeta * cosBeta);
 
-    const getMx = (ix: number, iy: number): number => flatSpins[3 * (ix * Ny + iy)] ?? 0;
-    const getMy = (ix: number, iy: number): number => flatSpins[3 * (ix * Ny + iy) + 1] ?? 0;
+    if (!isFiniteNumber(tanBeta) || !isPositiveFinite(cosBeta) || !isPositiveFinite(invCos2Beta)) {
+        return failBuffer('Computed specimen tilt projection factors are non-finite');
+    }
+
+    const getComp = (ix: number, iy: number, comp: 0 | 1 | 2): number =>
+        flatSpins[3 * (ix * Ny + iy) + comp] ?? 0;
     const wrapX = (i: number): number => ((i % Nx) + Nx) % Nx;
     const wrapY = (j: number): number => ((j % Ny) + Ny) % Ny;
 
-    const curlField = new Float64Array(Nx * Ny);
-    let maxAbsCurl = 0;
+    const derivX = (iy: number, ix: number, comp: 0 | 1 | 2): number => {
+        if (periodic && Nx >= 5) {
+            return (
+                (-getComp(wrapX(ix + 2), iy, comp) +
+                    8 * getComp(wrapX(ix + 1), iy, comp) -
+                    8 * getComp(wrapX(ix - 1), iy, comp) +
+                    getComp(wrapX(ix - 2), iy, comp)) /
+                (12 * dx)
+            );
+        }
+        if (ix >= 2 && ix <= Nx - 3) {
+            return (
+                (-getComp(ix + 2, iy, comp) +
+                    8 * getComp(ix + 1, iy, comp) -
+                    8 * getComp(ix - 1, iy, comp) +
+                    getComp(ix - 2, iy, comp)) /
+                (12 * dx)
+            );
+        }
+        if (ix >= 1 && ix <= Nx - 2) {
+            return (getComp(ix + 1, iy, comp) - getComp(ix - 1, iy, comp)) / (2 * dx);
+        }
+        if (ix === 0) {
+            return (getComp(1, iy, comp) - getComp(0, iy, comp)) / dx;
+        }
+        return (getComp(Nx - 1, iy, comp) - getComp(Nx - 2, iy, comp)) / dx;
+    };
+
+    const derivY = (ix: number, iy: number, comp: 0 | 1 | 2): number => {
+        if (periodic && Ny >= 5) {
+            return (
+                (-getComp(ix, wrapY(iy + 2), comp) +
+                    8 * getComp(ix, wrapY(iy + 1), comp) -
+                    8 * getComp(ix, wrapY(iy - 1), comp) +
+                    getComp(ix, wrapY(iy - 2), comp)) /
+                (12 * dy)
+            );
+        }
+        if (iy >= 2 && iy <= Ny - 3) {
+            return (
+                (-getComp(ix, iy + 2, comp) +
+                    8 * getComp(ix, iy + 1, comp) -
+                    8 * getComp(ix, iy - 1, comp) +
+                    getComp(ix, iy - 2, comp)) /
+                (12 * dy)
+            );
+        }
+        if (iy >= 1 && iy <= Ny - 2) {
+            return (getComp(ix, iy + 1, comp) - getComp(ix, iy - 1, comp)) / (2 * dy);
+        }
+        if (iy === 0) {
+            return (getComp(ix, 1, comp) - getComp(ix, 0, comp)) / dy;
+        }
+        return (getComp(ix, Ny - 1, comp) - getComp(ix, Ny - 2, comp)) / dy;
+    };
+
+    const sampleCurlField = new Float64Array(Nx * Ny);
+    let maxAbsSampleCurl = 0;
 
     for (let ix = 0; ix < Nx; ix++) {
         for (let iy = 0; iy < Ny; iy++) {
-            let dmyDx: number;
-            if (periodic && Nx >= 5) {
-                dmyDx =
-                    (-getMy(wrapX(ix + 2), iy) +
-                        8 * getMy(wrapX(ix + 1), iy) -
-                        8 * getMy(wrapX(ix - 1), iy) +
-                        getMy(wrapX(ix - 2), iy)) /
-                    (12 * dx);
-            } else if (ix >= 2 && ix <= Nx - 3) {
-                dmyDx =
-                    (-getMy(ix + 2, iy) +
-                        8 * getMy(ix + 1, iy) -
-                        8 * getMy(ix - 1, iy) +
-                        getMy(ix - 2, iy)) /
-                    (12 * dx);
-            } else if (ix >= 1 && ix <= Nx - 2) {
-                dmyDx = (getMy(ix + 1, iy) - getMy(ix - 1, iy)) / (2 * dx);
-            } else if (ix === 0) {
-                dmyDx = (getMy(1, iy) - getMy(0, iy)) / dx;
-            } else {
-                dmyDx = (getMy(Nx - 1, iy) - getMy(Nx - 2, iy)) / dx;
+            const dmyDx = derivX(iy, ix, 1);
+            const dmxDy = derivY(ix, iy, 0);
+            let effCurl = dmyDx - dmxDy;
+            if (cleanTiltDeg !== 0) {
+                const dmzDx = derivX(iy, ix, 2);
+                effCurl = dmyDx - invCos2Beta * dmxDy - dmzDx * tanBeta;
             }
-
-            let dmxDy: number;
-            if (periodic && Ny >= 5) {
-                dmxDy =
-                    (-getMx(ix, wrapY(iy + 2)) +
-                        8 * getMx(ix, wrapY(iy + 1)) -
-                        8 * getMx(ix, wrapY(iy - 1)) +
-                        getMx(ix, wrapY(iy - 2))) /
-                    (12 * dy);
-            } else if (iy >= 2 && iy <= Ny - 3) {
-                dmxDy =
-                    (-getMx(ix, iy + 2) +
-                        8 * getMx(ix, iy + 1) -
-                        8 * getMx(ix, iy - 1) +
-                        getMx(ix, iy - 2)) /
-                    (12 * dy);
-            } else if (iy >= 1 && iy <= Ny - 2) {
-                dmxDy = (getMx(ix, iy + 1) - getMx(ix, iy - 1)) / (2 * dy);
-            } else if (iy === 0) {
-                dmxDy = (getMx(ix, 1) - getMx(ix, 0)) / dy;
-            } else {
-                dmxDy = (getMx(ix, Ny - 1) - getMx(ix, Ny - 2)) / dy;
-            }
-
-            const curlZ = dmyDx - dmxDy;
-            const cleanCurl = Number.isFinite(curlZ) ? normalizeZero(curlZ) : 0;
-            curlField[ix * Ny + iy] = cleanCurl;
+            const cleanCurl = Number.isFinite(effCurl) ? normalizeZero(effCurl) : 0;
+            sampleCurlField[ix * Ny + iy] = cleanCurl;
             const absC = Math.abs(cleanCurl);
-            if (absC > maxAbsCurl) {
-                maxAbsCurl = absC;
+            if (absC > maxAbsSampleCurl) {
+                maxAbsSampleCurl = absC;
+            }
+        }
+    }
+
+    let curlField = sampleCurlField;
+    let maxAbsCurl = maxAbsSampleCurl;
+
+    if (cleanTiltDeg !== 0) {
+        curlField = new Float64Array(Nx * Ny);
+        maxAbsCurl = 0;
+        const halfNyMinus1 = 0.5 * (Ny - 1);
+        for (let iyDet = 0; iyDet < Ny; iyDet++) {
+            const uY = halfNyMinus1 + (iyDet - halfNyMinus1) / cosBeta;
+            if (periodic) {
+                const wrapped = ((uY % Ny) + Ny) % Ny;
+                const j0 = Math.floor(wrapped) % Ny;
+                const j1 = (j0 + 1) % Ny;
+                const frac = wrapped - Math.floor(wrapped);
+                const w0 = 1 - frac;
+                for (let ix = 0; ix < Nx; ix++) {
+                    const base = ix * Ny;
+                    const interp =
+                        w0 * (sampleCurlField[base + j0] ?? 0) +
+                        frac * (sampleCurlField[base + j1] ?? 0);
+                    const cleanVal = Number.isFinite(interp) ? normalizeZero(interp) : 0;
+                    curlField[base + iyDet] = cleanVal;
+                    const absC = Math.abs(cleanVal);
+                    if (absC > maxAbsCurl) {
+                        maxAbsCurl = absC;
+                    }
+                }
+            } else if (uY >= 0 && uY <= Ny - 1) {
+                const j0 = Math.min(Ny - 1, Math.floor(uY));
+                const j1 = Math.min(Ny - 1, j0 + 1);
+                const frac = uY - j0;
+                const w0 = 1 - frac;
+                for (let ix = 0; ix < Nx; ix++) {
+                    const base = ix * Ny;
+                    const interp =
+                        w0 * (sampleCurlField[base + j0] ?? 0) +
+                        frac * (sampleCurlField[base + j1] ?? 0);
+                    const cleanVal = Number.isFinite(interp) ? normalizeZero(interp) : 0;
+                    curlField[base + iyDet] = cleanVal;
+                    const absC = Math.abs(cleanVal);
+                    if (absC > maxAbsCurl) {
+                        maxAbsCurl = absC;
+                    }
+                }
             }
         }
     }
@@ -256,9 +371,17 @@ export function computeFresnelLtemRgbaBuffer(
         for (let col = 0; col < Nx; col++) {
             const ix = col;
             const cVal = curlField[ix * Ny + iy] ?? 0;
-            // Weak-phase Fresnel contrast: Delta I / I_0 ~ -Delta_f * (curl m_perp)_z
+            // Weak-phase Fresnel contrast: Delta I / I_0 ~ -Delta_f * C_eff(X, Y; beta)
             const normalized = Math.tanh((-defocusSign * cVal * 1.4) / normScale);
-            const gray = Math.min(255, Math.max(0, Math.round(128 + 118 * normalized)));
+            // Symmetric rounding around mid-gray 128 prevents JS Math.round(-0.5) === -0 tie asymmetry
+            const scaledDelta = 118 * normalized;
+            const signedOffset =
+                scaledDelta === 0
+                    ? 0
+                    : scaledDelta > 0
+                      ? Math.round(scaledDelta)
+                      : -Math.round(-scaledDelta);
+            const gray = Math.min(255, Math.max(0, 128 + signedOffset));
             const dev = Math.abs(gray - 128);
             if (dev > maxDev) {
                 maxDev = dev;
@@ -272,11 +395,14 @@ export function computeFresnelLtemRgbaBuffer(
     }
 
     return {
+        valid: true,
         width: Nx,
         height: Ny,
         data,
         maxAbsCurlZ: normalizeZero(maxAbsCurl),
         maxGrayDeviation: maxDev,
+        effectiveTiltDeg: cleanTiltDeg,
+        foreshorteningCosBeta: cosBeta,
     };
 }
 
@@ -591,6 +717,13 @@ function tryBlitRgbaBufferToContext(
         scratchCtx.putImageData(imgData, 0, 0);
         if ('imageSmoothingEnabled' in ctx || !Object.isFrozen(ctx)) {
             ctx.imageSmoothingEnabled = false;
+            const vendorCtx = ctx as unknown as Record<string, unknown>;
+            if ('webkitImageSmoothingEnabled' in vendorCtx) {
+                vendorCtx.webkitImageSmoothingEnabled = false;
+            }
+            if ('mozImageSmoothingEnabled' in vendorCtx) {
+                vendorCtx.mozImageSmoothingEnabled = false;
+            }
         }
         ctx.drawImage(surface, 0, 0, cssWidth, cssHeight);
         return true;
@@ -768,7 +901,12 @@ export function paintFresnelLtemCanvas(
     canvas: CanvasElementLike,
     grid: SpinTextureSampledGrid,
     options: PaintCanvasOptions & FresnelLtemBufferOptions,
-): PaintCanvasMetrics & { readonly maxAbsCurlZ: number; readonly maxGrayDeviation: number } {
+): PaintCanvasMetrics & {
+    readonly maxAbsCurlZ: number;
+    readonly maxGrayDeviation: number;
+    readonly effectiveTiltDeg: number;
+    readonly foreshorteningCosBeta: number;
+} {
     const cssW = Math.max(1, Math.round(options.cssWidth));
     const cssH = Math.max(1, Math.round(options.cssHeight));
     const { ctx, dpr, backingWidth, backingHeight } = configureHiDpiCanvas(
@@ -790,10 +928,28 @@ export function paintFresnelLtemCanvas(
             quiverArrowCount: 0,
             maxAbsCurlZ: 0,
             maxGrayDeviation: 0,
+            effectiveTiltDeg: 0,
+            foreshorteningCosBeta: 1,
         };
     }
 
     const ltem = computeFresnelLtemRgbaBuffer(grid, options);
+    if (!ltem.valid) {
+        return {
+            painted: false,
+            blitMode: 'none',
+            cssWidth: cssW,
+            cssHeight: cssH,
+            backingWidth,
+            backingHeight,
+            appliedDpr: dpr,
+            quiverArrowCount: 0,
+            maxAbsCurlZ: 0,
+            maxGrayDeviation: 0,
+            effectiveTiltDeg: 0,
+            foreshorteningCosBeta: 1,
+        };
+    }
     const blitMode = renderRgbaSurface(ctx, ltem, cssW, cssH, options.createScratchSurface);
 
     return {
@@ -807,5 +963,7 @@ export function paintFresnelLtemCanvas(
         quiverArrowCount: 0,
         maxAbsCurlZ: ltem.maxAbsCurlZ,
         maxGrayDeviation: ltem.maxGrayDeviation,
+        effectiveTiltDeg: ltem.effectiveTiltDeg,
+        foreshorteningCosBeta: ltem.foreshorteningCosBeta,
     };
 }

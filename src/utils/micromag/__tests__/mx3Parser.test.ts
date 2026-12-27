@@ -1401,4 +1401,186 @@ describe('Adversarial Security, Prototype-Collision, Deep-Nesting & Stage 1 Mult
         assert.equal(underflowAdvisor.valid, false);
         assert.equal(underflowAdvisor.suggestion, null);
     });
+
+    it('supports MuMax3 OVF/solver constants, outputFormat = OVF1_TEXT, dynamic sinc B_ext extraction, and full Chinese diagnostics', () => {
+        // 1. Real-world MuMax3 script with outputFormat = OVF1_TEXT, SnapshotFormat, FilenameFormat,
+        //    SetSolver(HEUN), FIXEDLAYER_TOP, TableAutoSave, Save, AutoSave, Snapshot, and sinc B_ext
+        const fullScript = [
+            'SetGridsize(128, 128, 1)',
+            'SetCellsize(2e-9, 2e-9, 0.8e-9)',
+            'Msat = 580e3',
+            'Aex = 15e-12',
+            'Ku1 = 800e3',
+            'AnisU = vector(0, 0, 1)',
+            'Dind = 3.0e-3',
+            'alpha = 0.02',
+            'Temp = 300',
+            'FixDt = 1e-14',
+            'SetSolver(HEUN)',
+            'FixedLayerPosition = FIXEDLAYER_TOP',
+            'FixedLayer = vector(0, -1, 0)',
+            'FreeLayerThickness = 0.8e-9',
+            'Lambda = 1',
+            'Pol = 0.08',
+            'EpsilonPrime = 0.0016',
+            'DisableZhangLiTorque = true',
+            'J = vector(0, 0, 1.5e11)',
+            'outputFormat = OVF1_TEXT',
+            'OVFFormat = OVF2_BINARY',
+            'SnapshotFormat = "png"',
+            'FilenameFormat = "%s_%06d"',
+            'TableAdd(E_total)',
+            'TableAdd(ext_topologicalcharge)',
+            'B_rf := 2e-3',
+            'f_cut := 35e9',
+            't0 := 300e-12',
+            'B_ext = vector(0.05, B_rf * sinc(2 * pi * f_cut * (t - t0)), -0.12)',
+            'TableAutoSave(5e-12)',
+            'AutoSave(m, 100e-12)',
+            'Snapshot(m)',
+            'Save(m)',
+            'Run(6e-9)',
+        ].join('\n');
+
+        const rep = analyzeMx3Script(fullScript);
+        assertNoNonFiniteAnywhere(rep);
+        assert.equal(
+            rep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+            `Expected zero MX3_PARSE_ERROR on outputFormat = OVF1_TEXT & sinc B_ext, got: ${rep.diagnostics
+                .map((d) => d.message)
+                .join(' | ')}`,
+        );
+        assert.equal(rep.counts.error, 0);
+        assert.equal(rep.parseResult.extracted.SetSolver?.value, 2);
+        assert.equal(rep.parseResult.extracted.FixedLayerPosition?.value, 'FIXEDLAYER_TOP');
+        assert.deepEqual(rep.parseResult.extracted.J?.value, [0, 0, 1.5e11]);
+        assert.equal(rep.parseResult.extracted.tableAutoSaveDt?.value, 5e-12);
+        assert.equal(rep.parseResult.extracted.runDuration?.value, 6e-9);
+
+        const dyn = rep.parseResult.extracted.dynamicExcitation;
+        assert.notEqual(dyn, undefined);
+        assert.equal(dyn?.kind, 'sinc');
+        assert.deepEqual(dyn?.staticBias, [0.05, 0, -0.12]);
+        assertApprox(dyn?.rfAmplitude, 2e-3, 1e-12, 'B_rf');
+        assertApprox(dyn?.fMaxHz, 35e9, 1e-9, 'f_max');
+        assertApprox(dyn?.t0Sec, 300e-12, 1e-9, 't_0');
+
+        // 2. All OVF & solver built-in constants evaluate cleanly without unresolved-identifier errors
+        for (const [expr, expected] of [
+            ['OVF1_BINARY', 1],
+            ['OVF1_TEXT', 2],
+            ['OVF2_BINARY', 3],
+            ['OVF2_TEXT', 4],
+            ['FIXEDLAYER_TOP', 1],
+            ['FIXEDLAYER_BOTTOM', 2],
+            ['EULER', 1],
+            ['HEUN', 2],
+            ['RK23', 3],
+            ['RK4', 4],
+            ['RK45', 5],
+            ['DORMANDPRINCE', 5],
+            ['RK56', 6],
+        ] as const) {
+            const ev = evaluateMx3Arithmetic(expr);
+            assert.equal(ev.ok, true, `Expected built-in '${expr}' to resolve`);
+            assert.equal(ev.value, expected);
+        }
+
+        // Genuine typo on outputFormat or B_ext still emits MX3_PARSE_ERROR
+        const badFmtRep = analyzeMx3Script('Msat = 800e3\nAex = 13e-12\noutputFormat = OVF99_BOGUS');
+        assert.equal(
+            badFmtRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR' && d.line === 3),
+            true,
+        );
+        const badBextRep = analyzeMx3Script(
+            'Msat = 800e3\nAex = 13e-12\nB_ext = vector(0, bogusAmp * sinc(2*pi*10e9*t), 0)',
+        );
+        assert.equal(
+            badBextRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR' && d.line === 3),
+            true,
+        );
+
+        // 3. Verify every diagnostic item carries non-empty Chinese messageZh & remediationZh containing CJK characters
+        const pitfallScript = [
+            'SetGridsize(137, 128, 1)',
+            'SetCellsize(9e-9, 9e-9, 1e-9)',
+            'Msat = 900e3',
+            'Aex = 11e-12',
+            'Ku1 = 1.1e6',
+            'Dind = 2e-3',
+            'Dbulk = 1e-3',
+            'alpha = 0',
+            'Temp = 300',
+            'B_ext = vector(0, 0, 120)',
+            'DefRegion(300, circle(50e-9))',
+            'x := unknownIdent',
+            'for i := 0; i < 3; i++ { Run(1e-12) }',
+        ].join('\n');
+        const pitfallRep = analyzeMx3Script(pitfallScript);
+        assert.ok(pitfallRep.diagnostics.length >= 8);
+        for (const d of pitfallRep.diagnostics) {
+            assert.equal(typeof d.messageZh, 'string');
+            assert.equal(typeof d.remediationZh, 'string');
+            assert.ok(
+                /[\u4e00-\u9fff]/.test(d.messageZh),
+                `Expected Chinese characters in messageZh for ${d.code}, got: ${d.messageZh}`,
+            );
+            assert.ok(
+                /[\u4e00-\u9fff]/.test(d.remediationZh),
+                `Expected Chinese characters in remediationZh for ${d.code}, got: ${d.remediationZh}`,
+            );
+            assert.equal(d.messageZh.includes('Line '), false);
+            assert.equal(d.messageZh.includes('Unresolved identifier'), false);
+        }
+        assert.equal(pitfallRep.assumedDefaults.length, pitfallRep.assumedDefaultsZh.length);
+        for (const zhNote of pitfallRep.assumedDefaultsZh) {
+            assert.ok(/[\u4e00-\u9fff]/.test(zhNote));
+        }
+        // 4. Unified SetMesh(Nx, Ny, Nz, dx, dy, dz, Rx, Ry, Rz), SnapshotAs, and FilenameFormat string concatenation
+        const setMeshScript = [
+            'SetMesh(128, 64, 1, 2e-9, 2e-9, 0.8e-9, 4, 4, 0)',
+            'Msat = 580e3',
+            'Aex = 15e-12',
+            'MinimizerStop = 1e-6',
+            'DemagAccuracy = 6',
+            'FilenameFormat = "run_" + Sprint(1) + "_%06d"',
+            'SnapshotAs(m, "init.png")',
+        ].join('\n');
+        const setMeshRep = analyzeMx3Script(setMeshScript);
+        assertNoNonFiniteAnywhere(setMeshRep);
+        assert.equal(
+            setMeshRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+        );
+        assert.deepEqual(setMeshRep.parseResult.extracted.grid, {
+            Nx: 128,
+            Ny: 64,
+            Nz: 1,
+            line: 1,
+        });
+        assert.deepEqual(setMeshRep.parseResult.extracted.cellSize, {
+            dx: 2e-9,
+            dy: 2e-9,
+            dz: 0.8e-9,
+            line: 1,
+        });
+        assert.deepEqual(setMeshRep.parseResult.extracted.pbc, {
+            rx: 4,
+            ry: 4,
+            rz: 0,
+            line: 1,
+        });
+
+        // Malformed SetMesh arity or unresolved identifier in FilenameFormat concatenation still fails closed with Chinese diagnostics
+        const badSetMeshRep = analyzeMx3Script(
+            'SetMesh(128, 64, 1)\nFilenameFormat = "run_" + bogusUnresolved\nMsat = 580e3\nAex = 15e-12',
+        );
+        const setMeshErrs = badSetMeshRep.diagnostics.filter((d) => d.code === 'MX3_PARSE_ERROR');
+        assert.equal(setMeshErrs.length, 2);
+        for (const errDiag of setMeshErrs) {
+            assert.ok(/[\u4e00-\u9fff]/.test(errDiag.messageZh));
+            assert.equal(errDiag.messageZh.includes('Line '), false);
+        }
+    });
 });

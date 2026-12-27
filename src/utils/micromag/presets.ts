@@ -164,17 +164,25 @@ export function getMaterialPreset(id: MaterialPresetId): MaterialPreset {
 }
 
 export {
+    FEATURED_MATERIALS_EXPLORER_PRESETS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_IDS,
+    FEATURED_MATERIALS_EXPLORER_PRESET_LIST,
     MATERIALS_EXPLORER_PRESETS,
     MATERIALS_EXPLORER_PRESET_LIST,
     MATERIALS_EXPLORER_REGIMES,
     MATERIALS_EXPLORER_REGIME_IDS,
     MATERIALS_EXPLORER_REGIME_LIST,
+    TOTAL_MATERIALS_EXPLORER_PRESET_COUNT,
+    buildFeaturedPresetPatch,
     buildPartialPresetPatch,
     evaluateMaterialsExplorerParameters,
     evaluateMaterialsExplorerPreset,
+    getFeaturedMaterialsExplorerPreset,
     getMaterialsExplorerPreset,
     getMaterialsExplorerPresetsByRegime,
     getMaterialsExplorerRegime,
+    isFeaturedMaterialsExplorerPresetId,
     resolvePresetCoreStaticInput,
     resolvePresetMx3MaterialInput,
+    type FeaturedMaterialsExplorerPresetId,
 } from './materialsExplorer.ts';
