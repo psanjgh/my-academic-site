@@ -219,6 +219,16 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                 },
             );
         }
+    }, [committedTopo, showQuiver]);
+
+    // Decoupled Fresnel L-TEM canvas effect: tilting beta or toggling defocus never repaints spinCanvasRef
+    useEffect(() => {
+        const grid = committedTopo?.sampledGrid;
+        if (!grid || !grid.valid) {
+            setLtemMetrics(null);
+            return;
+        }
+        const fitted = computeFitted2DFrame(grid.Lx, grid.Ly, CANVAS_CSS_SIZE);
         if (ltemCanvasRef.current) {
             const res = paintFresnelLtemCanvas(
                 ltemCanvasRef.current as unknown as CanvasElementLike,
@@ -243,7 +253,6 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
         }
     }, [
         committedTopo,
-        showQuiver,
         defocusSign,
         ltemTiltDeg,
         committedR,
@@ -433,8 +442,8 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                         />
                     </span>
                     <Bi
-                        en="The 2D spin texture and Fresnel L-TEM image are generated from an ideal analytical ansatz reference model (for mesh discretization check and L-TEM contrast reference), not a real-time micromagnetic equilibrium simulation of the material parameters."
-                        zh="此处二维自旋织构与 Fresnel L-TEM 图像由理想解析拟设参考模型（Analytical Ansatz）生成，仅供网格离散化检验与洛伦兹电镜散焦衬度对照，并非基于左侧材料参数的实时微磁学平衡态数值模拟。"
+                        en="The 2D spin texture and Fresnel L-TEM image are generated from an ideal analytical ansatz reference model (for mesh discretization check and L-TEM contrast reference), not a real-time micromagnetic equilibrium simulation of the core material parameters."
+                        zh="此处二维自旋织构与 Fresnel L-TEM 图像由理想解析拟设参考模型（Analytical Ansatz）生成，仅供网格离散化检验与洛伦兹电镜散焦衬度对照，并非基于核心材料参数的实时微磁学平衡态数值模拟。"
                     />
                 </div>
 

@@ -72,6 +72,7 @@ export {
     createNumericFieldController,
     flipDraftStringSign,
     formatDisplayNumber,
+    formatSiScientificNumber,
     formatUnitOptionLabel,
     getFieldInputAttributes,
     isDimensionlessFieldSpec,
@@ -307,3 +308,23 @@ export {
     type SolverPromotionReadiness,
     type StoreSvgPlotBuilders,
 } from './store.ts';
+
+// 9. Reserved Architecture-Only HPC Throughput & GPU Working-Set Extension Contract (Zero UI Surface)
+export {
+    computeMuMax3DemagFftPadding,
+    getRegisteredHpcEstimatorProvider,
+    registerHpcEstimatorProvider,
+    type HpcActivePhysicsWorkload,
+    type HpcBackendVendor,
+    type HpcCacheResidenceRegime,
+    type HpcDemagPaddingDescriptor,
+    type HpcEstimationResult,
+    type HpcFftPrimeRadixTier,
+    type HpcGpuArchitectureProfile,
+    type HpcPerformanceEstimatorProvider,
+    type HpcScaleCeilingAdvisory,
+    type HpcScaleCeilingCode,
+    type HpcSolverStepperId,
+    type HpcThroughputQuantileEstimate,
+    type HpcWorkingSetTierBreakdown,
+} from './hpcExtension.ts';

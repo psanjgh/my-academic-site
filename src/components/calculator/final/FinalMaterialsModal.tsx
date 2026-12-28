@@ -24,7 +24,10 @@ import {
 } from '../../../utils/calculator/lazyEngines.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type { BilingualCopy } from '../../../utils/calculator/types.ts';
-import { formatDisplayNumber } from '../../../utils/calculator/units.ts';
+import {
+    formatDisplayNumber,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
 import type {
     MaterialsExplorerParameterKey,
     MaterialsExplorerPreset,
@@ -669,8 +672,9 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                                                                     <td class="px-2 py-1 cf-tabular whitespace-nowrap">
                                                                         {val !== null ? (
                                                                             <>
-                                                                                {formatDisplayNumber(
+                                                                                {formatSiScientificNumber(
                                                                                     val,
+                                                                                    5,
                                                                                 )}{' '}
                                                                                 {u ? (
                                                                                     <ChemUnit

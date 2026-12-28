@@ -1,0 +1,614 @@
+/**
+ * Sub-Module: Local MuMax3 (`.mx3`) Static Parser, 19-Code Bilingual Physics Audit
+ * & One-Click 7-Smooth Guided Mesh Repair (`src/components/calculator/final/SubLabMx3Audit.tsx`).
+ *
+ * Zero `U+2014` em-dashes, zero viewport-dependent directional wording, zero raw ASCII math leaks.
+ */
+
+import type { JSX } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
+import { downloadBlobSafe } from '../../../utils/calculator/exporters.ts';
+import {
+    analyzeMx3ScriptAsync,
+    applyGuidedMeshRepairToScript,
+} from '../../../utils/calculator/lazyEngines.ts';
+import { localeSignal } from '../../../utils/calculator/runtime.ts';
+import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
+import type {
+    BilingualCopy,
+    CalculatorFieldKey,
+} from '../../../utils/calculator/types.ts';
+import type {
+    Mx3DiagnosticSeverity,
+    Mx3DiagnosticsReport,
+} from '../../../utils/micromag/diagnostics.ts';
+import type { DemagMode } from '../../../utils/micromag/types.ts';
+import {
+    BTN_PRIMARY,
+    BTN_SMALL,
+    BTN_SMALL_PRIMARY,
+    FinalCopyButton,
+    FinalPill,
+    ZeroAssumptionGateBanner,
+} from './FinalPrimitives.tsx';
+import { RichBiProse } from './MathTokens.tsx';
+import {
+    applyExtractedMx3ToStore,
+    type FinalDisclosureMode,
+    type Mx3ImportedState,
+} from './finalTypes.ts';
+
+export interface SubLabMx3AuditProps {
+    readonly store: CalculatorStore;
+    readonly disclosureMode: FinalDisclosureMode;
+    readonly importedMx3State: Mx3ImportedState | null;
+    readonly onJumpToField?: (fieldKey: CalculatorFieldKey) => void;
+}
+
+const SEVERITY_LABEL: Readonly<Record<Mx3DiagnosticSeverity, BilingualCopy>> = Object.freeze({
+    error: biCopy('ERROR', '错误'),
+    warning: biCopy('WARNING', '警告'),
+    info: biCopy('INFO', '提示'),
+});
+
+const AUDIT_DEMAG_LABEL: Readonly<Record<DemagMode, BilingualCopy>> = Object.freeze({
+    'thin-film': biCopy('Thin-Film', '二维无限薄膜'),
+    'aharoni-prism': biCopy('3D Prism', '三维矩形棱柱'),
+});
+
+const SAMPLE_MX3_WITH_ISSUES = `// Sample Pt/Co chiral thin-film MuMax3 script (contains intentional audit findings)
+Nx := 250
+Ny := 250
+Nz := 1
+SetGridsize(Nx, Ny, Nz)
+SetCellsize(2.5e-9, 2.5e-9, 0.6e-9)
+
+Msat = 580e3
+Aex = 15e-12
+Ku1 = 800e3
+anisU = vector(0, 0, 1)
+Dind = 3.5e-3
+alpha = 0.3
+outputFormat = OVF1_TEXT
+
+Temp = 300
+B_ext = vector(0, 0, 50)
+Run(1e-9)
+`;
+
+type Mx3EditorSourceMode = 'live' | 'imported' | 'demo' | 'manual';
+
+export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
+    const { store, disclosureMode, importedMx3State, onJumpToField } = props;
+    const isAdvanced = disclosureMode === 'advanced';
+    const locale = localeSignal.value;
+
+    const [sourceMode, setSourceMode] = useState<Mx3EditorSourceMode>(() =>
+        importedMx3State && importedMx3State.script.trim().length > 0 ? 'imported' : 'live',
+    );
+    const [mx3Script, setMx3Script] = useState(() => importedMx3State?.script || '');
+    const [auditDemag, setAuditDemag] = useState<DemagMode>(() => store.demagMode.value);
+    const [auditReport, setAuditReport] = useState<Mx3DiagnosticsReport | null>(
+        () => importedMx3State?.report ?? null,
+    );
+    const [auditBusy, setAuditBusy] = useState(false);
+    const [repairNotice, setRepairNotice] = useState<BilingualCopy | null>(null);
+    const [syncedCountNotice, setSyncedCountNotice] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (importedMx3State && importedMx3State.script.trim().length > 0) {
+            setSourceMode('imported');
+            setMx3Script(importedMx3State.script);
+            if (importedMx3State.report) {
+                setAuditReport(importedMx3State.report);
+            }
+        }
+    }, [importedMx3State]);
+
+    const mx3Ready = store.promotionReadiness.mx3Codegen.value.ready;
+    const livePlotsSig = store.plotsStaleGuard.liveSignature.value;
+    const nx = store.fields.Nx.siValue.value;
+    const ny = store.fields.Ny.siValue.value;
+    const nz = store.fields.Nz.siValue.value;
+    const dy = store.fields.dy.siValue.value;
+    const dz = store.fields.dz.siValue.value;
+    const alpha = store.fields.alpha.siValue.value;
+    const enSot = store.enableSot.value;
+    const enZl = store.enableZhangLi.value;
+    const storeDemag = store.demagMode.value;
+
+    useEffect(() => {
+        if (sourceMode !== 'live') return;
+        let cancelled = false;
+        setAuditDemag(storeDemag);
+        if (!mx3Ready) {
+            setMx3Script('');
+            setAuditReport(null);
+            return;
+        }
+        setAuditBusy(true);
+        void store
+            .exportMx3ScriptAsync()
+            .then(async (exp) => {
+                if (cancelled) return;
+                if (!exp || !exp.valid) {
+                    setMx3Script('');
+                    setAuditReport(null);
+                    return;
+                }
+                setMx3Script(exp.script);
+                const rep = await analyzeMx3ScriptAsync(exp.script, {
+                    demagMode: storeDemag,
+                });
+                if (!cancelled) {
+                    setAuditReport(rep);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (!cancelled) {
+                    setAuditBusy(false);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        sourceMode,
+        store,
+        mx3Ready,
+        livePlotsSig,
+        nx,
+        ny,
+        nz,
+        dy,
+        dz,
+        alpha,
+        enSot,
+        enZl,
+        storeDemag,
+    ]);
+
+    const handleAnalyzeMx3 = async (scriptOverride?: string): Promise<void> => {
+        const target = scriptOverride ?? mx3Script;
+        if (!target.trim()) return;
+        setAuditBusy(true);
+        setRepairNotice(null);
+        setSyncedCountNotice(null);
+        try {
+            const rep = await analyzeMx3ScriptAsync(target, { demagMode: auditDemag });
+            setAuditReport(rep);
+        } finally {
+            setAuditBusy(false);
+        }
+    };
+
+    const handleLoadLiveMx3 = async (): Promise<void> => {
+        setSourceMode('live');
+        setRepairNotice(null);
+        setSyncedCountNotice(null);
+        const exp = await store.exportMx3ScriptAsync();
+        if (exp && exp.valid) {
+            setMx3Script(exp.script);
+            await handleAnalyzeMx3(exp.script);
+        }
+    };
+
+    const handleLoadFaultyDemo = (): void => {
+        setSourceMode('demo');
+        setMx3Script(SAMPLE_MX3_WITH_ISSUES);
+        void handleAnalyzeMx3(SAMPLE_MX3_WITH_ISSUES);
+    };
+
+    const handleRepairMx3InPlace = async (): Promise<void> => {
+        if (!auditReport) return;
+        const repaired = applyGuidedMeshRepairToScript(mx3Script, auditReport);
+        if (repaired.repaired) {
+            if (sourceMode === 'live') {
+                setSourceMode('manual');
+            }
+            setMx3Script(repaired.script);
+            const gLocEn =
+                repaired.replacedGridLine !== null
+                    ? `line ${repaired.replacedGridLine}`
+                    : 'prepended';
+            const cLocEn =
+                repaired.replacedCellLine !== null
+                    ? `line ${repaired.replacedCellLine}`
+                    : 'prepended';
+            const gLocZh =
+                repaired.replacedGridLine !== null
+                    ? `第 ${repaired.replacedGridLine} 行`
+                    : '头部插入';
+            const cLocZh =
+                repaired.replacedCellLine !== null
+                    ? `第 ${repaired.replacedCellLine} 行`
+                    : '头部插入';
+            setRepairNotice(
+                biCopy(
+                    `Repaired SetGridsize (${gLocEn}) & SetCellsize (${cLocEn}).`,
+                    `已原地修复 SetGridsize (${gLocZh}) 与 SetCellsize (${cLocZh})。`,
+                ),
+            );
+            await handleAnalyzeMx3(repaired.script);
+        }
+    };
+
+    const editorPlaceholder = pickBilingual(
+        biCopy(
+            '// Complete the physics convention prompt to audit the live preset .mx3 script, paste any custom .mx3 script here, or select "Load Audit Demo".',
+            '// 请先完成零假设物理约定确认以自动审计当前预设生成的 .mx3 脚本，也可直接在此粘贴任意 .mx3 脚本或点击“载入含缺陷示例”。',
+        ),
+        locale,
+    );
+
+    return (
+        <section
+            id="cf-subpanel-mx3-audit"
+            role="tabpanel"
+            aria-labelledby="cf-subtab-mx3-audit"
+            class="border border-border rounded bg-background overflow-hidden min-w-0"
+        >
+            <div class="px-3.5 py-2.5 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                    <h2 class="cf-section-title m-0 text-foreground">
+                        <Bi
+                            en="Local MuMax3 (.mx3) Static Audit & One-Click Guided Mesh Repair"
+                            zh="本地 MuMax3 (.mx3) 静态语法解析、19 类物理诊断与一键网格修复"
+                        />
+                    </h2>
+                    <div class="cf-sublabel text-text-muted">
+                        <Bi
+                            en="100% browser-local static syntax & physics audit (zero code execution). Syncs live calculator scripts or audits pasted/dropped .mx3 files."
+                            zh="纯浏览器本地静态语法与物理审计（零动态执行），自动同步当前计算器脚本或审计粘贴/拖入的本地 .mx3 文件。"
+                        />
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button
+                        type="button"
+                        data-action="pull-live-mx3"
+                        onClick={() => {
+                            void handleLoadLiveMx3();
+                        }}
+                        class={sourceMode === 'live' ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                    >
+                        <Bi en="Live Calculator .mx3" zh="当前计算器 .mx3" />
+                    </button>
+                    <button
+                        type="button"
+                        data-action="load-mx3-demo"
+                        onClick={handleLoadFaultyDemo}
+                        class={sourceMode === 'demo' ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                    >
+                        <Bi en="Load Audit Demo" zh="载入含缺陷示例" />
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-3.5 space-y-3.5 min-w-0">
+                {sourceMode === 'live' ? (
+                    <ZeroAssumptionGateBanner
+                        store={store}
+                        target="mx3Codegen"
+                        targetLabel={biCopy(
+                            'Live Calculator .mx3 Audit',
+                            '当前材料参数 .mx3 静态审计',
+                        )}
+                        onJumpToField={onJumpToField}
+                    />
+                ) : null}
+
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    <div class="xl:col-span-6 space-y-2.5 min-w-0">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            {isAdvanced ? (
+                                <div class="flex items-center gap-1">
+                                    {(['thin-film', 'aharoni-prism'] as const).map((dm) => (
+                                        <button
+                                            key={dm}
+                                            type="button"
+                                            aria-pressed={auditDemag === dm ? 'true' : 'false'}
+                                            onClick={() => setAuditDemag(dm)}
+                                            class={
+                                                auditDemag === dm ? BTN_SMALL_PRIMARY : BTN_SMALL
+                                            }
+                                        >
+                                            <Bi text={AUDIT_DEMAG_LABEL[dm]} />
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : (
+                                <span class="text-xs text-text-muted">
+                                    {sourceMode === 'live' ? (
+                                        <Bi
+                                            en="Live Calculator .mx3 Source"
+                                            zh="当前计算器 .mx3 脚本"
+                                        />
+                                    ) : sourceMode === 'demo' ? (
+                                        <Bi
+                                            en="Intentional-Defect Demo Script"
+                                            zh="含典型缺陷的教学示例脚本"
+                                        />
+                                    ) : (
+                                        <Bi en=".mx3 Script Source" zh=".mx3 脚本源码" />
+                                    )}
+                                </span>
+                            )}
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <FinalCopyButton copyText={mx3Script} />
+                                <button
+                                    type="button"
+                                    disabled={!mx3Script.trim()}
+                                    onClick={() =>
+                                        downloadBlobSafe({
+                                            content: mx3Script,
+                                            filename: 'audited_script.mx3',
+                                            mimeType: 'text/plain;charset=utf-8',
+                                        })
+                                    }
+                                    class={BTN_SMALL}
+                                >
+                                    <Bi en="Download .mx3" zh="下载 .mx3" />
+                                </button>
+                                <button
+                                    type="button"
+                                    data-action="analyze-mx3"
+                                    disabled={auditBusy || !mx3Script.trim()}
+                                    onClick={() => {
+                                        void handleAnalyzeMx3();
+                                    }}
+                                    class={BTN_PRIMARY}
+                                >
+                                    <Bi
+                                        en={auditBusy ? 'Auditing...' : 'Analyze .mx3'}
+                                        zh={auditBusy ? '正在审计...' : '执行物理审计'}
+                                    />
+                                </button>
+                            </div>
+                        </div>
+
+                        <textarea
+                            rows={13}
+                            value={mx3Script}
+                            placeholder={editorPlaceholder}
+                            onInput={(e) => {
+                                setSourceMode('manual');
+                                setMx3Script((e.currentTarget as HTMLTextAreaElement).value);
+                            }}
+                            spellcheck={false}
+                            aria-label="MuMax3 script source editor"
+                            class="cf-code w-full min-w-0 border border-border rounded bg-background p-2.5 text-foreground focus:border-accent focus:outline-none"
+                        />
+
+                        {repairNotice ? (
+                            <div class="border border-accent rounded p-2 text-xs text-accent">
+                                <RichBiProse text={repairNotice} />
+                            </div>
+                        ) : null}
+                    </div>
+
+                    <div class="xl:col-span-6 space-y-3 min-w-0">
+                        {!auditReport ? (
+                            <div class="border border-dashed border-border rounded p-6 text-center text-xs text-text-muted">
+                                {sourceMode === 'live' && !mx3Ready ? (
+                                    <Bi
+                                        en="Complete the physics convention prompt (or click 'Load Audit Demo') to run the 19-code MuMax3 physical audit."
+                                        zh="请先完成零假设物理约定确认（或点击“载入含缺陷示例”）以运行 19 类 MuMax3 物理审计。"
+                                    />
+                                ) : (
+                                    <Bi
+                                        en="Click 'Analyze .mx3' to run the 19-code discretization, thermal, and spintronics diagnostics."
+                                        zh="点击“执行物理审计”运行 19 类网格离散、随机热涨落与自旋力矩寄存器诊断。"
+                                    />
+                                )}
+                            </div>
+                        ) : (
+                            <>
+                                <div class="border border-border rounded p-2.5 flex items-center justify-between gap-2 flex-wrap">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <FinalPill
+                                            tone={auditReport.counts.error > 0 ? 'fail' : 'ok'}
+                                        >
+                                            <Bi
+                                                en={`Errors: ${auditReport.counts.error}`}
+                                                zh={`错误: ${auditReport.counts.error}`}
+                                            />
+                                        </FinalPill>
+                                        <FinalPill
+                                            tone={auditReport.counts.warning > 0 ? 'warn' : 'ok'}
+                                        >
+                                            <Bi
+                                                en={`Warnings: ${auditReport.counts.warning}`}
+                                                zh={`警告: ${auditReport.counts.warning}`}
+                                            />
+                                        </FinalPill>
+                                        <FinalPill tone="muted">
+                                            <Bi
+                                                en={`Info: ${auditReport.counts.info}`}
+                                                zh={`提示: ${auditReport.counts.info}`}
+                                            />
+                                        </FinalPill>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        {syncedCountNotice !== null ? (
+                                            <span class="text-xs text-accent">
+                                                <Bi
+                                                    en={`Synced ${syncedCountNotice} item(s)`}
+                                                    zh={`已同步 ${syncedCountNotice} 组参数`}
+                                                />
+                                            </span>
+                                        ) : null}
+                                        {sourceMode !== 'live' ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const applied = applyExtractedMx3ToStore(
+                                                        store,
+                                                        auditReport,
+                                                    );
+                                                    setSyncedCountNotice(applied.length);
+                                                }}
+                                                class={BTN_SMALL}
+                                            >
+                                                <Bi
+                                                    en="Sync Parameters to Calculator"
+                                                    zh="同步参数至主计算器"
+                                                />
+                                            </button>
+                                        ) : null}
+                                    </div>
+                                </div>
+
+                                {auditReport.guidedMeshAdvisor?.triggered &&
+                                auditReport.guidedMeshAdvisor.suggestion ? (
+                                    <div class="border border-foreground rounded p-3 space-y-2 text-xs">
+                                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                                            <FinalPill tone="warn">
+                                                <Bi
+                                                    en="7-Smooth Mesh Repair Ready"
+                                                    zh="可一键修复为 7-Smooth 安全网格"
+                                                />
+                                            </FinalPill>
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        void handleRepairMx3InPlace();
+                                                    }}
+                                                    class={BTN_SMALL_PRIMARY}
+                                                >
+                                                    <Bi
+                                                        en="Repair .mx3 In-Place"
+                                                        zh="原地修复 .mx3 脚本"
+                                                    />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const sug =
+                                                            auditReport.guidedMeshAdvisor
+                                                                ?.suggestion;
+                                                        if (sug) {
+                                                            store.applyGuidedMeshValues(sug.after, {
+                                                                displaySignificantDigits: 5,
+                                                            });
+                                                        }
+                                                    }}
+                                                    class={BTN_SMALL}
+                                                >
+                                                    <Bi
+                                                        en="Apply Mesh to Calculator"
+                                                        zh="应用网格至主计算器"
+                                                    />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <pre class="cf-code m-0 p-2 border border-border rounded bg-surface overflow-x-auto">
+                                            {auditReport.guidedMeshAdvisor.suggestion.mx3Snippet}
+                                        </pre>
+                                    </div>
+                                ) : null}
+
+                                <div
+                                    data-mx3-diagnostics-list
+                                    class="space-y-2 max-h-[320px] overflow-y-auto pr-1"
+                                >
+                                    {auditReport.diagnostics.length === 0 ? (
+                                        <div class="border border-accent rounded p-3 text-xs text-accent">
+                                            <Bi
+                                                en="Zero physics or discretization findings detected."
+                                                zh="未检出物理参数或网格离散隐患。"
+                                            />
+                                        </div>
+                                    ) : (
+                                        auditReport.diagnostics.map((d, idx) => (
+                                            <div
+                                                key={`${d.code}-${idx}`}
+                                                data-diagnostic-code={d.code}
+                                                class={`rounded p-2.5 space-y-1 text-xs ${
+                                                    d.severity === 'error'
+                                                        ? 'border-2 border-foreground'
+                                                        : d.severity === 'warning'
+                                                          ? 'border border-dashed border-accent'
+                                                          : 'border border-border'
+                                                }`}
+                                            >
+                                                <div class="flex items-center justify-between gap-2 flex-wrap">
+                                                    <FinalPill
+                                                        tone={
+                                                            d.severity === 'error'
+                                                                ? 'fail'
+                                                                : d.severity === 'warning'
+                                                                  ? 'warn'
+                                                                  : 'muted'
+                                                        }
+                                                    >
+                                                        <Bi text={SEVERITY_LABEL[d.severity]} /> ·{' '}
+                                                        {d.code}
+                                                    </FinalPill>
+                                                    {d.line !== null ? (
+                                                        <span class="cf-tabular text-text-muted">
+                                                            <Bi
+                                                                en={`Line ${d.line}`}
+                                                                zh={`第 ${d.line} 行`}
+                                                            />
+                                                        </span>
+                                                    ) : null}
+                                                </div>
+                                                <div class="font-medium text-foreground">
+                                                    <RichBiProse
+                                                        text={biCopy(
+                                                            d.message,
+                                                            d.messageZh ?? d.message,
+                                                        )}
+                                                    />
+                                                </div>
+                                                {d.remediation ? (
+                                                    <div class="cf-sublabel text-text-muted">
+                                                        <RichBiProse
+                                                            text={biCopy(
+                                                                d.remediation,
+                                                                d.remediationZh ?? d.remediation,
+                                                            )}
+                                                        />
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+
+                                {isAdvanced && auditReport.assumedDefaults.length > 0 ? (
+                                    <div class="border border-border rounded bg-surface p-2.5 space-y-1 text-xs">
+                                        <div class="font-medium text-foreground">
+                                            <Bi
+                                                en="Implicit MuMax3 Defaults Assumed:"
+                                                zh="审计过程中按 MuMax3 默认值处理的未显式赋值项："
+                                            />
+                                        </div>
+                                        <ul class="m-0 pl-4 space-y-0.5 text-text-muted">
+                                            {auditReport.assumedDefaults.map((defEn, i) => (
+                                                <li key={i}>
+                                                    <RichBiProse
+                                                        text={biCopy(
+                                                            defEn,
+                                                            auditReport.assumedDefaultsZh?.[i] ??
+                                                                defEn,
+                                                        )}
+                                                    />
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ) : null}
+                            </>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </section>
+    );
+}

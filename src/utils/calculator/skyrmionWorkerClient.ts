@@ -221,7 +221,7 @@ export function createSkyrmionWorkerClient(
                     response: msg,
                 });
             } else {
-                const errText = msg.message || 'Skyrmion variational worker returned an error.';
+                const errText = msg.message || 'Skyrmion variational solver returned an error.';
                 batch(() => {
                     errorSig.value = errText;
                     statusSig.value = 'error';
@@ -241,7 +241,7 @@ export function createSkyrmionWorkerClient(
             inFlightResolve = null;
             inFlightRequestId = null;
             terminateWorkerOnly();
-            const errText = ev?.message || 'Unhandled exception inside skyrmion Web Worker.';
+            const errText = ev?.message || 'Unhandled exception inside skyrmion variational solver.';
             batch(() => {
                 errorSig.value = errText;
                 statusSig.value = 'error';
@@ -311,7 +311,7 @@ export function createSkyrmionWorkerClient(
             try {
                 worker = ensureWorker();
             } catch (err) {
-                const msg = err instanceof Error ? err.message : 'Failed to spawn skyrmion Web Worker.';
+                const msg = err instanceof Error ? err.message : 'Failed to initialize skyrmion variational solver.';
                 batch(() => {
                     errorSig.value = msg;
                     statusSig.value = 'error';

@@ -64,6 +64,7 @@ const jsonLd = structuredData ?? {
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light dark" />
         <link rel="icon" type="image/svg+xml" href={faviconHref} />
         <link rel="preload" as="font" type="font/woff2" href={interLatin400Woff2} crossorigin="anonymous" />
         <meta name="generator" content={Astro.generator} />
@@ -145,35 +146,54 @@ const jsonLd = structuredData ?? {
         }
         <script is:inline>
             function getTheme() {
-                if (typeof localStorage !== "undefined") {
-                    const stored = localStorage.getItem("theme");
-                    if (stored === "dark" || stored === "light") return stored;
-                }
-                return window.matchMedia("(prefers-color-scheme: dark)").matches
+                try {
+                    if (
+                        typeof localStorage !== "undefined" &&
+                        localStorage.getItem("theme-manual") === "true"
+                    ) {
+                        const stored = localStorage.getItem("theme");
+                        if (stored === "dark" || stored === "light") return stored;
+                    }
+                } catch {}
+                return typeof window.matchMedia === "function" &&
+                    window.matchMedia("(prefers-color-scheme: dark)").matches
                     ? "dark"
                     : "light";
             }
 
             function getLocale() {
-                if (typeof localStorage !== "undefined") {
-                    const stored = localStorage.getItem("lang");
-                    if (stored) return stored;
-                }
+                try {
+                    if (typeof localStorage !== "undefined") {
+                        const stored = localStorage.getItem("lang");
+                        if (stored) return stored;
+                    }
+                } catch {}
                 if (typeof navigator !== "undefined" && navigator.language) {
                     return navigator.language.startsWith("zh") ? "zh-CN" : "en";
                 }
                 return "en";
             }
 
+            function applyThemeToDoc(doc, theme) {
+                doc.documentElement.setAttribute("data-theme", theme);
+                doc.documentElement.style.colorScheme = theme;
+            }
+
             function applyPreferences(doc) {
                 const theme = getTheme();
                 const lang = getLocale();
-                doc.documentElement.setAttribute("data-theme", theme);
+                applyThemeToDoc(doc, theme);
                 doc.documentElement.setAttribute("lang", lang);
-                if (typeof localStorage !== "undefined") {
-                    localStorage.setItem("theme", theme);
-                    localStorage.setItem("lang", lang);
-                }
+                try {
+                    if (typeof localStorage !== "undefined") {
+                        if (localStorage.getItem("theme-manual") === "true") {
+                            localStorage.setItem("theme", theme);
+                        } else {
+                            localStorage.removeItem("theme");
+                        }
+                        localStorage.setItem("lang", lang);
+                    }
+                } catch {}
             }
 
             applyPreferences(document);
@@ -182,14 +202,22 @@ const jsonLd = structuredData ?? {
                 applyPreferences(ev.newDocument);
             });
 
-            const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
-            darkModeQuery.addEventListener("change", (e) => {
-                if (localStorage.getItem("theme-manual") !== "true") {
-                    const theme = e.matches ? "dark" : "light";
-                    document.documentElement.setAttribute("data-theme", theme);
-                    localStorage.setItem("theme", theme);
+            if (typeof window.matchMedia === "function") {
+                const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+                const onSchemeChange = (e) => {
+                    let isManual = false;
+                    try {
+                        isManual = localStorage.getItem("theme-manual") === "true";
+                    } catch {}
+                    if (!isManual) {
+                        const theme = e.matches ? "dark" : "light";
+                        applyThemeToDoc(document, theme);
+                    }
+                };
+                if (typeof darkModeQuery.addEventListener === "function") {
+                    darkModeQuery.addEventListener("change", onSchemeChange);
                 }
-            });
+            }
 
             function initControls() {
                 const toggle = document.getElementById("theme-toggle");
@@ -198,9 +226,11 @@ const jsonLd = structuredData ?? {
                     toggle.addEventListener("click", () => {
                         const current = document.documentElement.getAttribute("data-theme");
                         const next = current === "dark" ? "light" : "dark";
-                        document.documentElement.setAttribute("data-theme", next);
-                        localStorage.setItem("theme", next);
-                        localStorage.setItem("theme-manual", "true");
+                        applyThemeToDoc(document, next);
+                        try {
+                            localStorage.setItem("theme", next);
+                            localStorage.setItem("theme-manual", "true");
+                        } catch {}
                     });
                 }
 

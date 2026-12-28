@@ -21,9 +21,9 @@ import type { CoreAdvancedDrawersProps } from './CoreAdvancedDrawers.tsx';
 import type { FinalMaterialsModalProps } from './FinalMaterialsModal.tsx';
 import type { LabDynamicsSpintronicsProps } from './LabDynamicsSpintronics.tsx';
 import type { LabExportsCompareProps } from './LabExportsCompare.tsx';
-import type { LabMx3MagnetometryProps } from './LabMx3Magnetometry.tsx';
+import type { LabMx3ThermalProps } from './LabMx3Thermal.tsx';
+import type { LabParamConvertersProps } from './LabParamConverters.tsx';
 import type { LabPlotsSolversProps } from './LabPlotsSolvers.tsx';
-import type { LabThermalMultiscaleProps } from './LabThermalMultiscale.tsx';
 import type { DerivedEquationCardProps } from './MathSemantics.tsx';
 import type { SubLabTopology2DProps } from './SubLabTopology2D.tsx';
 
@@ -160,10 +160,10 @@ export function createAsyncChunkRegistry<TMap extends Record<string, unknown>>(
 
 export interface FinalAsyncViewMap {
     readonly [key: string]: unknown;
+    readonly 'param-converters': ComponentType<LabParamConvertersProps>;
     readonly 'plots-solvers': ComponentType<LabPlotsSolversProps>;
     readonly 'dynamics-spintronics': ComponentType<LabDynamicsSpintronicsProps>;
-    readonly 'thermal-multiscale': ComponentType<LabThermalMultiscaleProps>;
-    readonly 'mx3-magnetometry': ComponentType<LabMx3MagnetometryProps>;
+    readonly 'mx3-thermal': ComponentType<LabMx3ThermalProps>;
     readonly 'exports-compare': ComponentType<LabExportsCompareProps>;
     readonly 'topology-2d': ComponentType<SubLabTopology2DProps>;
     readonly 'materials-modal': ComponentType<FinalMaterialsModalProps>;
@@ -174,13 +174,12 @@ export interface FinalAsyncViewMap {
 export type FinalAsyncViewKey = keyof FinalAsyncViewMap & string;
 
 export const finalAsyncViews = createAsyncChunkRegistry<FinalAsyncViewMap>({
+    'param-converters': () =>
+        import('./LabParamConverters.tsx').then((m) => m.LabParamConverters),
     'plots-solvers': () => import('./LabPlotsSolvers.tsx').then((m) => m.LabPlotsSolvers),
     'dynamics-spintronics': () =>
         import('./LabDynamicsSpintronics.tsx').then((m) => m.LabDynamicsSpintronics),
-    'thermal-multiscale': () =>
-        import('./LabThermalMultiscale.tsx').then((m) => m.LabThermalMultiscale),
-    'mx3-magnetometry': () =>
-        import('./LabMx3Magnetometry.tsx').then((m) => m.LabMx3Magnetometry),
+    'mx3-thermal': () => import('./LabMx3Thermal.tsx').then((m) => m.LabMx3Thermal),
     'exports-compare': () =>
         import('./LabExportsCompare.tsx').then((m) => m.LabExportsCompare),
     'topology-2d': () => import('./SubLabTopology2D.tsx').then((m) => m.SubLabTopology2D),

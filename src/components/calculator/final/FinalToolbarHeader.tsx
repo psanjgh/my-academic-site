@@ -1,14 +1,17 @@
 /**
- * Unified Top Utility Bar, Compact Inline `.mx3` Import Strip & Two-Group Tab Navigation
+ * Unified Top Utility Bar, Action-Clear `.mx3` Import Strip & Modular Workspace Navigation Deck
  * (`src/components/calculator/final/FinalToolbarHeader.tsx`).
  *
- * Implements Section 3.1 & Stage 4-R2 Polish:
- * - Consistent `h-8` (`32px`) 1px hairline borders across every toolbar control.
- * - Intent-driven chunk warming (`onPointerEnter` / `onFocus`) on Preset Browse,
- *   Advanced toggle, and Specialized Lab tabs so first switches feel instantaneous
- *   while preserving 0 B eager initial load.
- * - Compact post-import `.mx3` status banner with collapsible parameter details so rich
- *   scripts never push Core inputs below the `1440x900` fold.
+ * Implements Stage 4-R3 Toolbar Clarity & Anti-Crowding Architecture:
+ * - Balanced two-row utility bar so controls never crowd or orphan-wrap across standard
+ *   (~800px `<main>`), `wideView` (~1090px `<main>`), and `390px` mobile in both `en` and `zh-CN`,
+ *   while keeping `1440x900` Core Basic inputs and outputs cleanly above `y = 900px`.
+ * - Action-clear `.mx3` import trigger (`Click or Drop .mx3` / `单击或拖入导入 .mx3`) with
+ *   upload/drop icon affordance.
+ * - Unmistakable `Basic Mode | Advanced Mode` (`常用模式 | 高级模式`) segmented contrast.
+ * - Elevated top-level Core + 5 Specialized Lab modular workspace deck (`cf-workspace-deck`)
+ *   sharing `LabSubTabStrip`'s architectural card-in-well feel, clearly separated from inline
+ *   parameter toggles.
  */
 
 import type { JSX } from 'preact';
@@ -16,10 +19,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import { localeSignal } from '../../../utils/calculator/runtime.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
-import { MathSym } from './MathTokens.tsx';
+import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
+import { ChemUnit, MathSym } from './MathTokens.tsx';
 import { finalAsyncViews } from './asyncViewLoader.ts';
 import {
-    BTN_SECONDARY,
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
     FinalPill,
@@ -96,9 +99,9 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
 
     const handleTabKeyDown = (currentIdx: number, e: KeyboardEvent): void => {
         let nextIdx: number | null = null;
-        if (e.key === 'ArrowRight') {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
             nextIdx = (currentIdx + 1) % FINAL_TABS.length;
-        } else if (e.key === 'ArrowLeft') {
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
             nextIdx = (currentIdx - 1 + FINAL_TABS.length) % FINAL_TABS.length;
         } else if (e.key === 'Home') {
             nextIdx = 0;
@@ -113,9 +116,6 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
         }
     };
 
-    const coreTab = FINAL_TABS[0]!;
-    const labTabs = FINAL_TABS.slice(1);
-
     const statics = store.coreStatics.value;
     const mh = store.meshHealth.value;
 
@@ -125,12 +125,19 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
         ? appliedList
         : appliedList.slice(0, COMPACT_APPLIED_PREVIEW_COUNT);
 
+    const msVal = store.fields.M_s.siValue.value;
+    const aexVal = store.fields.A_ex.siValue.value;
+    const lexVal = statics?.l_ex.value ?? null;
+
     return (
-        <header class="space-y-2.5 min-w-0">
-            {/* Compact Title + Unified Utility Toolbar */}
-            <div class="border border-border rounded bg-background divide-y divide-border min-w-0">
-                <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
-                    {/* Left Cluster: Preset Picker Trigger + Top-Level Import .mx3 */}
+        <header class="space-y-2 min-w-0">
+            {/* Balanced Two-Row Utility Deck (Zero Horizontal Crowding at ~800px, Wide & 390px) */}
+            <div
+                data-toolbar-utility-deck
+                class="border border-border rounded bg-background divide-y divide-border min-w-0"
+            >
+                {/* Row 1: Literature Preset Source, Action-Clear .mx3 Import, Wide Toggle & Permalink */}
+                <div class="px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-2 flex-wrap min-w-0">
                         <button
                             ref={presetBtnRef}
@@ -139,12 +146,12 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onPointerEnter={() => finalAsyncViews.warm('materials-modal')}
                             onFocus={() => finalAsyncViews.warm('materials-modal')}
                             onClick={() => onOpenMaterialsModal(presetBtnRef.current)}
-                            class="cf-btn inline-flex items-center gap-2 h-8 max-w-full border border-border rounded bg-background px-2.5 text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer min-w-0"
+                            class="cf-btn inline-flex items-center gap-1.5 h-8 max-w-full border border-border rounded bg-background px-2.5 text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer min-w-0"
                         >
                             <span class="text-xs text-text-muted shrink-0">
                                 <Bi en="Preset:" zh="材料预设:" />
                             </span>
-                            <span class="font-semibold text-foreground truncate max-w-[13rem]">
+                            <span class="font-semibold text-foreground truncate max-w-[13.5rem]">
                                 {singlePresetId !== null && lastPreset !== null ? (
                                     `${lastPreset.formula} (${lastPreset.citation.shortCitation})`
                                 ) : lastPreset !== null ? (
@@ -167,14 +174,29 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onClick={() => fileInputRef.current?.click()}
                             title={pickBilingual(
                                 biCopy(
-                                    'Import a local .mx3 script (or drag and drop anywhere on the calculator)',
-                                    '导入本地 .mx3 脚本（也可直接将 .mx3 文件拖拽至计算器任意位置）',
+                                    'Click to browse for a local .mx3 script, or drag and drop a .mx3 file anywhere on this page',
+                                    '单击选择本地 .mx3 脚本，或直接将 .mx3 文件拖入本页任意区域',
                                 ),
                                 locale,
                             )}
-                            class={BTN_SECONDARY}
+                            class="cf-btn inline-flex items-center gap-1.5 h-8 rounded border border-dashed border-accent bg-surface px-2.5 text-foreground hover:bg-background hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer whitespace-nowrap"
                         >
-                            <Bi en="Import .mx3" zh="导入 .mx3" />
+                            <svg
+                                aria-hidden="true"
+                                width="13"
+                                height="13"
+                                viewBox="0 0 16 16"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                class="text-accent shrink-0"
+                            >
+                                <path d="M8 10V2.5M8 2.5L5 5.5M8 2.5l3 3" />
+                                <path d="M2.5 10.5v2.25c0 .41.34.75.75.75h9.5c.41 0 .75-.34.75-.75V10.5" />
+                            </svg>
+                            <Bi en="Click or Drop .mx3" zh="单击或拖入导入 .mx3" />
                         </button>
                         <input
                             ref={fileInputRef}
@@ -192,81 +214,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                         />
                     </div>
 
-                    {/* Right Cluster: Eng Units|SI Units, Basic|Advanced, Wide: Off/On, Copy Link */}
                     <div class="flex items-center gap-2 flex-wrap">
-                        {/* Segmented Unit Switch: Eng Units | SI Units */}
-                        <div
-                            role="group"
-                            aria-label="Unit system"
-                            class="inline-flex items-stretch h-8 border border-border rounded overflow-hidden bg-background"
-                        >
-                            <button
-                                type="button"
-                                data-unit-toggle="engineering"
-                                aria-pressed={unitSystem === 'engineering' ? 'true' : 'false'}
-                                onClick={() => store.setUnitSystem('engineering')}
-                                class={`cf-seg-btn px-2.5 h-full cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
-                                    unitSystem === 'engineering'
-                                        ? 'bg-accent text-background'
-                                        : 'bg-background text-foreground hover:text-accent'
-                                }`}
-                            >
-                                <Bi en="Eng Units" zh="工程单位" />
-                            </button>
-                            <button
-                                type="button"
-                                data-unit-toggle="si"
-                                aria-pressed={unitSystem === 'si' ? 'true' : 'false'}
-                                onClick={() => store.setUnitSystem('si')}
-                                class={`cf-seg-btn px-2.5 h-full border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
-                                    unitSystem === 'si'
-                                        ? 'bg-accent text-background'
-                                        : 'bg-background text-foreground hover:text-accent'
-                                }`}
-                            >
-                                <Bi en="SI Units" zh="SI 单位" />
-                            </button>
-                        </div>
-
-                        {/* Segmented Complexity Switch: Basic | Advanced */}
-                        <div
-                            role="group"
-                            aria-label="Complexity mode"
-                            class="inline-flex items-stretch h-8 border border-border rounded overflow-hidden bg-background"
-                        >
-                            <button
-                                type="button"
-                                data-mode-toggle="basic"
-                                aria-pressed={disclosureMode === 'basic' ? 'true' : 'false'}
-                                onClick={() => onChangeDisclosureMode('basic')}
-                                class={`cf-seg-btn px-2.5 h-full cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
-                                    disclosureMode === 'basic'
-                                        ? 'bg-accent text-background'
-                                        : 'bg-background text-foreground hover:text-accent'
-                                }`}
-                            >
-                                <Bi en="Basic" zh="常用" />
-                            </button>
-                            <button
-                                type="button"
-                                data-mode-toggle="advanced"
-                                aria-pressed={disclosureMode === 'advanced' ? 'true' : 'false'}
-                                onPointerEnter={() =>
-                                    finalAsyncViews.warm('core-advanced-drawers')
-                                }
-                                onFocus={() => finalAsyncViews.warm('core-advanced-drawers')}
-                                onClick={() => onChangeDisclosureMode('advanced')}
-                                class={`cf-seg-btn px-2.5 h-full border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
-                                    disclosureMode === 'advanced'
-                                        ? 'bg-accent text-background'
-                                        : 'bg-background text-foreground hover:text-accent'
-                                }`}
-                            >
-                                <Bi en="Advanced" zh="高级" />
-                            </button>
-                        </div>
-
-                        {/* Explicit Wide-Mode Toggle */}
                         <button
                             type="button"
                             data-action="toggle-wide"
@@ -276,7 +224,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             }}
                             class={`cf-btn inline-flex items-center justify-center h-8 rounded border px-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
                                 isWide
-                                    ? 'bg-accent text-background border-accent'
+                                    ? 'bg-accent text-background border-accent font-semibold'
                                     : 'bg-background text-foreground border-border hover:border-accent hover:text-accent'
                             }`}
                         >
@@ -286,7 +234,6 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             />
                         </button>
 
-                        {/* Explicit Copy Link Button (never bare '链接') */}
                         <button
                             type="button"
                             data-action="copy-permalink"
@@ -308,91 +255,172 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                     </div>
                 </div>
 
-                {/* Two-Group Tab Navigation: Core vs Specialized Labs */}
-                <nav
-                    aria-label="Calculator workspaces"
-                    class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap"
-                >
+                {/* Row 2: Unit System & Basic Mode | Advanced Mode (Unmistakable Active Contrast) */}
+                <div class="px-3 py-1.5 bg-surface flex items-center justify-between gap-2 flex-wrap">
                     <div
-                        role="tablist"
-                        aria-label="Micromagnetic calculator tabs"
-                        class="flex items-center gap-2 flex-wrap min-w-0"
+                        role="group"
+                        aria-label="Unit system"
+                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
                     >
-                        {/* Group 1: Core */}
-                        <div class="inline-flex items-center gap-1.5 flex-wrap">
-                            <span class="text-[11.5px] font-semibold text-text-muted">
-                                <Bi en="Core:" zh="核心:" />
-                            </span>
+                        <button
+                            type="button"
+                            data-unit-toggle="engineering"
+                            aria-pressed={unitSystem === 'engineering' ? 'true' : 'false'}
+                            onClick={() => store.setUnitSystem('engineering')}
+                            class={`cf-seg-btn px-2.5 h-full inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                                unitSystem === 'engineering'
+                                    ? 'bg-accent text-background font-semibold'
+                                    : 'bg-background text-text-muted hover:text-foreground'
+                            }`}
+                        >
+                            <Bi en="Eng Units" zh="工程单位" />
+                        </button>
+                        <button
+                            type="button"
+                            data-unit-toggle="si"
+                            aria-pressed={unitSystem === 'si' ? 'true' : 'false'}
+                            onClick={() => store.setUnitSystem('si')}
+                            class={`cf-seg-btn px-2.5 h-full inline-flex items-center gap-1.5 border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                                unitSystem === 'si'
+                                    ? 'bg-accent text-background font-semibold'
+                                    : 'bg-background text-text-muted hover:text-foreground'
+                            }`}
+                        >
+                            <Bi en="SI Units" zh="SI 单位" />
+                        </button>
+                    </div>
+
+                    <div
+                        role="group"
+                        aria-label="Complexity mode"
+                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
+                    >
+                        <button
+                            type="button"
+                            data-mode-toggle="basic"
+                            aria-pressed={disclosureMode === 'basic' ? 'true' : 'false'}
+                            onClick={() => onChangeDisclosureMode('basic')}
+                            class={`cf-seg-btn px-2.5 h-full inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                                disclosureMode === 'basic'
+                                    ? 'bg-accent text-background font-semibold'
+                                    : 'bg-background text-text-muted hover:text-foreground'
+                            }`}
+                        >
+                            {disclosureMode === 'basic' ? (
+                                <span
+                                    aria-hidden="true"
+                                    class="inline-block w-1.5 h-1.5 rounded-full bg-background shrink-0"
+                                />
+                            ) : null}
+                            <Bi en="Basic Mode" zh="常用模式" />
+                        </button>
+                        <button
+                            type="button"
+                            data-mode-toggle="advanced"
+                            aria-pressed={disclosureMode === 'advanced' ? 'true' : 'false'}
+                            onPointerEnter={() =>
+                                finalAsyncViews.warm('core-advanced-drawers')
+                            }
+                            onFocus={() => finalAsyncViews.warm('core-advanced-drawers')}
+                            onClick={() => onChangeDisclosureMode('advanced')}
+                            class={`cf-seg-btn px-2.5 h-full inline-flex items-center gap-1.5 border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                                disclosureMode === 'advanced'
+                                    ? 'bg-accent text-background font-semibold'
+                                    : 'bg-background text-text-muted hover:text-foreground'
+                            }`}
+                        >
+                            {disclosureMode === 'advanced' ? (
+                                <span
+                                    aria-hidden="true"
+                                    class="inline-block w-1.5 h-1.5 rounded-full bg-background shrink-0"
+                                />
+                            ) : null}
+                            <Bi en="Advanced Mode" zh="高级模式" />
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* Elevated Top-Level Modular Workspace Navigation Deck (Core + 5 Specialized Labs) */}
+            <nav
+                data-workspace-nav
+                aria-label="Calculator workspaces"
+                class="cf-workspace-deck p-1.5 min-w-0"
+            >
+                <div
+                    role="tablist"
+                    aria-label="Micromagnetic calculator tabs"
+                    class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 min-w-0"
+                >
+                    {FINAL_TABS.map((tab, idx) => {
+                        const isActive = activeTab === tab.id;
+                        const isCore = tab.group === 'core';
+                        return (
                             <button
+                                key={tab.id}
                                 type="button"
                                 ref={(el) => {
-                                    tabRefs.current[coreTab.id] = el;
+                                    tabRefs.current[tab.id] = el;
                                 }}
-                                id={`cf-tab-${coreTab.id}`}
+                                id={`cf-tab-${tab.id}`}
                                 role="tab"
-                                aria-selected={activeTab === coreTab.id ? 'true' : 'false'}
-                                aria-controls={`cf-panel-${coreTab.id}`}
-                                tabIndex={activeTab === coreTab.id ? 0 : -1}
-                                onClick={() => onSelectTab(coreTab.id)}
-                                onKeyDown={(e) => handleTabKeyDown(0, e as unknown as KeyboardEvent)}
-                                class={`cf-btn inline-flex items-center h-7 rounded border px-2.5 text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
-                                    activeTab === coreTab.id
-                                        ? 'bg-accent text-background border-accent font-semibold'
-                                        : 'bg-background text-foreground border-border hover:border-accent hover:text-accent'
-                                }`}
+                                data-workspace-tab={tab.id}
+                                aria-selected={isActive ? 'true' : 'false'}
+                                aria-controls={`cf-panel-${tab.id}`}
+                                tabIndex={isActive ? 0 : -1}
+                                onPointerEnter={() => {
+                                    if (!isCore) {
+                                        finalAsyncViews.warm(
+                                            tab.id as Exclude<FinalTabId, 'core-design'>,
+                                        );
+                                    }
+                                }}
+                                onFocus={() => {
+                                    if (!isCore) {
+                                        finalAsyncViews.warm(
+                                            tab.id as Exclude<FinalTabId, 'core-design'>,
+                                        );
+                                    }
+                                }}
+                                onClick={() => onSelectTab(tab.id)}
+                                onKeyDown={(e) =>
+                                    handleTabKeyDown(idx, e as unknown as KeyboardEvent)
+                                }
+                                class="cf-workspace-card cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent min-w-0"
                             >
-                                <Bi text={coreTab.label} />
-                            </button>
-                        </div>
-
-                        <span
-                            aria-hidden="true"
-                            class="hidden sm:inline-block h-4 w-px bg-border mx-0.5"
-                        />
-
-                        {/* Group 2: Specialized Labs */}
-                        <div class="inline-flex items-center gap-1.5 flex-wrap">
-                            <span class="text-[11.5px] font-semibold text-text-muted">
-                                <Bi en="Labs:" zh="专项:" />
-                            </span>
-                            {labTabs.map((t, idx) => {
-                                const isActive = activeTab === t.id;
-                                const labChunkKey = t.id as Exclude<FinalTabId, 'core-design'>;
-                                return (
-                                    <button
-                                        key={t.id}
-                                        type="button"
-                                        ref={(el) => {
-                                            tabRefs.current[t.id] = el;
-                                        }}
-                                        id={`cf-tab-${t.id}`}
-                                        role="tab"
-                                        aria-selected={isActive ? 'true' : 'false'}
-                                        aria-controls={`cf-panel-${t.id}`}
-                                        tabIndex={isActive ? 0 : -1}
-                                        onPointerEnter={() => finalAsyncViews.warm(labChunkKey)}
-                                        onFocus={() => finalAsyncViews.warm(labChunkKey)}
-                                        onClick={() => onSelectTab(t.id)}
-                                        onKeyDown={(e) =>
-                                            handleTabKeyDown(
-                                                idx + 1,
-                                                e as unknown as KeyboardEvent,
-                                            )
-                                        }
-                                        class={`cf-btn inline-flex items-center h-7 rounded border px-2.5 text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
+                                <div class="flex items-center justify-between gap-1 w-full min-w-0">
+                                    <span
+                                        class={`cf-tabular text-[10px] leading-none tracking-wide uppercase ${
                                             isActive
-                                                ? 'bg-accent text-background border-accent font-semibold'
-                                                : 'bg-background text-foreground border-border hover:border-accent hover:text-accent'
+                                                ? 'text-accent font-semibold'
+                                                : isCore
+                                                  ? 'text-foreground font-semibold'
+                                                  : 'text-text-muted font-medium'
                                         }`}
                                     >
-                                        <Bi text={t.shortLabel} />
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </nav>
-            </div>
+                                        <Bi text={tab.indexTag} />
+                                    </span>
+                                    {isActive ? (
+                                        <span
+                                            aria-hidden="true"
+                                            class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                                        />
+                                    ) : null}
+                                </div>
+                                <span
+                                    class={`text-[12.5px] leading-snug break-words ${
+                                        isActive
+                                            ? 'font-semibold text-foreground'
+                                            : 'font-medium text-foreground'
+                                    }`}
+                                >
+                                    <Bi text={tab.shortLabel} />
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </nav>
 
             {/* Compact Post-Import .mx3 Status & Lab Jump Strip */}
             {mx3ImportState !== null ? (
@@ -489,9 +517,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                                 <button
                                     type="button"
                                     data-action="jump-mx3-audit"
-                                    onPointerEnter={() =>
-                                        finalAsyncViews.warm('mx3-magnetometry')
-                                    }
+                                    onPointerEnter={() => finalAsyncViews.warm('mx3-thermal')}
                                     onClick={onJumpToMx3AuditLab}
                                     class={BTN_SMALL}
                                 >
@@ -521,25 +547,61 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                         <span>
                             <MathSym symbol="M_s" />:{' '}
                             <strong class="text-foreground">
-                                {store.fields.M_s.siValue.value !== null
-                                    ? `${formatScalarReadout(store.fields.M_s.siValue.value * 1e-3, 4)} kA/m`
-                                    : '--'}
+                                {msVal !== null ? (
+                                    unitSystem === 'si' ? (
+                                        <>
+                                            {formatSiScientificNumber(msVal, 4)}{' '}
+                                            <ChemUnit unit="A/m" className="text-text-muted" />
+                                        </>
+                                    ) : (
+                                        <>
+                                            {formatScalarReadout(msVal * 1e-3, 4)}{' '}
+                                            <ChemUnit unit="kA/m" className="text-text-muted" />
+                                        </>
+                                    )
+                                ) : (
+                                    '--'
+                                )}
                             </strong>
                         </span>
                         <span>
                             <MathSym symbol="A_ex" />:{' '}
                             <strong class="text-foreground">
-                                {store.fields.A_ex.siValue.value !== null
-                                    ? `${formatScalarReadout(store.fields.A_ex.siValue.value * 1e12, 4)} pJ/m`
-                                    : '--'}
+                                {aexVal !== null ? (
+                                    unitSystem === 'si' ? (
+                                        <>
+                                            {formatSiScientificNumber(aexVal, 4)}{' '}
+                                            <ChemUnit unit="J/m" className="text-text-muted" />
+                                        </>
+                                    ) : (
+                                        <>
+                                            {formatScalarReadout(aexVal * 1e12, 4)}{' '}
+                                            <ChemUnit unit="pJ/m" className="text-text-muted" />
+                                        </>
+                                    )
+                                ) : (
+                                    '--'
+                                )}
                             </strong>
                         </span>
                         <span>
                             <MathSym symbol="l_ex" />:{' '}
                             <strong class="text-foreground">
-                                {statics?.l_ex.value !== null && statics?.l_ex.value !== undefined
-                                    ? `${formatScalarReadout(statics.l_ex.value * 1e9, 3)} nm`
-                                    : '--'}
+                                {lexVal !== null ? (
+                                    unitSystem === 'si' ? (
+                                        <>
+                                            {formatSiScientificNumber(lexVal, 4)}{' '}
+                                            <ChemUnit unit="m" className="text-text-muted" />
+                                        </>
+                                    ) : (
+                                        <>
+                                            {formatScalarReadout(lexVal * 1e9, 3)}{' '}
+                                            <ChemUnit unit="nm" className="text-text-muted" />
+                                        </>
+                                    )
+                                ) : (
+                                    '--'
+                                )}
                             </strong>
                         </span>
                         {mh ? (

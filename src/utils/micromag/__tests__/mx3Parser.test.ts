@@ -108,7 +108,12 @@ describe('evaluateMx3Arithmetic: Recursive-Descent Scalar Evaluator', () => {
         assert.equal(unresolved.value, null);
         assert.equal(unresolved.reason, 'unresolved-identifier');
 
-        const unsupportedFn = evaluateMx3Arithmetic('2 * sin(pi / 4)');
+        const stdlibSin = evaluateMx3Arithmetic('2 * sin(pi / 4)');
+        assertNoNonFiniteAnywhere(stdlibSin);
+        assert.equal(stdlibSin.ok, true);
+        assertApprox(stdlibSin.value, Math.SQRT2, 1e-14, '2 * sin(pi / 4)');
+
+        const unsupportedFn = evaluateMx3Arithmetic('2 * customNonStdlibFn(pi / 4)');
         assertNoNonFiniteAnywhere(unsupportedFn);
         assert.equal(unsupportedFn.ok, false);
         assert.equal(unsupportedFn.value, null);
@@ -193,7 +198,7 @@ describe('parseMx3Script: Static Variable Extraction, Comments & Control-Flow Gu
             'customUnknownHelper(42)',          // line 17 (unknown function call)
             'badDiv := 1 / (2 - 2)',            // line 18 (division by zero)
             'Ku1 = unknownAnis * 1e5',          // line 19 (unresolved identifier)
-            'Dind = 2e-3 * sin(0.5)',           // line 20 (unsupported function call in scalar expr)
+            'Dind = 2e-3 * unknownNonStdFn(0.5)', // line 20 (unsupported function call in scalar expr)
         ].join('\n');
 
         const res = parseMx3Script(script);
@@ -1466,14 +1471,18 @@ describe('Adversarial Security, Prototype-Collision, Deep-Nesting & Stage 1 Mult
         assertApprox(dyn?.fMaxHz, 35e9, 1e-9, 'f_max');
         assertApprox(dyn?.t0Sec, 300e-12, 1e-9, 't_0');
 
-        // 2. All OVF & solver built-in constants evaluate cleanly without unresolved-identifier errors
+        // 2. All OVF, region, physical & solver built-in constants match upstream mumax3-hip
+        //    (engine/save.go:135-142, engine/regions.go:17, engine/util.go:27, engine/run.go:60-68)
         for (const [expr, expected] of [
-            ['OVF1_BINARY', 1],
-            ['OVF1_TEXT', 2],
-            ['OVF2_BINARY', 3],
-            ['OVF2_TEXT', 4],
+            ['OVF1_TEXT', 1],
+            ['OVF1_BINARY', 2],
+            ['OVF2_TEXT', 3],
+            ['OVF2_BINARY', 4],
+            ['DUMP', 5],
+            ['NREGION', 256],
             ['FIXEDLAYER_TOP', 1],
             ['FIXEDLAYER_BOTTOM', 2],
+            ['BACKWARD_EULER', -1],
             ['EULER', 1],
             ['HEUN', 2],
             ['RK23', 3],
@@ -1486,6 +1495,9 @@ describe('Adversarial Security, Prototype-Collision, Deep-Nesting & Stage 1 Mult
             assert.equal(ev.ok, true, `Expected built-in '${expr}' to resolve`);
             assert.equal(ev.value, expected);
         }
+        const mu0Ev = evaluateMx3Arithmetic('Mu0');
+        assert.equal(mu0Ev.ok, true);
+        assertApprox(mu0Ev.value, 4 * Math.PI * 1e-7, 1e-15, 'Mu0');
 
         // Genuine typo on outputFormat or B_ext still emits MX3_PARSE_ERROR
         const badFmtRep = analyzeMx3Script('Msat = 800e3\nAex = 13e-12\noutputFormat = OVF99_BOGUS');
@@ -1581,6 +1593,199 @@ describe('Adversarial Security, Prototype-Collision, Deep-Nesting & Stage 1 Mult
         for (const errDiag of setMeshErrs) {
             assert.ok(/[\u4e00-\u9fff]/.test(errDiag.messageZh));
             assert.equal(errDiag.messageZh.includes('Line '), false);
+        }
+    });
+
+    it('supports upstream script/stdlib.go math functions, SetSolver(-1) with FixDt > 0, and anonymized synthetic corpus patterns', () => {
+        // 1. Upstream script/stdlib.go & engine/util.go pure scalar math functions + domain guards
+        assertApprox(evaluateMx3Arithmetic('trunc(257.9)').value, 257, 1e-15);
+        assertApprox(evaluateMx3Arithmetic('trunc(-13.8)').value, -13, 1e-15);
+        assertApprox(evaluateMx3Arithmetic('floor(-2.3) + ceil(2.3)').value, 0, 1e-15);
+        assertApprox(evaluateMx3Arithmetic('max(120e-9, 180e-9) + min(10e-9, 20e-9)').value, 190e-9, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('pow(30e-9 / 2, 2) * pi').value, Math.PI * 225e-18, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('hypot(3, 4) + cbrt(27) + abs(-5)').value, 13, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('sinc(0) + heaviside(0) + sign(-42) + sign(0)').value, 0.5, 1e-15);
+        assertApprox(evaluateMx3Arithmetic('erf(0.8) + erfc(0.8)').value, 1, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('erf(4.2) + erfc(4.2)').value, 1, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('atan2(1, 1) / (pi / 4)').value, 1, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('exp2(5) + pow10(2) + log2(8) + log10(1000)').value, 138, 1e-14);
+        assertApprox(evaluateMx3Arithmetic('logb(24) + ilogb(-0.25)').value, 2, 1e-15);
+
+        for (const [badMathExpr, expectedReason] of [
+            ['sqrt(-1)', 'invalid-argument'],
+            ['acos(2)', 'invalid-argument'],
+            ['log(0)', 'invalid-argument'],
+            ['logb(0)', 'invalid-argument'],
+            ['ilogb(0)', 'invalid-argument'],
+            ['log(-5)', 'invalid-argument'],
+            ['mod(5, 0)', 'invalid-argument'],
+            ['remainder(5, 0)', 'invalid-argument'],
+            ['sin()', 'invalid-argument'],
+            ['max(1)', 'invalid-argument'],
+            ['sin(1, 2)', 'invalid-argument'],
+            ['exp(1000)', 'arithmetic-overflow'],
+            ['pow(1e200, 3)', 'arithmetic-overflow'],
+        ] as const) {
+            const badRes = evaluateMx3Arithmetic(badMathExpr);
+            assertNoNonFiniteAnywhere(badRes);
+            assert.equal(badRes.ok, false, `Expected '${badMathExpr}' to fail closed`);
+            assert.equal(badRes.reason, expectedReason, `Reason mismatch on '${badMathExpr}'`);
+        }
+
+        // 2. Upstream engine/backwardeuler.go:35: SetSolver(-1) valid ONLY when FixDt > 0
+        const validBackwardEuler = analyzeMx3Script(
+            'SetGridsize(64, 64, 1)\nSetCellsize(2e-9, 2e-9, 1e-9)\nMsat = 800e3\nAex = 13e-12\nFixDt = 1e-13\nMaxErr = 1e-5\nSetSolver(BACKWARD_EULER)',
+        );
+        assertNoNonFiniteAnywhere(validBackwardEuler);
+        assert.equal(validBackwardEuler.counts.error, 0);
+        assert.equal(validBackwardEuler.parseResult.extracted.SetSolver?.value, -1);
+
+        // 3. Anonymized synthetic corpus Pattern A + B: trunc/max/sqrt/pow grid sizing + CSG Shape chains & multi-hop shape aliases
+        const syntheticCsgAndMathScript = [
+            'c := 2e-9',
+            'cz := 1e-9',
+            'd1 := 80e-9',
+            'd2 := 100e-9',
+            'gap := 20e-9',
+            'spanX := 2 * (d1 + d2 + gap)',
+            'spanY := max(d1, d2) * sqrt(3) + 2 * gap',
+            'Nxx := trunc(spanX / c)',
+            'Nyy := trunc(spanY / c) + 2',
+            'Nzz := trunc(10e-9 / cz)',
+            'SetGridSize(Nxx, Nyy, Nzz)',
+            'SetCellSize(c, c, cz)',
+            'baseA := cylinder(d1, 10e-9)',
+            'baseB := cylinder(d2, 10e-9)',
+            'aliasA := baseA',
+            'shiftedA := aliasA.transl(-50e-9, 0, 0)',
+            'shiftedB := baseB.transl(50e-9, 0, 0).rotz(pi / 6)',
+            'bridge := cuboid(gap, 20e-9, 10e-9)',
+            'composite := universe().sub(universe())',
+            'composite = composite.add(shiftedA).add(shiftedB).add(bridge)',
+            'SetGeom(composite)',
+            'DefRegion(1, shiftedA)',
+            'DefRegion(2, shiftedB)',
+            'areaA := pow(d1 / 2, 2) * pi',
+            'Msat = 800e3',
+            'Aex = 13e-12',
+            'alpha = 0.01',
+            'J.SetRegion(1, vector(0, 0, 1e-4 / areaA))',
+            'm.SetRegion(1, vortex(1, 1).transl(-50e-9, 0, 0))',
+            'RandSeed(7)',
+            'OutputFormat = DUMP',
+        ].join('\n');
+
+        const csgRep = analyzeMx3Script(syntheticCsgAndMathScript);
+        assertNoNonFiniteAnywhere(csgRep);
+        assert.equal(
+            csgRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+            `Expected 0 MX3_PARSE_ERROR on valid stdlib+CSG script, got: ${csgRep.diagnostics
+                .map((d) => `${d.code}:${d.message}`)
+                .join(' | ')}`,
+        );
+        // Note: in IEEE-754 float64 (matching Go math.Trunc in upstream MuMax3),
+        // 2 * (80e-9 + 100e-9 + 20e-9) / 2e-9 = 199.99999999999997 -> trunc = 199 (prime > 7!),
+        // which also exercises automatic MX3_NON_SEVEN_SMOOTH_GRID detection on trunc-sized meshes!
+        assert.deepEqual(csgRep.parseResult.extracted.grid, {
+            Nx: 199,
+            Ny: 108,
+            Nz: 10,
+            line: 11,
+        });
+        assert.equal(
+            csgRep.diagnostics.some((d) => d.code === 'MX3_NON_SEVEN_SMOOTH_GRID'),
+            true,
+        );
+
+        // 4. Anonymized synthetic corpus Pattern C + D: Custom-field SOT Quantity chains, tilted static sin/cos B_ext, and harmonic sin(w*t) B_ext
+        const syntheticCustomSotAndTiltedField = [
+            'SetGridsize(64, 64, 1)',
+            'SetCellsize(2e-9, 2e-9, 1e-9)',
+            'Msat = 600e3',
+            'Aex = 12e-12',
+            'Ku1 = 500e3',
+            'AnisU = vector(0, 0, 1)',
+            'tiltRad := 15 * pi / 180',
+            'B0 := 0.08',
+            'B_ext = vector(B0 * sin(tiltRad), 0, B0 * cos(tiltRad))',
+            'p := Constvector(0, -1, 0)',
+            'aj := Const(1e11 * (1.054e-34 / 2 * 0.12 / 1.602e-19 / 1e-9 / 600e3))',
+            'bj := Mul(aj, Const(0.05))',
+            'dampinglike := Mul(aj, Cross(m, p))',
+            'fieldlike := Mul(bj, p)',
+            'AddFieldTerm(dampinglike)',
+            'AddFieldTerm(fieldlike)',
+        ].join('\n');
+
+        const sotTiltRep = analyzeMx3Script(syntheticCustomSotAndTiltedField);
+        assertNoNonFiniteAnywhere(sotTiltRep);
+        assert.equal(
+            sotTiltRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+        );
+        assert.equal(sotTiltRep.parseResult.extracted.hasCustomFieldTerm, true);
+        assertApprox(
+            sotTiltRep.parseResult.extracted.B_ext?.value[0],
+            0.08 * Math.sin((15 * Math.PI) / 180),
+            1e-14,
+            'tilted Bx',
+        );
+        assertApprox(
+            sotTiltRep.parseResult.extracted.B_ext?.value[2],
+            0.08 * Math.cos((15 * Math.PI) / 180),
+            1e-14,
+            'tilted Bz',
+        );
+
+        const harmonicRep = analyzeMx3Script(
+            'Msat = 800e3\nAex = 13e-12\nw := 2 * pi * 12e9\nAmp := 3e-3\nB_ext = vector(0.05, 0, Amp * sin(w * t))',
+        );
+        assertNoNonFiniteAnywhere(harmonicRep);
+        assert.equal(
+            harmonicRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+        );
+        assert.equal(harmonicRep.parseResult.extracted.dynamicExcitation?.kind, 'harmonic');
+        assert.deepEqual(harmonicRep.parseResult.extracted.dynamicExcitation?.staticBias, [0.05, 0, 0]);
+        assertApprox(harmonicRep.parseResult.extracted.dynamicExcitation?.rfAmplitude, 3e-3, 1e-12);
+        assertApprox(harmonicRep.parseResult.extracted.dynamicExcitation?.fMaxHz, 12e9, 1e-9);
+
+        // 5. Upstream engine/save.go strict OVF names (rejecting non-existent OVF2_BINARY4),
+        //    engine/ext_geomedgefinder.go + ext_regionshapes.go callable Shape factories,
+        //    engine/temperature.go:100 odd-total-cell cuRAND warning, and layout-agnostic remediationZh
+        assert.equal(evaluateMx3Arithmetic('OVF2_BINARY4').ok, false);
+        const extShapeScript = [
+            'SetGridSize(125, 125, 1)',
+            'SetCellSize(2e-9, 2e-9, 1e-9)',
+            'Msat = 800e3',
+            'Aex = 13e-12',
+            'alpha = 0.02',
+            'Temp = 300',
+            'FixDt = 1e-14',
+            'SetSolver(2)',
+            'edgeX := ext_GeomEdge("+x").transl(-2e-9, 0, 0)',
+            'allRegs := ext_AllRegionShapes()',
+            'reg1Shape := allRegs(1)',
+            'DefRegion(1, edgeX)',
+            'DefRegion(2, reg1Shape)',
+        ].join('\n');
+        const extShapeRep = analyzeMx3Script(extShapeScript);
+        assertNoNonFiniteAnywhere(extShapeRep);
+        assert.equal(
+            extShapeRep.diagnostics.some((d) => d.code === 'MX3_PARSE_ERROR'),
+            false,
+        );
+        assert.equal(
+            extShapeRep.diagnostics.some(
+                (d) =>
+                    d.code === 'MX3_INVALID_MATERIAL_PARAMETER' &&
+                    d.message.includes('CURAND_STATUS_LENGTH_NOT_MULTIPLE'),
+            ),
+            true,
+        );
+        for (const d of extShapeRep.diagnostics) {
+            assert.equal(/(上方|下方|左侧|右侧)/.test(d.remediationZh), false);
         }
     });
 });

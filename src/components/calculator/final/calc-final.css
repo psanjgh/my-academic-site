@@ -366,6 +366,13 @@ html[lang^="zh"] .cf-root .cf-section-title {
     opacity: 0.78;
 }
 
+/* Safeguard 2D spin-texture & Fresnel L-TEM <canvas> against iOS Safari Adaptive Dark Mode filters */
+.cf-root canvas {
+    color-scheme: light dark;
+    filter: none;
+    -webkit-filter: none;
+}
+
 /* Crisp card/well surface layering across Light & Dark themes */
 .cf-root .bg-surface {
     background-color: var(--cf-well-bg);
@@ -376,6 +383,64 @@ html[lang^="zh"] .cf-root .cf-section-title {
 .cf-root [data-kpi-box],
 .cf-root .cf-card-surface {
     background-color: var(--cf-card-bg);
+}
+
+/* Top-Level Modular Workspace Navigation Deck (Core + 5 Specialized Labs) */
+.cf-root .cf-workspace-deck {
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+}
+
+.cf-root .cf-workspace-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.15rem;
+    text-align: left;
+    border-radius: 0.3125rem;
+    padding: 0.42rem 0.62rem;
+    background-color: var(--cf-card-bg);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    transition: border-color 120ms ease;
+}
+
+.cf-root .cf-workspace-card:hover {
+    border-color: var(--accent);
+}
+
+.cf-root .cf-workspace-card[aria-selected="true"] {
+    border-color: var(--accent);
+    border-left-width: 3px;
+    padding-left: calc(0.62rem - 2px);
+}
+
+/* Compact hairline conversion trigger on Core inputs (M_s, A_ex, K_u1, D) */
+.cf-root .cf-convert-link {
+    font-family: var(--cf-ui-font);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.15;
+    padding: 0.15rem 0.42rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--border);
+    background-color: var(--cf-well-bg);
+    color: var(--accent);
+    white-space: nowrap;
+    transition: border-color 120ms ease;
+}
+
+.cf-root .cf-convert-link:hover {
+    border-color: var(--accent);
+    background-color: var(--cf-card-bg);
+}
+
+.cf-root .cf-target-highlight {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
 }
 
 /* Architectural Sub-Tool Workspace Module Deck (distinct from inline form option toggles) */
@@ -395,8 +460,9 @@ html[lang^="zh"] .cf-root .cf-section-title {
     border-radius: 0.3125rem;
     padding: 0.55rem 0.75rem;
     background-color: var(--cf-card-bg);
+    color: var(--foreground);
     border: 1px solid var(--border);
-    transition: border-color 120ms ease, color 120ms ease;
+    transition: border-color 120ms ease;
 }
 
 .cf-root .cf-module-card:hover {
@@ -424,6 +490,8 @@ html[lang^="zh"] .cf-root .cf-section-title {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .cf-root .cf-workspace-card,
+    .cf-root .cf-convert-link,
     .cf-root .cf-module-card {
         transition: none;
     }

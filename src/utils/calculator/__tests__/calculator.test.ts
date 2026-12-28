@@ -34,6 +34,7 @@ import {
     clampInteractiveTopologyGrid,
     computed,
     computeFresnelLtemRgbaBuffer,
+    computeMuMax3DemagFftPadding,
     computeNeelChiralityPreview,
     computeQuantityDelta,
     computeQuiverArrows,
@@ -60,8 +61,10 @@ import {
     formatLatexExport,
     formatMarkdownExport,
     formatMx3ExportAsync,
+    formatSiScientificNumber,
     formatUnitOptionLabel,
     getFieldInputAttributes,
+    getRegisteredHpcEstimatorProvider,
     isDimensionlessFieldSpec,
     loadFeaturedMaterialsCatalogAsync,
     loadMaterialsExplorerCatalogAsync,
@@ -72,6 +75,7 @@ import {
     parseChemicalFormulaAsync,
     parseFieldInput,
     pickBilingual,
+    registerHpcEstimatorProvider,
     renderSvgPlotToString,
     resolveFieldDisplayUnit,
     runAtomisticToContinuumAsync,
@@ -4124,5 +4128,461 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
             false,
             `Synchronous CalcFinalApp closure must NOT bundle CoreAdvancedDrawers.tsx (${syncRenderedModules.join(', ')})`,
         );
+    });
+
+    it('verifies Stage 4-R3 uniform SI scientific notation, Safari deferred-blit per-canvas scratch isolation, reserved HPC hooks, and 5-tab UI hygiene', async () => {
+        // 1. Uniform SI scientific notation across formatSiScientificNumber, SI previews, SI inputs, and SI readouts
+        assert.equal(formatSiScientificNumber(0, 5), '0');
+        assert.equal(formatSiScientificNumber(-0, 5), '0');
+        assert.equal(formatSiScientificNumber(211366.353734, 5), '2.1137e5');
+        assert.equal(formatSiScientificNumber(5.04804349433e-9, 5), '5.048e-9');
+        assert.equal(formatSiScientificNumber(0.728820263418, 5), '7.2882e-1');
+        assert.equal(formatSiScientificNumber(3.784912, 5), '3.7849e0');
+        assert.equal(formatSiScientificNumber(580000, 12), '5.8e5');
+        assert.equal(formatSiScientificNumber(-0.003, 12), '-3e-3');
+
+        // Small-exponent SI previews (`0.25 T`, `1.5 T`) now also format in uniform scientific notation
+        const pDeci = buildStructuredSiPreview(0.25, 'T');
+        assert.ok(pDeci !== null);
+        assert.equal(pDeci.useScientific, true);
+        assert.equal(pDeci.copyText, '2.5e-1');
+        assert.equal(pDeci.plainText, '= 2.5 x 10^-1 T');
+
+        const pUnitExp = buildStructuredSiPreview(1.5, 'T');
+        assert.ok(pUnitExp !== null);
+        assert.equal(pUnitExp.useScientific, true);
+        assert.equal(pUnitExp.copyText, '1.5e0');
+        assert.equal(pUnitExp.plainText, '= 1.5 x 10^0 T');
+
+        const pZero = buildStructuredSiPreview(0, 'T');
+        assert.ok(pZero !== null);
+        assert.equal(pZero.useScientific, false);
+        assert.equal(pZero.copyText, '0');
+        assert.equal(pZero.plainText, '= 0 T');
+
+        // Store SI mode formats non-zero non-integer inputs in scientific notation while keeping integers & 0 clean
+        // and preserving exact IEEE-754 float64 values across round-trips
+        const siStore = createCalculatorStoreCore();
+        const exactMs = siStore.fields.M_s.siValue.value!;
+        const exactKu = siStore.fields.K_u1.siValue.value!;
+        const exactD = siStore.fields.D_ind.siValue.value!;
+        siStore.setUnitSystem('si');
+        assert.equal(siStore.fields.M_s.displayText.value, '5.8e5');
+        assert.equal(siStore.fields.A_ex.displayText.value, '1.5e-11');
+        assert.equal(siStore.fields.K_u1.displayText.value, '8e5');
+        assert.equal(siStore.fields.D_ind.displayText.value, '4e-3');
+        assert.equal(siStore.fields.Nx.displayText.value, '256');
+        assert.equal(siStore.fields.PBC_x.displayText.value, '0');
+        assert.equal(siStore.fields.B_z.displayText.value, '0');
+        assert.equal(siStore.fields.M_s.siValue.value, exactMs);
+        assert.equal(siStore.fields.K_u1.siValue.value, exactKu);
+        assert.equal(siStore.fields.D_ind.siValue.value, exactD);
+
+        const { FINAL_TABS, formatQuantityForDisplay, recommendLabsForMx3Report } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+        const st = siStore.coreStatics.value!;
+        for (const q of [st.K_d, st.K_eff, st.Q, st.l_ex, st.Delta_eff, st.kappa, st.B_s, st.B_Keff]) {
+            const disp = formatQuantityForDisplay(q, { siUnit: 'J/m^3', unitSystem: 'si' });
+            if (disp.status === 'ok' && q.value !== 0) {
+                assert.match(
+                    disp.valueText,
+                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
+                    `Expected SI readout '${disp.valueText}' to use scientific notation`,
+                );
+                assert.match(
+                    disp.siPreviewText ?? '',
+                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
+                    `Expected siPreviewText '${String(disp.siPreviewText)}' to use scientific notation`,
+                );
+                assert.match(
+                    disp.siCopyText ?? '',
+                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
+                    `Expected siCopyText '${String(disp.siCopyText)}' to use scientific notation`,
+                );
+            }
+        }
+        siStore.dispose();
+
+        // 2. Safari / WebKit deferred-DisplayList regression test:
+        //    Simulate WebKit's GPUProcess deferred `ctx.drawImage(scratchSurface, ...)` which reads
+        //    `scratchSurface`'s pixel buffer AFTER both `paintSpinTextureCanvas(spinCanvas)` and
+        //    `paintFresnelLtemCanvas(ltemCanvas)` return synchronously.
+        const neel32 = await analyzeInteractiveTopologyAsync({
+            ansatz: {
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: 16e-9,
+            },
+            grid: { Nx: 32, Ny: 32, Lx: 100e-9, Ly: 100e-9 },
+        });
+        assert.ok(neel32.sampledGrid !== null);
+
+        interface MockDomScratch extends OffscreenBlitSurfaceLike {
+            latestPixels: Uint8ClampedArray | null;
+        }
+        const mockWebKitDoc = {
+            createElement(tag: string): MockDomScratch | null {
+                if (tag !== 'canvas') return null;
+                const surf: MockDomScratch = {
+                    width: 0,
+                    height: 0,
+                    latestPixels: null,
+                    getContext(_id: '2d') {
+                        return {
+                            createImageData: (w: number, h: number): ImageDataLike => ({
+                                width: w,
+                                height: h,
+                                data: new Uint8ClampedArray(4 * w * h),
+                            }),
+                            putImageData(img: ImageDataLike) {
+                                // Mutates this surface's backing store in place
+                                surf.latestPixels = new Uint8ClampedArray(img.data);
+                            },
+                        };
+                    },
+                };
+                return surf;
+            },
+        };
+
+        const deferredReplayQueue: Array<{
+            target: 'spin' | 'ltem';
+            source: MockDomScratch;
+        }> = [];
+        const makeDeferredCanvas = (target: 'spin' | 'ltem'): CanvasElementLike => {
+            const ctx: Canvas2DContextLike = {
+                fillStyle: '',
+                strokeStyle: '',
+                lineWidth: 1,
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                imageSmoothingEnabled: true,
+                setTransform() {},
+                clearRect() {},
+                fillRect() {},
+                drawImage(img) {
+                    deferredReplayQueue.push({
+                        target,
+                        source: img as unknown as MockDomScratch,
+                    });
+                },
+                beginPath() {},
+                moveTo() {},
+                lineTo() {},
+                stroke() {},
+            };
+            return {
+                width: 0,
+                height: 0,
+                style: {},
+                getContext: () => ctx,
+            };
+        };
+
+        const spinTarget = makeDeferredCanvas('spin');
+        const ltemTarget = makeDeferredCanvas('ltem');
+        const gObj = globalThis as Record<string, unknown>;
+        const prevDoc = gObj.document;
+        gObj.document = mockWebKitDoc;
+        try {
+            paintSpinTextureCanvas(spinTarget, neel32.sampledGrid, {
+                cssWidth: 256,
+                cssHeight: 256,
+                devicePixelRatio: 2,
+                showQuiver: true,
+            });
+            paintFresnelLtemCanvas(ltemTarget, neel32.sampledGrid, {
+                cssWidth: 256,
+                cssHeight: 256,
+                devicePixelRatio: 2,
+                tiltDeg: 0,
+            });
+
+            assert.equal(deferredReplayQueue.length, 2);
+            const spinQueued = deferredReplayQueue[0]!;
+            const ltemQueued = deferredReplayQueue[1]!;
+            assert.notStrictEqual(
+                spinQueued.source,
+                ltemQueued.source,
+                'Spin and L-TEM canvases must NEVER share a mutable scratch surface',
+            );
+
+            // Replay WebKit DisplayList AFTER both calls finished:
+            // spinPixels must be genuinely chromatic HSV, while 0-deg Neel ltemPixels are uniform grayscale
+            const spinPixels = spinQueued.source.latestPixels!;
+            const ltemPixels = ltemQueued.source.latestPixels!;
+            let maxSpinChroma = 0;
+            let maxLtemChroma = 0;
+            for (let p = 0; p < spinPixels.length; p += 4) {
+                const sr = spinPixels[p]!;
+                const sg = spinPixels[p + 1]!;
+                const sb = spinPixels[p + 2]!;
+                maxSpinChroma = Math.max(
+                    maxSpinChroma,
+                    Math.abs(sr - sg),
+                    Math.abs(sg - sb),
+                    Math.abs(sr - sb),
+                );
+                const lr = ltemPixels[p]!;
+                const lg = ltemPixels[p + 1]!;
+                const lb = ltemPixels[p + 2]!;
+                maxLtemChroma = Math.max(
+                    maxLtemChroma,
+                    Math.abs(lr - lg),
+                    Math.abs(lg - lb),
+                    Math.abs(lr - lb),
+                );
+            }
+            assert.ok(
+                maxSpinChroma >= 180,
+                `Expected chromatic HSV spin pixels after deferred replay (>= 180), got ${maxSpinChroma}`,
+            );
+            assert.equal(maxLtemChroma, 0, 'Expected grayscale Fresnel L-TEM pixels');
+        } finally {
+            if (prevDoc === undefined) delete gObj.document;
+            else gObj.document = prevDoc;
+        }
+
+        // 3. Reserved Section 3.1 HPC/VRAM extension contract (`SMALL_N = 5` Z-padding & provider hook)
+        assert.equal(getRegisteredHpcEstimatorProvider(), null);
+        const pad2d = computeMuMax3DemagFftPadding([256, 256, 1], [0, 0, 0]);
+        assert.deepEqual(pad2d?.paddedFftGrid, [512, 512, 1]);
+        assert.equal(pad2d?.worstRadixTier, 'power-of-two');
+
+        const padSmallZ = computeMuMax3DemagFftPadding([128, 128, 4], [0, 0, 0]);
+        assert.deepEqual(padSmallZ?.paddedFftGrid, [256, 256, 7]); // 2*4 - 1 = 7 (`SMALL_N = 5`)
+        assert.equal(padSmallZ?.worstRadixTier, 'radix-2-3-5-7');
+
+        const padLargeZ = computeMuMax3DemagFftPadding([128, 128, 8], [2, 2, 0]);
+        assert.deepEqual(padLargeZ?.paddedFftGrid, [128, 128, 16]); // PBC on X,Y unpadded; Nz=8 > 5 -> 2*8 = 16
+        assert.equal(padLargeZ?.worstRadixTier, 'power-of-two');
+
+        const padBluestein = computeMuMax3DemagFftPadding([137, 64, 1], [0, 0, 0]);
+        assert.equal(padBluestein?.worstRadixTier, 'bluestein-prime-gt-7');
+        assert.equal(computeMuMax3DemagFftPadding([0, 64, 1]), null);
+
+        const dummyProvider = {
+            providerId: 'test-null-calibrated',
+            providerVersion: '1.0.0',
+            listSupportedProfiles: () => [],
+            estimateWorkload: () => null,
+        };
+        registerHpcEstimatorProvider(dummyProvider);
+        assert.strictEqual(getRegisteredHpcEstimatorProvider(), dummyProvider);
+        registerHpcEstimatorProvider(null);
+        assert.equal(getRegisteredHpcEstimatorProvider(), null);
+
+        // 4. Reorganized 5-tab workspace ordering (`param-converters` FIRST), `.mx3` deep-link targets,
+        //    SSR check on new LabParamConverters + LabMx3Thermal + FinalToolbarHeader, and directional/jargon sweep
+        assert.deepEqual(
+            FINAL_TABS.map((t) => t.id),
+            [
+                'core-design',
+                'param-converters',
+                'plots-solvers',
+                'dynamics-spintronics',
+                'mx3-thermal',
+                'exports-compare',
+            ],
+        );
+
+        const thermalAuditRep = await analyzeMx3ScriptAsync(
+            'SetGridsize(137, 128, 1)\nSetCellsize(2e-9, 2e-9, 1e-9)\nMsat = 800e3\nAex = 13e-12\nTemp = 300',
+        );
+        const recs = recommendLabsForMx3Report(thermalAuditRep);
+        assert.equal(
+            recs.find((r) => r.id === 'rec-thermal')?.tabId,
+            'mx3-thermal',
+        );
+        assert.equal(
+            recs.find((r) => r.id === 'rec-mx3-audit')?.tabId,
+            'mx3-thermal',
+        );
+
+        const { createServer: createViteServer } = await import('vite');
+        const viteSsr = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+        try {
+            const { h } = await viteSsr.ssrLoadModule('preact');
+            const { render: renderToString } = await viteSsr.ssrLoadModule(
+                'preact-render-to-string',
+            );
+            const toolbarMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/FinalToolbarHeader.tsx',
+            );
+            const coreMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/CoreDesignView.tsx',
+            );
+            const paramConvMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabParamConverters.tsx',
+            );
+            const mx3ThermMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabMx3Thermal.tsx',
+            );
+            const plotsMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabPlotsSolvers.tsx',
+            );
+            const storeMod = await viteSsr.ssrLoadModule('/src/utils/calculator/storeCore.ts');
+
+            const ssrStore = storeMod.createCalculatorStoreCore();
+            const toolbarHtml = renderToString(
+                h(toolbarMod.FinalToolbarHeader, {
+                    store: ssrStore,
+                    activeTab: 'core-design',
+                    onSelectTab: () => {},
+                    disclosureMode: 'basic',
+                    onChangeDisclosureMode: () => {},
+                    onOpenMaterialsModal: () => {},
+                    onImportMx3File: () => {},
+                    mx3ImportState: null,
+                    onDismissMx3Import: () => {},
+                    onJumpToMx3AuditLab: () => {},
+                }),
+            ) as string;
+            assert.ok(toolbarHtml.includes('Click or Drop .mx3'));
+            assert.ok(toolbarHtml.includes('单击或拖入导入 .mx3'));
+            assert.ok(toolbarHtml.includes('Basic Mode'));
+            assert.ok(toolbarHtml.includes('Advanced Mode'));
+            assert.ok(toolbarHtml.includes('常用模式'));
+            assert.ok(toolbarHtml.includes('高级模式'));
+
+            const coreHtml = renderToString(
+                h(coreMod.CoreDesignView, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    onSelectTab: () => {},
+                }),
+            ) as string;
+            for (const sc of ['M_s', 'A_ex', 'K_u1', 'D']) {
+                assert.ok(
+                    coreHtml.includes(`data-convert-shortcut="${sc}"`),
+                    `Missing Core Convert shortcut for ${sc}`,
+                );
+            }
+
+            const squidHtml = renderToString(
+                h(paramConvMod.LabParamConverters, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    activeSubTab: 'squid-converter',
+                    onReturnToCore: () => {},
+                }),
+            ) as string;
+            assert.ok(squidHtml.includes('data-ms-crosslink="to-lattice"'));
+
+            const latticeHtml = renderToString(
+                h(paramConvMod.LabParamConverters, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    activeSubTab: 'multiscale',
+                    onReturnToCore: () => {},
+                }),
+            ) as string;
+            assert.ok(latticeHtml.includes('data-ms-crosslink="to-squid"'));
+
+            const mx3AuditHtml = renderToString(
+                h(mx3ThermMod.LabMx3Thermal, {
+                    store: ssrStore,
+                    disclosureMode: 'advanced',
+                    importedMx3State: null,
+                    activeSubTab: 'mx3-audit',
+                }),
+            ) as string;
+            const thermalHtml = renderToString(
+                h(mx3ThermMod.LabMx3Thermal, {
+                    store: ssrStore,
+                    disclosureMode: 'advanced',
+                    importedMx3State: null,
+                    activeSubTab: 'thermal',
+                }),
+            ) as string;
+            const skyrmionHtml = renderToString(
+                h(plotsMod.LabPlotsSolvers, {
+                    store: ssrStore,
+                    disclosureMode: 'advanced',
+                    committedAstroidPlot: null,
+                    onCommitAstroidPlot: () => {},
+                    activeSubTab: 'skyrmion-solver',
+                }),
+            ) as string;
+            assert.equal(/Web\s*Worker/i.test(skyrmionHtml), false, 'Leaked Web Worker jargon');
+
+            // Verify SI-mode SSR rendering across Core l_min, Multiscale D_ind/D_bulk target toggle, and Thermal k_BT [J]
+            ssrStore.setUnitSystem('si');
+            const coreSiHtml = renderToString(
+                h(coreMod.CoreDesignView, {
+                    store: ssrStore,
+                    disclosureMode: 'advanced',
+                    onSelectTab: () => {},
+                }),
+            ) as string;
+            assert.equal(
+                /\(l_min\s*=\s*[\d.]+\s*nm\)/.test(coreSiHtml),
+                false,
+                'Core SI mode must not leak nm in l_min summary',
+            );
+            const latticeBulkHtml = renderToString(
+                h(paramConvMod.LabParamConverters, {
+                    store: ssrStore,
+                    disclosureMode: 'basic',
+                    activeSubTab: 'multiscale',
+                    onReturnToCore: () => {},
+                    focusRequest: { target: 'lattice-dbulk', seq: 1 },
+                }),
+            ) as string;
+            assert.ok(latticeBulkHtml.includes('data-multiscale-dmi-target="D_bulk"'));
+
+            const stripCodePreAndTags = (rawHtml: string): string =>
+                rawHtml
+                    .replace(/<code[^>]*>[\s\S]*?<\/code>/g, ' ')
+                    .replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, ' ')
+                    .replace(/<textarea[^>]*>[\s\S]*?<\/textarea>/g, ' ')
+                    .replace(/<[^>]+>/g, ' ');
+            const rawUnderscoreTokenRe = /[A-Za-z\u0370-\u03ff]+_[A-Za-z0-9]+/g;
+
+            for (const [name, htmlStr] of Object.entries({
+                toolbarHtml,
+                coreHtml,
+                coreSiHtml,
+                squidHtml,
+                latticeHtml,
+                latticeBulkHtml,
+                mx3AuditHtml,
+                thermalHtml,
+                skyrmionHtml,
+            })) {
+                const leaked = stripCodePreAndTags(htmlStr).match(rawUnderscoreTokenRe) ?? [];
+                assert.deepEqual(
+                    leaked,
+                    [],
+                    `Leaked raw ASCII underscore token(s) in '${name}': ${leaked.join(', ')}`,
+                );
+                assert.equal(
+                    /(按需代码块|递归下降|独立\s*Web\s*Worker|recursive-descent\s+AST|chunk\s+import)/i.test(
+                        htmlStr,
+                    ),
+                    false,
+                    `Leaked implementation jargon in '${name}'`,
+                );
+            }
+
+            ssrStore.dispose();
+        } finally {
+            await viteSsr.close();
+        }
     });
 });

@@ -246,7 +246,7 @@ function translateSkippedStatementZh(item: Mx3ParseResult['skipped'][number]): s
             return 'SetPBC(rx, ry, rz) 必须传入 3 个非负整数周期重复次数';
         }
         if (d.includes('SetSolver')) {
-            return 'SetSolver(id) 必须传入 1 个整数积分器编号 (1..6)';
+            return 'SetSolver(id) 必须传入 1 个整数积分器编号 (-1 或 1..6)';
         }
         if (d.includes('ThermSeed')) {
             return 'ThermSeed(seed) 必须传入 1 个整数随机数种子';
@@ -948,6 +948,24 @@ export function analyzeMx3Diagnostics(
                         '有限温度 MuMax3 模拟请使用 SetSolver(2)（Heun 积分器）并配合显式 FixDt > 0。',
                 });
             }
+
+            if (extracted.grid !== undefined) {
+                const { Nx, Ny, Nz, line: gridLine } = extracted.grid;
+                const totalCells = Nx * Ny * Nz;
+                if (Number.isSafeInteger(totalCells) && totalCells % 2 !== 0) {
+                    diagnostics.push({
+                        code: 'MX3_INVALID_MATERIAL_PARAMETER',
+                        severity: 'warning',
+                        line: gridLine,
+                        message: `Temp = ${tempVal} K enabled on an odd total cell count (${Nx} x ${Ny} x ${Nz} = ${totalCells}): cuRAND normal noise generation requires an even cell count and may fail with CURAND_STATUS_LENGTH_NOT_MULTIPLE (engine/temperature.go:100).`,
+                        remediation:
+                            'Make at least one grid axis even (preferably a 7-smooth even count) when running finite-temperature simulations.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下总网格数为奇数（${Nx} × ${Ny} × ${Nz} = ${totalCells}）：MuMax3 底层 cuRAND 正态随机数生成要求偶数总网格，可能触发 CURAND_STATUS_LENGTH_NOT_MULTIPLE 错误（engine/temperature.go:100）。`,
+                        remediationZh:
+                            '启用有限温度模拟时，请将至少一个坐标轴的网格数设为偶数（推荐采用偶数 7-Smooth 网格）。',
+                    });
+                }
+            }
         }
     }
 
@@ -956,17 +974,37 @@ export function analyzeMx3Diagnostics(
     const hasPositiveTemp = extracted.Temp !== undefined && extracted.Temp.value > 0;
     if (!hasPositiveTemp && extracted.SetSolver !== undefined) {
         const sId = extracted.SetSolver.value;
-        if (!Number.isSafeInteger(sId) || sId < 1 || sId > 6) {
+        const isBackwardEuler = sId === -1;
+        const isValidSolverId =
+            Number.isSafeInteger(sId) && (isBackwardEuler || (sId >= 1 && sId <= 6));
+        if (!isValidSolverId) {
             diagnostics.push({
                 code: 'MX3_INVALID_MATERIAL_PARAMETER',
                 severity: 'error',
                 line: extracted.SetSolver.line,
-                message: `SetSolver(${sId}) is outside MuMax3's valid Runge-Kutta solver ID range 1..6 (1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56).`,
+                message: `SetSolver(${sId}) is outside MuMax3's valid solver ID set {-1, 1..6} (-1=BackwardEuler, 1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56; engine/run.go).`,
                 remediation:
-                    'Specify an integer solver ID between 1 and 6 (MuMax3 default is 5 for athermal dynamics; use 2 with FixDt > 0 when Temp > 0).',
-                messageZh: `SetSolver(${sId}) 超出 MuMax3 有效 Runge-Kutta 积分器编号范围 1..6（1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56）。`,
+                    'Specify an integer solver ID in 1..6 (or -1 with explicit FixDt > 0 and MaxErr > 0; default is 5 for athermal dynamics and 2 when Temp > 0).',
+                messageZh: `SetSolver(${sId}) 超出 MuMax3 有效求解器编号集合 {-1, 1..6}（-1=BackwardEuler, 1=Euler, 2=Heun, 3=RK23, 4=RK4, 5=RK45, 6=RK56；对应 engine/run.go）。`,
                 remediationZh:
-                    '请指定 1 至 6 之间的整数求解器编号（零温动力学默认推荐 5；有限温度 Temp > 0 时请用 2 并配合 FixDt > 0）。',
+                    '请指定 1 至 6 之间的整数求解器编号（或使用 -1 并显式指定 FixDt > 0 与 MaxErr > 0；零温动力学默认推荐 5，有限温度 Temp > 0 时请用 2）。',
+            });
+        } else if (
+            isBackwardEuler &&
+            !(extracted.FixDt !== undefined && extracted.FixDt.value > 0)
+        ) {
+            diagnostics.push({
+                code: 'MX3_INVALID_MATERIAL_PARAMETER',
+                severity: 'error',
+                line: extracted.SetSolver.line,
+                message:
+                    'SetSolver(-1) (BackwardEuler implicit midpoint) requires an explicit fixed timestep FixDt > 0 in MuMax3 (engine/backwardeuler.go:35).',
+                remediation:
+                    'Set FixDt > 0 [s] (with MaxErr > 0) when using SetSolver(-1), or switch to adaptive Dormand-Prince SetSolver(5).',
+                messageZh:
+                    'SetSolver(-1)（BackwardEuler 隐式中点法）在 MuMax3 中强制要求显式指定正值固定时间步长 FixDt > 0（engine/backwardeuler.go:35）。',
+                remediationZh:
+                    '使用 SetSolver(-1) 时请同时设置 FixDt > 0 [s]（且保持 MaxErr > 0），或切换为自适应步长求解器 SetSolver(5)。',
             });
         }
     }
@@ -1415,7 +1453,7 @@ export function analyzeMx3Diagnostics(
                             'Reduce cell dimensions below 0.5 * l_min (see Guided Mesh Advisor for box-preserving 7-smooth grid counts).',
                         messageZh: `网格步长严重不足：max(dx,dy,dz)/${scaleName} = ${ratio.toFixed(3)} > 0.75（控制特征尺度 ${scaleName} = ${lMinNm} nm），极易引发人工有限差分网格钉扎失真。`,
                         remediationZh:
-                            '请将网格步长加密至 0.5 * l_min 以下（可直接应用上方 7-Smooth 网格修复建议保持模拟盒尺寸不变）。',
+                            '请将网格步长加密至 0.5 * l_min 以下（可直接应用 7-Smooth 网格修复建议保持模拟盒尺寸不变）。',
                     });
                 } else if (mesh.resolutionGrade === 'warn') {
                     diagnostics.push({

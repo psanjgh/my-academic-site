@@ -599,38 +599,150 @@ interface UserVarValue {
 const MAX_EXPR_PAREN_DEPTH = 256;
 
 /**
- * Standard MuMax3 built-in scalar/enum constants (`engine/save.go`, `engine/ovf*.go`,
- * `engine/slonczewski.go`, `engine/math.go`). Cannot be shadowed by user variables.
+ * Standard MuMax3 built-in read-only scalar/enum constants verified against upstream
+ * `mumax3-hip` (`engine/save.go:25-29,135-142`, `engine/torque.go:40-41,93-95`,
+ * `engine/regions.go:17`, `engine/util.go:27`, `mag/constants.go:6`, `script/stdlib.go:74`).
+ * Cannot be shadowed by user variables.
  */
 const MUMAX3_RESERVED_SCALAR_CONSTANTS: Readonly<Record<string, number>> = {
     pi: Math.PI,
-    ovf1_binary: 1,
-    ovf1_binary4: 1,
-    ovf1_binary8: 1,
-    ovf1_text: 2,
-    ovf2_binary: 3,
-    ovf2_binary4: 3,
-    ovf2_binary8: 3,
-    ovf2_text: 4,
+    mu0: 4 * Math.PI * 1e-7,
+    nregion: 256,
+    ovf1_text: 1,
+    ovf1_binary: 2,
+    ovf2_text: 3,
+    ovf2_binary: 4,
+    dump: 5,
     fixedlayer_top: 1,
     fixedlayer_bottom: 2,
 };
 
 /**
- * Standard MuMax3 Runge-Kutta solver IDs (`engine/rk.go`: 1=Euler, 2=Heun,
- * 3=Bogacki-Shampine/RK23, 4=RK4, 5=Dormand-Prince/RK45, 6=Fehlberg/RK56).
+ * Standard MuMax3 Runge-Kutta / Backward-Euler solver IDs (`engine/run.go:60-68`:
+ * -1=BackwardEuler, 1=Euler, 2=Heun, 3=Bogacki-Shampine/RK23, 4=RungeKutta/RK4,
+ * 5=Dormand-Prince/RK45, 6=Fehlberg/RK56).
  * Resolved as built-in fallback identifiers if not shadowed by a user variable.
  */
 const MUMAX3_SOLVER_SCALAR_CONSTANTS: Readonly<Record<string, number>> = {
+    backward_euler: -1,
+    backwardeuler: -1,
     euler: 1,
     heun: 2,
     bogackishampine: 3,
     rk23: 3,
+    rungekutta: 4,
     rk4: 4,
     dormandprince: 5,
     rk45: 5,
     fehlberg: 6,
     rk56: 6,
+};
+
+/**
+ * IEEE-754 double-precision error function `erf(x)` and complementary `erfc(x)`
+ * matching Go `math.Erf` / `math.Erfc` (`script/stdlib.go:28-29`) without external deps.
+ */
+function erfFloat64(x: number): number {
+    if (Number.isNaN(x)) return Number.NaN;
+    if (x === 0) return 0;
+    if (!Number.isFinite(x)) return x > 0 ? 1 : -1;
+    const sign = x < 0 ? -1 : 1;
+    const ax = Math.abs(x);
+    if (ax <= 3.0) {
+        // Convergent Maclaurin series: erf(z) = (2 / sqrt(pi)) * sum_{n=0}^N (-1)^n z^(2n+1) / (n! (2n+1))
+        const x2 = ax * ax;
+        let term = ax;
+        let sum = ax;
+        for (let n = 1; n <= 42; n++) {
+            term *= -x2 / n;
+            const contrib = term / (2 * n + 1);
+            sum += contrib;
+            if (Math.abs(contrib) <= Math.abs(sum) * 1e-16) {
+                break;
+            }
+        }
+        return sign * (2 / Math.sqrt(Math.PI)) * sum;
+    }
+    return sign * (1 - erfcPositiveLarge(ax));
+}
+
+function erfcPositiveLarge(ax: number): number {
+    if (ax >= 27) return 0;
+    // Laplace continued fraction for erfc(ax), ax > 3:
+    // erfc(x) = (exp(-x^2) / sqrt(pi)) * (1 / (x + (1/2) / (x + 1 / (x + (3/2) / (x + ...)))))
+    let cf = ax;
+    for (let k = 32; k >= 1; k--) {
+        cf = ax + (0.5 * k) / cf;
+    }
+    return (Math.exp(-ax * ax) / Math.sqrt(Math.PI)) / cf;
+}
+
+function erfcFloat64(x: number): number {
+    if (Number.isNaN(x)) return Number.NaN;
+    if (!Number.isFinite(x)) return x > 0 ? 0 : 2;
+    if (x >= 3.0) return erfcPositiveLarge(x);
+    if (x <= -3.0) return 2 - erfcPositiveLarge(-x);
+    return 1 - erfFloat64(x);
+}
+
+/**
+ * Pure deterministic unary scalar math functions exposed by upstream MuMax3
+ * (`script/stdlib.go:18-68` and `engine/util.go:25,159-168`).
+ */
+const MUMAX3_STDLIB_UNARY_SCALAR_FUNCS: Readonly<Record<string, (x: number) => number>> = {
+    abs: Math.abs,
+    acos: Math.acos,
+    acosh: Math.acosh,
+    asin: Math.asin,
+    asinh: Math.asinh,
+    atan: Math.atan,
+    atanh: Math.atanh,
+    cbrt: Math.cbrt,
+    ceil: Math.ceil,
+    cos: Math.cos,
+    cosh: Math.cosh,
+    erf: erfFloat64,
+    erfc: erfcFloat64,
+    exp: Math.exp,
+    exp2: (x) => Math.pow(2, x),
+    expm1: Math.expm1,
+    floor: Math.floor,
+    heaviside: (x) => (x > 0 ? 1 : x < 0 ? 0 : 0.5),
+    ilogb: (x) => (x === 0 ? Number.NaN : Math.floor(Math.log2(Math.abs(x)))),
+    log: Math.log,
+    log10: Math.log10,
+    log1p: Math.log1p,
+    log2: Math.log2,
+    logb: (x) => (x === 0 ? -Infinity : Math.floor(Math.log2(Math.abs(x)))),
+    norm: (x) => (1 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * x * x),
+    pow10: (x) => Math.pow(10, x),
+    sign: (x) => (x > 0 ? 1 : x < 0 ? -1 : 0),
+    sin: Math.sin,
+    sinc: (x) => (x === 0 ? 1 : Math.sin(x) / x),
+    sinh: Math.sinh,
+    sqrt: Math.sqrt,
+    tan: Math.tan,
+    tanh: Math.tanh,
+    trunc: Math.trunc,
+};
+
+/**
+ * Pure deterministic binary scalar math functions exposed by upstream MuMax3
+ * (`script/stdlib.go:52-61`).
+ */
+const MUMAX3_STDLIB_BINARY_SCALAR_FUNCS: Readonly<Record<string, (x: number, y: number) => number>> = {
+    atan2: Math.atan2,
+    hypot: Math.hypot,
+    ldexp: (frac, exp) => (Number.isSafeInteger(exp) ? frac * Math.pow(2, exp) : Number.NaN),
+    max: Math.max,
+    min: Math.min,
+    mod: (x, y) => (y === 0 ? Number.NaN : x % y),
+    pow: Math.pow,
+    remainder: (x, y) => {
+        if (y === 0) return Number.NaN;
+        const n = Math.round(x / y);
+        return x - n * y;
+    },
 };
 
 class ScalarExpressionParser {
@@ -868,14 +980,122 @@ class ScalarExpressionParser {
         }
 
         if (tok.type === 'ident') {
+            const lower = tok.value.toLowerCase();
             const next = this.peek();
             if (next !== null && next.type === 'lparen') {
-                return {
-                    ok: false,
-                    value: null,
-                    reason: 'unsupported-call',
-                    error: `Unsupported function call '${tok.value}(...)' in static scalar expression`,
-                };
+                const unaryFn = Object.prototype.hasOwnProperty.call(
+                    MUMAX3_STDLIB_UNARY_SCALAR_FUNCS,
+                    lower,
+                )
+                    ? MUMAX3_STDLIB_UNARY_SCALAR_FUNCS[lower]!
+                    : undefined;
+                const binaryFn = Object.prototype.hasOwnProperty.call(
+                    MUMAX3_STDLIB_BINARY_SCALAR_FUNCS,
+                    lower,
+                )
+                    ? MUMAX3_STDLIB_BINARY_SCALAR_FUNCS[lower]!
+                    : undefined;
+
+                if (unaryFn === undefined && binaryFn === undefined) {
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: 'unsupported-call',
+                        error: `Unsupported function call '${tok.value}(...)' in static scalar expression`,
+                    };
+                }
+
+                if (this.parenDepth >= MAX_EXPR_PAREN_DEPTH) {
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: 'syntax-error',
+                        error: `Parenthesis nesting exceeds maximum static depth (${MAX_EXPR_PAREN_DEPTH})`,
+                    };
+                }
+
+                this.consume(); // consume '('
+                this.parenDepth++;
+                const args: number[] = [];
+                const afterOpen = this.peek();
+                if (afterOpen !== null && afterOpen.type === 'rparen') {
+                    this.consume();
+                    this.parenDepth--;
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: 'invalid-argument',
+                        error: `Function '${tok.value}(...)' requires ${unaryFn ? 1 : 2} argument(s), got 0`,
+                    };
+                }
+
+                while (true) {
+                    const argRes = this.parseAddSub();
+                    if (!argRes.ok || argRes.value === null) {
+                        this.parenDepth--;
+                        return argRes;
+                    }
+                    args.push(argRes.value);
+                    const sep = this.consume();
+                    if (sep !== null && sep.type === 'rparen') {
+                        break;
+                    }
+                    if (sep === null || sep.type !== 'comma') {
+                        this.parenDepth--;
+                        return {
+                            ok: false,
+                            value: null,
+                            reason: 'syntax-error',
+                            error: `Expected ',' or ')' in call to '${tok.value}(...)'`,
+                        };
+                    }
+                    const maybeClose = this.peek();
+                    if (maybeClose !== null && maybeClose.type === 'rparen') {
+                        this.consume();
+                        break;
+                    }
+                }
+                this.parenDepth--;
+
+                const expectedArity = unaryFn !== undefined ? 1 : 2;
+                if (args.length !== expectedArity) {
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: 'invalid-argument',
+                        error: `Function '${tok.value}(...)' expects ${expectedArity} argument(s), got ${args.length}`,
+                    };
+                }
+
+                const rawOut =
+                    unaryFn !== undefined ? unaryFn(args[0]!) : binaryFn!(args[0]!, args[1]!);
+                if (Number.isNaN(rawOut)) {
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: 'invalid-argument',
+                        error: `Math domain error in '${tok.value}(...)'`,
+                    };
+                }
+                if (!Number.isFinite(rawOut)) {
+                    const isLogPole =
+                        ((lower === 'log' ||
+                            lower === 'log10' ||
+                            lower === 'log2' ||
+                            lower === 'logb') &&
+                            args[0] === 0) ||
+                        (lower === 'log1p' && args[0] === -1) ||
+                        (lower === 'atanh' && Math.abs(args[0]!) === 1);
+                    return {
+                        ok: false,
+                        value: null,
+                        reason: isLogPole ? 'invalid-argument' : 'arithmetic-overflow',
+                        error: isLogPole
+                            ? `Singularity in '${tok.value}(...)'`
+                            : `Result of '${tok.value}(...)' overflowed IEEE-754 float64 range`,
+                    };
+                }
+                return { ok: true, value: normalizeZero(rawOut) };
             }
             if (next !== null && next.type === 'dot') {
                 return {
@@ -885,8 +1105,6 @@ class ScalarExpressionParser {
                     error: `Unsupported method or property access on '${tok.value}' in static expression`,
                 };
             }
-
-            const lower = tok.value.toLowerCase();
             if (Object.prototype.hasOwnProperty.call(MUMAX3_RESERVED_SCALAR_CONSTANTS, lower)) {
                 return { ok: true, value: normalizeZero(MUMAX3_RESERVED_SCALAR_CONSTANTS[lower]!) };
             }
@@ -1062,6 +1280,8 @@ const BENIGN_RUNTIME_CALLS: ReadonlySet<string> = new Set([
     'run',
     'steps',
     'runwhile',
+    'clearpoststeps',
+    'exit',
     'minimize',
     'relax',
     'tableadd',
@@ -1089,18 +1309,31 @@ const BENIGN_RUNTIME_CALLS: ReadonlySet<string> = new Set([
     'pause',
     'expect',
     'expectv',
+    'expectb',
+    'randseed',
+    'redefregion',
+    'defregioncell',
+    'removecustomfields',
+    'removecustomenergies',
+    'shift',
     'crop',
     'croplayer',
+    'cropregion',
     'cropx',
     'cropy',
     'cropz',
     'setgeom',
     'ext_makegrains',
     'ext_make3dgrains',
+    'ext_grainboundaries',
+    'ext_centerbubble',
     'ext_centerwall',
+    'ext_centerwallinregion',
+    'ext_centerwallinlayer',
     'ext_topologicalcharge',
     'ext_topologicalchargedensity',
     'ext_rmsurfacecharge',
+    'ext_initgeomfromovf',
     'ext_bubbledist',
     'ext_bubblepos',
     'ext_bubblespeed',
@@ -1110,6 +1343,11 @@ const BENIGN_RUNTIME_CALLS: ReadonlySet<string> = new Set([
     'ext_corepos',
     'ext_enableunsafe',
     'ext_scaleexchange',
+    'ext_interexchange',
+    'ext_scaledind',
+    'ext_interdind',
+    'ext_geomedge',
+    'ext_allregionshapes',
 ]);
 
 const CONTINUATION_OPS: ReadonlySet<string> = new Set([
@@ -1184,12 +1422,19 @@ const VOID_STATEMENT_CALLS: ReadonlySet<string> = new Set([
     'setpbc',
     'setsolver',
     'thermseed',
+    'randseed',
     'defregion',
+    'redefregion',
+    'defregioncell',
     'addfieldterm',
     'addedensterm',
+    'removecustomfields',
+    'removecustomenergies',
     'run',
     'steps',
     'runwhile',
+    'clearpoststeps',
+    'exit',
     'minimize',
     'relax',
     'tableadd',
@@ -1215,13 +1460,20 @@ const VOID_STATEMENT_CALLS: ReadonlySet<string> = new Set([
     'pause',
     'expect',
     'expectv',
+    'expectb',
+    'shift',
     'setgeom',
     'ext_makegrains',
     'ext_make3dgrains',
+    'ext_grainboundaries',
+    'ext_centerbubble',
     'ext_centerwall',
+    'ext_centerwallinregion',
+    'ext_centerwallinlayer',
     'ext_topologicalcharge',
     'ext_topologicalchargedensity',
     'ext_rmsurfacecharge',
+    'ext_initgeomfromovf',
     'ext_bubbledist',
     'ext_bubblepos',
     'ext_bubblespeed',
@@ -1231,7 +1483,227 @@ const VOID_STATEMENT_CALLS: ReadonlySet<string> = new Set([
     'ext_corepos',
     'ext_enableunsafe',
     'ext_scaleexchange',
+    'ext_interexchange',
+    'ext_scaledind',
+    'ext_interdind',
+    'ext_geomedge',
+    'ext_allregionshapes',
 ]);
+
+/**
+ * Upstream MuMax3 CSG `Shape` constructors (`engine/shape.go:15-40`), spatial `Config`
+ * generators (`engine/config.go:13-25`), and custom-field `Quantity` constructors
+ * (`engine/customfield.go:25-42`, `engine/crop.go:13-18`, `engine/util.go:29-34`)
+ * commonly bound to script variables (e.g. `c1 := cylinder(w, h).transl(...)`,
+ * `p := ConstVector(0, -1, 0)`).
+ */
+const MUMAX3_NONSCALAR_OBJECT_CONSTRUCTORS: ReadonlySet<string> = new Set([
+    // CSG Shapes (engine/shape.go)
+    'ellipsoid',
+    'superball',
+    'ellipse',
+    'cone',
+    'cylinder',
+    'circle',
+    'cuboid',
+    'rect',
+    'square',
+    'triangle',
+    'line',
+    'line2d',
+    'xrange',
+    'yrange',
+    'zrange',
+    'layers',
+    'layer',
+    'universe',
+    'cell',
+    'imageshape',
+    'voxelshape',
+    'grainroughness',
+    // Spatial magnetization Configs (engine/config.go)
+    'uniform',
+    'vortex',
+    'antivortex',
+    'neelskyrmion',
+    'blochskyrmion',
+    'twodomain',
+    'vortexwall',
+    'randommag',
+    'randommagseed',
+    'conical',
+    'helical',
+    'hopfioncompactsupport',
+    'currentmag',
+    // Custom Quantities & Slices (engine/customfield.go, crop.go, util.go)
+    'add',
+    'madd',
+    'dot',
+    'cross',
+    'mul',
+    'mulmv',
+    'div',
+    'const',
+    'constvector',
+    'shifted',
+    'masked',
+    'normalized',
+    'runningaverage',
+    'sum',
+    'sumvector',
+    'customquantity',
+    'crop',
+    'cropx',
+    'cropy',
+    'cropz',
+    'croplayer',
+    'cropregion',
+    'loadfile',
+    'newslice',
+    'newvectormask',
+    'newscalarmask',
+    'cellindices',
+    'index2coord',
+    'ext_geomedge',
+    'ext_allregionshapes',
+    'functionfromdatafile',
+]);
+
+/**
+ * Chained CSG `Shape` & `Config` transformation methods (`engine/shape.go`, `engine/config.go`).
+ */
+const MUMAX3_NONSCALAR_CHAIN_METHODS: ReadonlySet<string> = new Set([
+    'add',
+    'sub',
+    'intersect',
+    'xor',
+    'inverse',
+    'transl',
+    'scale',
+    'rotx',
+    'roty',
+    'rotz',
+    'repeat',
+    'range',
+]);
+
+const MUMAX3_BUILTIN_OBJECT_IDENTIFIERS: ReadonlySet<string> = new Set([
+    'm',
+    'm_full',
+    'b_demag',
+    'b_exch',
+    'b_anis',
+    'b_ext',
+    'b_custom',
+    'b_therm',
+    'b_eff',
+    'geom',
+    'regions',
+]);
+
+/**
+ * Recognizes valid MuMax3 CSG `Shape`, `Config`, or `Quantity` variable expressions
+ * (`centre := cylinder(w, d)`, `med := c1.add(c2).transl(...)`, `temp1 := centre`,
+ * `aj := Const(...)`, `dl := Mul(aj, Cross(m, p))`) so geometry and custom-field
+ * aliases do not trigger false-positive `unresolved-identifier` diagnostics.
+ */
+function isRecognizedNonScalarObjectRhs(
+    rawTokens: readonly Token[],
+    nonScalarVarsLower: ReadonlySet<string>,
+): boolean {
+    const rhs = stripSurroundingNewlines(rawTokens);
+    if (rhs.length === 0) {
+        return false;
+    }
+    if (rhs[0]!.type !== 'ident') {
+        return false;
+    }
+
+    const headLower = rhs[0]!.value.toLowerCase();
+    let pos = 1;
+    while (pos < rhs.length && rhs[pos]!.type === 'newline') {
+        pos++;
+    }
+
+    const isKnownObjectVar =
+        nonScalarVarsLower.has(headLower) || MUMAX3_BUILTIN_OBJECT_IDENTIFIERS.has(headLower);
+
+    if (pos >= rhs.length) {
+        // Pure variable alias: `temp1 := centre`
+        return isKnownObjectVar;
+    }
+
+    if (rhs[pos]!.type === 'lparen') {
+        // Root constructor call (`cylinder(...)`, `Mul(...)`) or callable factory result (`allregions(1)`)
+        if (
+            !MUMAX3_NONSCALAR_OBJECT_CONSTRUCTORS.has(headLower) &&
+            !nonScalarVarsLower.has(headLower)
+        ) {
+            return false;
+        }
+        let depth = 0;
+        let closeIdx = -1;
+        for (let k = pos; k < rhs.length; k++) {
+            if (rhs[k]!.type === 'lparen') depth++;
+            else if (rhs[k]!.type === 'rparen') {
+                depth--;
+                if (depth === 0) {
+                    closeIdx = k;
+                    break;
+                }
+            }
+        }
+        if (closeIdx === -1) {
+            return false;
+        }
+        pos = closeIdx + 1;
+    } else if (!isKnownObjectVar) {
+        return false;
+    }
+
+    // Consume zero or more chained `.method(args...)` segments
+    let sawChainMethod = false;
+    while (pos < rhs.length) {
+        while (pos < rhs.length && rhs[pos]!.type === 'newline') pos++;
+        if (pos >= rhs.length) break;
+        if (rhs[pos]!.type !== 'dot') {
+            return false;
+        }
+        pos++;
+        while (pos < rhs.length && rhs[pos]!.type === 'newline') pos++;
+        if (pos >= rhs.length || rhs[pos]!.type !== 'ident') {
+            return false;
+        }
+        const methodLower = rhs[pos]!.value.toLowerCase();
+        if (!MUMAX3_NONSCALAR_CHAIN_METHODS.has(methodLower)) {
+            return false;
+        }
+        pos++;
+        while (pos < rhs.length && rhs[pos]!.type === 'newline') pos++;
+        if (pos >= rhs.length || rhs[pos]!.type !== 'lparen') {
+            return false;
+        }
+        let depth = 0;
+        let closeIdx = -1;
+        for (let k = pos; k < rhs.length; k++) {
+            if (rhs[k]!.type === 'lparen') depth++;
+            else if (rhs[k]!.type === 'rparen') {
+                depth--;
+                if (depth === 0) {
+                    closeIdx = k;
+                    break;
+                }
+            }
+        }
+        if (closeIdx === -1) {
+            return false;
+        }
+        sawChainMethod = true;
+        pos = closeIdx + 1;
+    }
+
+    return rhs[1]?.type === 'lparen' || sawChainMethod || isKnownObjectVar;
+}
 
 const VOID_STATEMENT_METHODS: ReadonlySet<string> = new Set([
     'setregion',
@@ -1620,7 +2092,11 @@ function tryExtractDynamicBext(
                 }
                 const isCall = nextIdx < comp.length && comp[nextIdx]!.type === 'lparen';
                 if (isCall) {
-                    if (!DYNAMIC_TIME_MATH_FUNCS.has(lower)) {
+                    if (
+                        !DYNAMIC_TIME_MATH_FUNCS.has(lower) &&
+                        !hasOwnKey(MUMAX3_STDLIB_UNARY_SCALAR_FUNCS, lower) &&
+                        !hasOwnKey(MUMAX3_STDLIB_BINARY_SCALAR_FUNCS, lower)
+                    ) {
                         return null;
                     }
                     if (lower === 'sinc') sawSinc = true;
@@ -1638,7 +2114,7 @@ function tryExtractDynamicBext(
         }
     }
 
-    if (!sawSinc && !sawHarmonic && !sawTimeToken) {
+    if (!sawTimeToken) {
         return null;
     }
 
@@ -2059,6 +2535,7 @@ export function parseMx3Script(script: string): Mx3ParseResult {
     };
     const userVarsLower = new Map<string, UserVarValue>();
     const combinedVarsLower = new Map<string, UserVarValue>();
+    const nonScalarVarsLower = new Set<string>();
     const variables: Mx3VariableRecord[] = [];
     const skipped: Mx3SkippedStatement[] = [];
 
@@ -2415,6 +2892,7 @@ export function parseMx3Script(script: string): Mx3ParseResult {
             extracted,
             userVarsLower,
             combinedVarsLower,
+            nonScalarVarsLower,
             variables,
             skipped,
         );
@@ -2460,6 +2938,7 @@ function processTopLevelStatement(
     extracted: Mx3ExtractedParameters,
     userVarsLower: Map<string, UserVarValue>,
     varsLower: Map<string, UserVarValue>,
+    nonScalarVarsLower: Set<string>,
     variables: Mx3VariableRecord[],
     skipped: Mx3SkippedStatement[],
 ): void {
@@ -2927,9 +3406,23 @@ function processTopLevelStatement(
 
         const evalRes = evaluateRhsTokens(rhsTokens, varsLower);
         if (!evalRes.ok) {
+            if (isRecognizedNonScalarObjectRhs(rhsTokens, nonScalarVarsLower)) {
+                userVarsLower.delete(identLower);
+                varsLower.delete(identLower);
+                nonScalarVarsLower.add(identLower);
+                skipped.push({
+                    line: stmtLine,
+                    statement: stmtText,
+                    kind: 'runtime-command',
+                    reason: 'runtime-command',
+                    detail: `MuMax3 geometry/quantity object binding '${identRaw}' tracked for static audit.`,
+                });
+                return;
+            }
             // Invalidate any prior binding so later statements do not silently read a stale value
             userVarsLower.delete(identLower);
             varsLower.delete(identLower);
+            nonScalarVarsLower.delete(identLower);
             skipped.push({
                 line: stmtLine,
                 statement: stmtText,
@@ -2939,6 +3432,7 @@ function processTopLevelStatement(
             });
             return;
         }
+        nonScalarVarsLower.delete(identLower);
 
         if (evalRes.kind === 'scalar' || evalRes.kind === 'fixed-layer-pos') {
             const val =

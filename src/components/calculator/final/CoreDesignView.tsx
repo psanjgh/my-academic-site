@@ -22,7 +22,8 @@ import type {
     BilingualCopy,
     CalculatorFieldKey,
 } from '../../../utils/calculator/types.ts';
-import { MathSym, RichBiProse } from './MathTokens.tsx';
+import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
+import { ChemUnit, MathSym, RichBiProse } from './MathTokens.tsx';
 import { finalAsyncViews, useFinalAsyncViewsVersion } from './asyncViewLoader.ts';
 import {
     BTN_SMALL,
@@ -46,6 +47,7 @@ import {
     type AnyLabSubTabId,
     type FinalDisclosureMode,
     type FinalTabId,
+    type ParamConverterFocusTarget,
 } from './finalTypes.ts';
 
 const ADVANCED_PHYSICS_DRAWER_FIELDS: ReadonlySet<CalculatorFieldKey> = new Set<CalculatorFieldKey>([
@@ -69,13 +71,55 @@ export interface CoreDesignViewProps {
     readonly store: CalculatorStore;
     readonly disclosureMode: FinalDisclosureMode;
     readonly onSelectTab: (tab: FinalTabId, subTab?: AnyLabSubTabId) => void;
+    readonly onOpenConverter?: (target: ParamConverterFocusTarget) => void;
     readonly onJumpToField?: (fieldKey: CalculatorFieldKey) => void;
     readonly focusFieldRequest?: CoreFocusFieldRequest | null;
 }
 
+function CoreConvertShortcutButton(props: {
+    readonly shortcutId: 'M_s' | 'A_ex' | 'K_u1' | 'D';
+    readonly target: ParamConverterFocusTarget;
+    readonly titleEn: string;
+    readonly titleZh: string;
+    readonly onTrigger: (target: ParamConverterFocusTarget) => void;
+}): JSX.Element {
+    return (
+        <button
+            type="button"
+            data-convert-shortcut={props.shortcutId}
+            data-action={props.shortcutId === 'M_s' ? 'open-squid-converter' : undefined}
+            aria-label={props.titleEn}
+            onPointerEnter={() => finalAsyncViews.warm('param-converters')}
+            onFocus={() => finalAsyncViews.warm('param-converters')}
+            onClick={() => props.onTrigger(props.target)}
+            class="cf-convert-link inline-flex items-center focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+        >
+            <Bi en="Convert →" zh="换算 →" />
+        </button>
+    );
+}
+
 export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
-    const { store, disclosureMode, onSelectTab, onJumpToField, focusFieldRequest } = props;
+    const {
+        store,
+        disclosureMode,
+        onSelectTab,
+        onOpenConverter,
+        onJumpToField,
+        focusFieldRequest,
+    } = props;
     const isAdvanced = disclosureMode === 'advanced';
+
+    const triggerConverter = (target: ParamConverterFocusTarget): void => {
+        if (onOpenConverter) {
+            onOpenConverter(target);
+            return;
+        }
+        onSelectTab(
+            'param-converters',
+            target === 'squid-ms' ? 'squid-converter' : 'multiscale',
+        );
+    };
 
     useFinalAsyncViewsVersion();
     const [forceOpenPhysicsSeq, setForceOpenPhysicsSeq] = useState(0);
@@ -244,20 +288,24 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                 const after = res.suggestion.after;
                 store.applyGuidedMeshValues(after, { displaySignificantDigits: 5 });
                 const nextGridSig = `${after.Nx}x${after.Ny}x${after.Nz}`;
+                const dxLabel =
+                    store.unitSystem.value === 'si'
+                        ? `${formatSiScientificNumber(after.dx, 4)} m`
+                        : `${formatScalarReadout(after.dx * 1e9, 3)} nm`;
                 if (after.resolutionGrade !== 'pass' || res.suggestion.atomicFloorReached) {
                     setAutoFitNoteState({
                         gridSig: nextGridSig,
                         copy: biCopy(
-                            `Adapted to ${after.Nx}×${after.Ny}×${after.Nz} (${formatScalarReadout(after.dx * 1e9, 3)} nm; capped at per-axis ceiling or 0.25 nm continuum floor, consider smaller window + SetPBC)`,
-                            `已适配至 ${after.Nx}×${after.Ny}×${after.Nz} (${formatScalarReadout(after.dx * 1e9, 3)} nm；受单轴格点上限或 0.25 nm 连续近似下限约束，建议缩小窗口并配合 SetPBC)`,
+                            `Adapted to ${after.Nx}×${after.Ny}×${after.Nz} (${dxLabel}; capped at per-axis ceiling or 0.25 nm continuum floor, consider smaller window + SetPBC)`,
+                            `已适配至 ${after.Nx}×${after.Ny}×${after.Nz} (${dxLabel}；受单轴格点上限或 0.25 nm 连续近似下限约束，建议缩小窗口并配合 SetPBC)`,
                         ),
                     });
                 } else {
                     setAutoFitNoteState({
                         gridSig: nextGridSig,
                         copy: biCopy(
-                            `Adapted to ${after.Nx}×${after.Ny}×${after.Nz} (${formatScalarReadout(after.dx * 1e9, 3)} nm)`,
-                            `已适配 ${after.Nx}×${after.Ny}×${after.Nz} (${formatScalarReadout(after.dx * 1e9, 3)} nm)`,
+                            `Adapted to ${after.Nx}×${after.Ny}×${after.Nz} (${dxLabel})`,
+                            `已适配 ${after.Nx}×${after.Ny}×${after.Nz} (${dxLabel})`,
                         ),
                     });
                 }
@@ -375,20 +423,13 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 showSiPreview={isAdvanced}
                                 showDelta={showDelta}
                                 labelAction={
-                                    <button
-                                        type="button"
-                                        data-action="open-squid-converter"
-                                        onPointerEnter={() =>
-                                            finalAsyncViews.warm('mx3-magnetometry')
-                                        }
-                                        onFocus={() => finalAsyncViews.warm('mx3-magnetometry')}
-                                        onClick={() =>
-                                            onSelectTab('mx3-magnetometry', 'squid-converter')
-                                        }
-                                        class="cf-btn inline-flex items-center rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-accent hover:border-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer whitespace-nowrap"
-                                    >
-                                        <Bi en="SQUID Convert →" zh="磁矩换算 →" />
-                                    </button>
+                                    <CoreConvertShortcutButton
+                                        shortcutId="M_s"
+                                        target="squid-ms"
+                                        titleEn="Convert saturation magnetization from SQUID/VSM or crystal unit cell"
+                                        titleZh="从 SQUID/VSM 实验磁矩或晶胞参数换算饱和磁化强度"
+                                        onTrigger={triggerConverter}
+                                    />
                                 }
                             />
                             <FinalInputRow
@@ -397,6 +438,15 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 showProvenance={isAdvanced}
                                 showSiPreview={isAdvanced}
                                 showDelta={showDelta}
+                                labelAction={
+                                    <CoreConvertShortcutButton
+                                        shortcutId="A_ex"
+                                        target="lattice-aex"
+                                        titleEn="Convert exchange stiffness from DFT Heisenberg J coupling"
+                                        titleZh="从第一性原理 Heisenberg 交换常数换算交换刚度"
+                                        onTrigger={triggerConverter}
+                                    />
+                                }
                             />
                             <FinalInputRow
                                 store={store}
@@ -405,6 +455,15 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 showSiPreview={isAdvanced}
                                 showDelta={showDelta}
                                 inlineHint={<Ku1PhysicalStateHint store={store} />}
+                                labelAction={
+                                    <CoreConvertShortcutButton
+                                        shortcutId="K_u1"
+                                        target="lattice-ku1"
+                                        titleEn="Convert uniaxial anisotropy from DFT single-ion anisotropy"
+                                        titleZh="从第一性原理单格点磁晶各向异性能换算"
+                                        onTrigger={triggerConverter}
+                                    />
+                                }
                             />
                             {effectiveDmiChannel === 'interfacial' ? (
                                 <FinalInputRow
@@ -414,6 +473,15 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     showSiPreview={isAdvanced}
                                     showDelta={showDelta}
                                     inlineHint={<DmiChiralityStateHint store={store} />}
+                                    labelAction={
+                                        <CoreConvertShortcutButton
+                                            shortcutId="D"
+                                            target="lattice-dind"
+                                            titleEn="Convert interfacial DMI from DFT Moriya bond vector"
+                                            titleZh="从第一性原理微观 Moriya 键矢量换算界面 DMI"
+                                            onTrigger={triggerConverter}
+                                        />
+                                    }
                                 />
                             ) : (
                                 <FinalInputRow
@@ -423,6 +491,15 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     showSiPreview={isAdvanced}
                                     showDelta={showDelta}
                                     inlineHint={<BulkDmiChiralityStateHint store={store} />}
+                                    labelAction={
+                                        <CoreConvertShortcutButton
+                                            shortcutId="D"
+                                            target="lattice-dbulk"
+                                            titleEn="Convert bulk DMI from DFT Moriya bond vector"
+                                            titleZh="从第一性原理微观 Moriya 键矢量换算体相 DMI"
+                                            onTrigger={triggerConverter}
+                                        />
+                                    }
                                 />
                             )}
                             <FinalInputRow
@@ -513,6 +590,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 onSelectDmiChannel={setDmiChannel}
                                 showDelta={showDelta}
                                 onSelectTab={onSelectTab}
+                                onOpenConverter={triggerConverter}
                                 forceOpenPhysicsSeq={forceOpenPhysicsSeq}
                             />
                         ) : advLoadError !== null ? (
@@ -709,9 +787,27 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                         </span>
                                         <span class="cf-tabular text-text-muted">
                                             (<MathSym symbol="l_min" /> ={' '}
-                                            {mh.raw.l_min.value !== null
-                                                ? `${formatScalarReadout(mh.raw.l_min.value * 1e9, 3)} nm`
-                                                : '--'}
+                                            {mh.raw.l_min.value !== null ? (
+                                                store.unitSystem.value === 'si' ? (
+                                                    <>
+                                                        {formatSiScientificNumber(
+                                                            mh.raw.l_min.value,
+                                                            4,
+                                                        )}{' '}
+                                                        <ChemUnit unit="m" />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {formatScalarReadout(
+                                                            mh.raw.l_min.value * 1e9,
+                                                            3,
+                                                        )}{' '}
+                                                        <ChemUnit unit="nm" />
+                                                    </>
+                                                )
+                                            ) : (
+                                                '--'
+                                            )}
                                             )
                                         </span>
                                     </div>

@@ -23,9 +23,11 @@ import {
     type FinalDisclosureMode,
     type FinalTabId,
     type Mx3ImportedState,
-    type Mx3SubTabId,
+    type Mx3ThermalSubTabId,
+    type ParamConverterFocusRequest,
+    type ParamConverterFocusTarget,
+    type ParamConvertersSubTabId,
     type PlotsSubTabId,
-    type ThermalSubTabId,
 } from './finalTypes.ts';
 
 const ADVANCED_ONLY_CORE_FIELDS: ReadonlySet<CalculatorFieldKey> = new Set<CalculatorFieldKey>([
@@ -118,8 +120,8 @@ function LabWorkspaceErrorCard(props: {
             </div>
             <p class="m-0 cf-sublabel text-text-muted break-words">
                 <Bi
-                    en={`Network or chunk import error (${props.errorMessage}). Retry below or switch to another workspace without losing your active parameters.`}
-                    zh={`网络或按需代码块加载失败（${props.errorMessage}）。点击下方按钮即可重试，当前所有物理参数均安全保留。`}
+                    en={`Network or module loading error (${props.errorMessage}). Select "Retry Load" or switch to another workspace without losing your active parameters.`}
+                    zh={`网络或专项模块加载异常（${props.errorMessage}）。点击“重试加载模块”即可重新请求，当前所有物理参数均安全保留。`}
                 />
             </p>
             <div class="flex items-center gap-2 flex-wrap">
@@ -143,11 +145,14 @@ export default function CalcFinalApp(): JSX.Element {
     const store = useMemo(() => createCalculatorStoreCore(), []);
 
     const [activeTab, setActiveTab] = useState<FinalTabId>('core-design');
+    const [paramConvSubTab, setParamConvSubTab] =
+        useState<ParamConvertersSubTabId>('squid-converter');
     const [plotsSubTab, setPlotsSubTab] = useState<PlotsSubTabId>('plots-1d');
     const [dynamicsSubTab, setDynamicsSubTab] = useState<DynamicsSubTabId>('fmr-dynamics');
-    const [thermalSubTab, setThermalSubTab] = useState<ThermalSubTabId>('thermal');
-    const [mx3SubTab, setMx3SubTab] = useState<Mx3SubTabId>('mx3-audit');
+    const [mx3ThermalSubTab, setMx3ThermalSubTab] = useState<Mx3ThermalSubTabId>('mx3-audit');
     const [exportsSubTab, setExportsSubTab] = useState<ExportsSubTabId>('exports');
+    const [converterFocusReq, setConverterFocusReq] =
+        useState<ParamConverterFocusRequest | null>(null);
 
     const [disclosureMode, setDisclosureMode] = useState<FinalDisclosureMode>('basic');
     const [materialsOpen, setMaterialsOpen] = useState(false);
@@ -172,7 +177,9 @@ export default function CalcFinalApp(): JSX.Element {
             }
         }
         if (subTab !== undefined) {
-            if (
+            if (subTab === 'squid-converter' || subTab === 'multiscale') {
+                setParamConvSubTab(subTab);
+            } else if (
                 subTab === 'plots-1d' ||
                 subTab === 'topology-2d' ||
                 subTab === 'skyrmion-solver'
@@ -180,15 +187,25 @@ export default function CalcFinalApp(): JSX.Element {
                 setPlotsSubTab(subTab);
             } else if (subTab === 'fmr-dynamics' || subTab === 'spintronics') {
                 setDynamicsSubTab(subTab);
-            } else if (subTab === 'thermal' || subTab === 'multiscale') {
-                setThermalSubTab(subTab);
-            } else if (subTab === 'mx3-audit' || subTab === 'squid-converter') {
-                setMx3SubTab(subTab);
+            } else if (subTab === 'mx3-audit' || subTab === 'thermal') {
+                setMx3ThermalSubTab(subTab);
             } else if (subTab === 'exports' || subTab === 'ab-compare') {
                 setExportsSubTab(subTab);
             }
         }
         setActiveTab(tab);
+    }, []);
+
+    const handleOpenParamConverter = useCallback((target: ParamConverterFocusTarget): void => {
+        const subTab: ParamConvertersSubTabId =
+            target === 'squid-ms' ? 'squid-converter' : 'multiscale';
+        void finalAsyncViews.load('param-converters').catch(() => {});
+        setParamConvSubTab(subTab);
+        setActiveTab('param-converters');
+        setConverterFocusReq((prev) => ({
+            target,
+            seq: (prev?.seq ?? 0) + 1,
+        }));
     }, []);
 
     const handleJumpToField = useCallback(
@@ -463,6 +480,7 @@ export default function CalcFinalApp(): JSX.Element {
                     store={store}
                     disclosureMode={disclosureMode}
                     onSelectTab={handleNavigateTab}
+                    onOpenConverter={handleOpenParamConverter}
                     onJumpToField={handleJumpToField}
                     focusFieldRequest={focusFieldRequest}
                 />
@@ -471,7 +489,22 @@ export default function CalcFinalApp(): JSX.Element {
 
         // Always check cached resolved view FIRST so returning to a loaded lab is 0 ms instant
         // even while another background chunk from a prior click is still in flight.
-        if (activeTab === 'plots-solvers') {
+        if (activeTab === 'param-converters') {
+            const Comp = finalAsyncViews.getResolved('param-converters');
+            if (Comp) {
+                return (
+                    <Comp
+                        store={store}
+                        disclosureMode={disclosureMode}
+                        activeSubTab={paramConvSubTab}
+                        onSelectSubTab={setParamConvSubTab}
+                        onReturnToCore={() => handleNavigateTab('core-design')}
+                        focusRequest={converterFocusReq}
+                        onRequestFocusTarget={setConverterFocusReq}
+                    />
+                );
+            }
+        } else if (activeTab === 'plots-solvers') {
             const Comp = finalAsyncViews.getResolved('plots-solvers');
             if (Comp) {
                 return (
@@ -498,29 +531,16 @@ export default function CalcFinalApp(): JSX.Element {
                     />
                 );
             }
-        } else if (activeTab === 'thermal-multiscale') {
-            const Comp = finalAsyncViews.getResolved('thermal-multiscale');
-            if (Comp) {
-                return (
-                    <Comp
-                        store={store}
-                        disclosureMode={disclosureMode}
-                        activeSubTab={thermalSubTab}
-                        onSelectSubTab={setThermalSubTab}
-                    />
-                );
-            }
-        } else if (activeTab === 'mx3-magnetometry') {
-            const Comp = finalAsyncViews.getResolved('mx3-magnetometry');
+        } else if (activeTab === 'mx3-thermal') {
+            const Comp = finalAsyncViews.getResolved('mx3-thermal');
             if (Comp) {
                 return (
                     <Comp
                         store={store}
                         disclosureMode={disclosureMode}
                         importedMx3State={mx3ImportState}
-                        activeSubTab={mx3SubTab}
-                        onSelectSubTab={setMx3SubTab}
-                        onReturnToCore={() => handleNavigateTab('core-design')}
+                        activeSubTab={mx3ThermalSubTab}
+                        onSelectSubTab={setMx3ThermalSubTab}
                         onJumpToField={handleJumpToField}
                     />
                 );
@@ -595,7 +615,7 @@ export default function CalcFinalApp(): JSX.Element {
                 onImportMx3File={handleImportMx3File}
                 mx3ImportState={mx3ImportState}
                 onDismissMx3Import={() => setMx3ImportState(null)}
-                onJumpToMx3AuditLab={() => handleNavigateTab('mx3-magnetometry', 'mx3-audit')}
+                onJumpToMx3AuditLab={() => handleNavigateTab('mx3-thermal', 'mx3-audit')}
             />
 
             {/* Main Active Workspace */}

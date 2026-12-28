@@ -27,7 +27,10 @@ import type {
     BilingualCopy,
     CalculatorFieldKey,
 } from '../../../utils/calculator/types.ts';
-import { CALCULATOR_FIELD_SPECS } from '../../../utils/calculator/units.ts';
+import {
+    CALCULATOR_FIELD_SPECS,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
 import {
     downloadSvgPlotAsHiDpiPng,
     downloadSvgPlotAsVectorSvg,
@@ -50,6 +53,7 @@ import {
     buildActiveParameterSubtitle,
     buildExportBundleFromStore,
     formatScalarReadout,
+    formatSiReadoutValue,
     localizeMx3CodegenWarning,
     type ExportsSubTabId,
     type FinalDisclosureMode,
@@ -186,8 +190,8 @@ export function LabExportsCompare(props: LabExportsCompareProps): JSX.Element {
             : null;
     const mx3Placeholder = pickBilingual(
         biCopy(
-            '// Complete the MuMax3 physics gate above (including positive alpha and grid dimensions) to generate a runnable .mx3 script.',
-            '// 请先完成上方零假设物理门控确认（包含正值阻尼 alpha 与网格尺寸）以生成可运行的 .mx3 脚本。',
+            '// Complete the Zero-Assumption Physics Gate prompt (including positive alpha and grid dimensions) to generate a runnable .mx3 script.',
+            '// 请先完成零假设物理约定确认（包含正值阻尼 alpha 与网格尺寸）以生成可运行的 .mx3 脚本。',
         ),
         locale,
     );
@@ -632,12 +636,16 @@ export function LabExportsCompare(props: LabExportsCompareProps): JSX.Element {
                                                 <MathSym symbol="M_s" /> ={' '}
                                                 {snap.inputs.M_s !== undefined &&
                                                 snap.inputs.M_s !== null
-                                                    ? `${formatScalarReadout(snap.inputs.M_s * 1e-3, 4)} kA/m`
+                                                    ? store.unitSystem.value === 'si'
+                                                        ? `${formatSiScientificNumber(snap.inputs.M_s, 4)} A/m`
+                                                        : `${formatScalarReadout(snap.inputs.M_s * 1e-3, 4)} kA/m`
                                                     : '--'}{' '}
                                                 | <MathSym symbol="A_ex" /> ={' '}
                                                 {snap.inputs.A_ex !== undefined &&
                                                 snap.inputs.A_ex !== null
-                                                    ? `${formatScalarReadout(snap.inputs.A_ex * 1e12, 4)} pJ/m`
+                                                    ? store.unitSystem.value === 'si'
+                                                        ? `${formatSiScientificNumber(snap.inputs.A_ex, 4)} J/m`
+                                                        : `${formatScalarReadout(snap.inputs.A_ex * 1e12, 4)} pJ/m`
                                                     : '--'}
                                             </div>
                                         ) : null}
@@ -722,13 +730,13 @@ export function LabExportsCompare(props: LabExportsCompareProps): JSX.Element {
                                                                 <MathSym symbol={k} />
                                                             </td>
                                                             <td class="px-2.5 py-1.5 text-text-muted">
-                                                                {formatScalarReadout(
+                                                                {formatSiReadoutValue(
                                                                     d.baselineValue,
                                                                     5,
                                                                 )}
                                                             </td>
                                                             <td class="px-2.5 py-1.5 text-foreground">
-                                                                {formatScalarReadout(
+                                                                {formatSiReadoutValue(
                                                                     d.currentValue,
                                                                     5,
                                                                 )}
@@ -778,15 +786,17 @@ export function LabExportsCompare(props: LabExportsCompareProps): JSX.Element {
                                                                 </span>
                                                             </td>
                                                             <td class="px-2.5 py-1.5 text-text-muted">
-                                                                {formatScalarReadout(
+                                                                {formatSiReadoutValue(
                                                                     d.baselineValue,
                                                                     5,
+                                                                    spec.category === 'integer',
                                                                 )}
                                                             </td>
                                                             <td class="px-2.5 py-1.5 text-foreground">
-                                                                {formatScalarReadout(
+                                                                {formatSiReadoutValue(
                                                                     d.currentValue,
                                                                     5,
+                                                                    spec.category === 'integer',
                                                                 )}
                                                             </td>
                                                             <td class="px-2.5 py-1.5">

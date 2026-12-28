@@ -597,8 +597,25 @@ function clampDevicePixelRatio(rawDpr?: number): number {
     return Math.min(4, Math.max(1, candidate));
 }
 
-let sharedScratchSurface: OffscreenBlitSurfaceLike | null = null;
-let sharedScratchHostRef: unknown = null;
+interface CachedTargetScratchSurface {
+    readonly surface: OffscreenBlitSurfaceLike;
+    readonly hostRef: unknown;
+}
+
+/**
+ * Per-target-canvas scratch surface registry (`WeakMap` keyed by destination `<canvas>`).
+ *
+ * Safari / WebKit GPUProcess Root-Cause Fix:
+ * Reusing a single module-global `OffscreenCanvas` across two distinct target `<canvas>`
+ * elements (`paintSpinTextureCanvas` followed synchronously by `paintFresnelLtemCanvas`)
+ * causes WebKit's deferred DisplayList `drawImage` to replay the overwritten grayscale
+ * Fresnel L-TEM buffer onto the real-space `m(x, y)` spin canvas. Keying scratch surfaces
+ * per destination `<canvas>` AND preferring main-thread `document.createElement('canvas')`
+ * over `OffscreenCanvas` whenever `document` is available guarantees strict cross-canvas
+ * buffer isolation while preserving zero per-frame allocations on repeated draws to the
+ * same destination `<canvas>`.
+ */
+const perTargetScratchSurfaces = new WeakMap<CanvasElementLike, CachedTargetScratchSurface>();
 
 function isUsable2dBlitSurface(surface: OffscreenBlitSurfaceLike | null): boolean {
     if (surface === null) {
@@ -613,12 +630,35 @@ function isUsable2dBlitSurface(surface: OffscreenBlitSurfaceLike | null): boolea
 }
 
 function resolveBrowserScratchSurface(
+    targetCanvas: CanvasElementLike,
     width: number,
     height: number,
 ): OffscreenBlitSurfaceLike | null {
+    const cached = perTargetScratchSurfaces.get(targetCanvas);
+
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        if (cached !== undefined && cached.hostRef === document) {
+            return cached.surface;
+        }
+        try {
+            const candidate = document.createElement(
+                'canvas',
+            ) as unknown as OffscreenBlitSurfaceLike;
+            if (isUsable2dBlitSurface(candidate)) {
+                perTargetScratchSurfaces.set(targetCanvas, {
+                    surface: candidate,
+                    hostRef: document,
+                });
+                return candidate;
+            }
+        } catch {
+            // Fall through to OffscreenCanvas or `fill-rect` fallback.
+        }
+    }
+
     if (typeof OffscreenCanvas === 'function') {
-        if (sharedScratchSurface !== null && sharedScratchHostRef === OffscreenCanvas) {
-            return sharedScratchSurface;
+        if (cached !== undefined && cached.hostRef === OffscreenCanvas) {
+            return cached.surface;
         }
         try {
             const candidate = new OffscreenCanvas(
@@ -626,43 +666,28 @@ function resolveBrowserScratchSurface(
                 height,
             ) as unknown as OffscreenBlitSurfaceLike;
             if (isUsable2dBlitSurface(candidate)) {
-                sharedScratchSurface = candidate;
-                sharedScratchHostRef = OffscreenCanvas;
-                return sharedScratchSurface;
+                perTargetScratchSurfaces.set(targetCanvas, {
+                    surface: candidate,
+                    hostRef: OffscreenCanvas,
+                });
+                return candidate;
             }
         } catch {
-            // Safari 16.4-16.7 or restricted WebKit where OffscreenCanvas lacks 2D context:
-            // fall through cleanly to `document.createElement('canvas')`.
+            // Restricted environment where OffscreenCanvas lacks 2D context: fall through to null.
         }
     }
-    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-        if (sharedScratchSurface !== null && sharedScratchHostRef === document) {
-            return sharedScratchSurface;
-        }
-        try {
-            const candidate = document.createElement(
-                'canvas',
-            ) as unknown as OffscreenBlitSurfaceLike;
-            if (isUsable2dBlitSurface(candidate)) {
-                sharedScratchSurface = candidate;
-                sharedScratchHostRef = document;
-                return sharedScratchSurface;
-            }
-        } catch {
-            // Fall through to null (`fill-rect` fallback)
-        }
-    }
-    sharedScratchSurface = null;
-    sharedScratchHostRef = null;
+
+    perTargetScratchSurfaces.delete(targetCanvas);
     return null;
 }
 
 /**
- * Fast hardware-accelerated `ImageData` -> `Nx x Ny` offscreen surface -> `ctx.drawImage`
+ * Fast hardware-accelerated `ImageData` -> `Nx x Ny` per-canvas scratch surface -> `ctx.drawImage`
  * blit path (`O(1)` draw call, zero per-pixel CSS color string allocations), returning
  * `false` when `drawImage` or an offscreen 2D surface is unavailable.
  */
 function tryBlitRgbaBufferToContext(
+    targetCanvas: CanvasElementLike,
     ctx: Canvas2DContextLike,
     rgba: RgbaImageBuffer,
     cssWidth: number,
@@ -677,7 +702,7 @@ function tryBlitRgbaBufferToContext(
         const surface =
             customSurfaceFactory !== undefined
                 ? customSurfaceFactory(rgba.width, rgba.height)
-                : resolveBrowserScratchSurface(rgba.width, rgba.height);
+                : resolveBrowserScratchSurface(targetCanvas, rgba.width, rgba.height);
 
         if (surface === null) {
             return false;
@@ -758,13 +783,23 @@ function paintRgbaCellsToContext(
 }
 
 function renderRgbaSurface(
+    targetCanvas: CanvasElementLike,
     ctx: Canvas2DContextLike,
     rgba: RgbaImageBuffer,
     cssWidth: number,
     cssHeight: number,
     customSurfaceFactory?: (width: number, height: number) => OffscreenBlitSurfaceLike | null,
 ): 'image-data' | 'fill-rect' {
-    if (tryBlitRgbaBufferToContext(ctx, rgba, cssWidth, cssHeight, customSurfaceFactory)) {
+    if (
+        tryBlitRgbaBufferToContext(
+            targetCanvas,
+            ctx,
+            rgba,
+            cssWidth,
+            cssHeight,
+            customSurfaceFactory,
+        )
+    ) {
         return 'image-data';
     }
     paintRgbaCellsToContext(ctx, rgba, cssWidth, cssHeight);
@@ -840,7 +875,7 @@ export function paintSpinTextureCanvas(
     }
 
     const rgba = computeSpinTextureRgbaBuffer(grid);
-    const blitMode = renderRgbaSurface(ctx, rgba, cssW, cssH, options.createScratchSurface);
+    const blitMode = renderRgbaSurface(canvas, ctx, rgba, cssW, cssH, options.createScratchSurface);
 
     let arrowCount = 0;
     if (options.showQuiver !== false) {
@@ -950,7 +985,7 @@ export function paintFresnelLtemCanvas(
             foreshorteningCosBeta: 1,
         };
     }
-    const blitMode = renderRgbaSurface(ctx, ltem, cssW, cssH, options.createScratchSurface);
+    const blitMode = renderRgbaSurface(canvas, ctx, ltem, cssW, cssH, options.createScratchSurface);
 
     return {
         painted: true,

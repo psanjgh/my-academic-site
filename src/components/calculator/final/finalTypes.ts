@@ -15,7 +15,10 @@ import type {
     CalculatorFieldKey,
     UnitSystemMode,
 } from '../../../utils/calculator/types.ts';
-import { convertFromSi, formatDisplayNumber } from '../../../utils/calculator/units.ts';
+import {
+    convertFromSi,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
 import type { Mx3DiagnosticsReport } from '../../../utils/micromag/diagnostics.ts';
 import type { PartialPresetFieldKey } from '../../../utils/micromag/materialsExplorer.ts';
 import type {
@@ -28,24 +31,42 @@ export type FinalDisclosureMode = 'basic' | 'advanced';
 
 export type FinalTabId =
     | 'core-design'
+    | 'param-converters'
     | 'plots-solvers'
     | 'dynamics-spintronics'
-    | 'thermal-multiscale'
-    | 'mx3-magnetometry'
+    | 'mx3-thermal'
     | 'exports-compare';
 
+export type ParamConvertersSubTabId = 'squid-converter' | 'multiscale';
 export type PlotsSubTabId = 'plots-1d' | 'topology-2d' | 'skyrmion-solver';
 export type DynamicsSubTabId = 'fmr-dynamics' | 'spintronics';
-export type ThermalSubTabId = 'thermal' | 'multiscale';
-export type Mx3SubTabId = 'mx3-audit' | 'squid-converter';
+export type Mx3ThermalSubTabId = 'mx3-audit' | 'thermal';
 export type ExportsSubTabId = 'exports' | 'ab-compare';
 
+/** Legacy sub-tab union aliases preserved for backward-compatible SSR wrapper tests. */
+export type ThermalSubTabId = 'thermal' | 'multiscale';
+export type Mx3SubTabId = 'mx3-audit' | 'squid-converter';
+
 export type AnyLabSubTabId =
+    | ParamConvertersSubTabId
     | PlotsSubTabId
     | DynamicsSubTabId
-    | ThermalSubTabId
-    | Mx3SubTabId
+    | Mx3ThermalSubTabId
     | ExportsSubTabId;
+
+export type ParamConverterFocusTarget =
+    | 'squid-ms'
+    | 'lattice-ms'
+    | 'lattice-aex'
+    | 'lattice-ku1'
+    | 'lattice-d'
+    | 'lattice-dind'
+    | 'lattice-dbulk';
+
+export interface ParamConverterFocusRequest {
+    readonly target: ParamConverterFocusTarget;
+    readonly seq: number;
+}
 
 export interface Mx3LabRecommendation {
     readonly id: string;
@@ -60,6 +81,7 @@ export type FinalTabGroup = 'core' | 'lab';
 export interface FinalTabDescriptor {
     readonly id: FinalTabId;
     readonly group: FinalTabGroup;
+    readonly indexTag: BilingualCopy;
     readonly label: BilingualCopy;
     readonly shortLabel: BilingualCopy;
 }
@@ -68,38 +90,44 @@ export const FINAL_TABS: readonly FinalTabDescriptor[] = Object.freeze([
     {
         id: 'core-design',
         group: 'core',
+        indexTag: biCopy('CORE', '核心工作台'),
         label: biCopy('Simulation Design', '基础仿真设计'),
         shortLabel: biCopy('Simulation Design', '基础仿真设计'),
     },
     {
+        id: 'param-converters',
+        group: 'lab',
+        indexTag: biCopy('LAB 01', '专项 01'),
+        label: biCopy('Parameter Converters & Lattice Mapping', '参数换算与晶格映射'),
+        shortLabel: biCopy('Param Converters', '参数换算与映射'),
+    },
+    {
         id: 'plots-solvers',
         group: 'lab',
-        label: biCopy('Plots & Solvers', '图表与变分求解'),
+        indexTag: biCopy('LAB 02', '专项 02'),
+        label: biCopy('Plots & Variational Solvers', '图表与变分求解'),
         shortLabel: biCopy('Plots & Solvers', '图表与求解器'),
     },
     {
         id: 'dynamics-spintronics',
         group: 'lab',
+        indexTag: biCopy('LAB 03', '专项 03'),
         label: biCopy('Dynamics & Spintronics', '动力学与自旋力矩'),
-        shortLabel: biCopy('Dynamics & SOT', '动力学与力矩'),
+        shortLabel: biCopy('Dynamics & Torque', '动力学与力矩'),
     },
     {
-        id: 'thermal-multiscale',
+        id: 'mx3-thermal',
         group: 'lab',
-        label: biCopy('Thermal & Multiscale', '热涨落与多尺度'),
-        shortLabel: biCopy('Thermal & Lattice', '热涨落与晶格'),
-    },
-    {
-        id: 'mx3-magnetometry',
-        group: 'lab',
-        label: biCopy('.mx3 Audit & Magnetometry', '.mx3 审计与实验磁矩'),
-        shortLabel: biCopy('.mx3 & SQUID', '.mx3 与磁矩'),
+        indexTag: biCopy('LAB 04', '专项 04'),
+        label: biCopy('.mx3 Script Audit & Thermal Effects', '.mx3 脚本审计与热效应'),
+        shortLabel: biCopy('.mx3 & Thermal', '.mx3 审计与热效应'),
     },
     {
         id: 'exports-compare',
         group: 'lab',
+        indexTag: biCopy('LAB 05', '专项 05'),
         label: biCopy('Exports & A/B Compare', '多格式导出与 A/B 对比'),
-        shortLabel: biCopy('Exports & A/B', '导出与对比'),
+        shortLabel: biCopy('Exports & Compare', '导出与对比'),
     },
 ]);
 
@@ -161,13 +189,40 @@ export interface FormattedQuantityDisplay {
     readonly status: 'ok' | 'na' | 'invalid';
     readonly valueText: string;
     readonly displayUnit: string;
+    /** Clean significant-figure SI scientific notation for inline UI `SI: ...` display. */
+    readonly siPreviewText: string | null;
+    /** Full-precision canonical SI scientific notation for one-click clipboard copy. */
     readonly siCopyText: string | null;
     readonly reasonText: string | null;
 }
 
 /**
- * Formats a `QuantityResult` in either Engineering or Pure SI units with
- * clean scientific notation and zero `-0` / `NaN` / `Infinity` or fake `'1'` unit strings.
+ * Formats any raw SI numeric readout value in uniform SI scientific notation (`0` stays `'0'`,
+ * exact integer counts optionally preserved as integers).
+ */
+export function formatSiReadoutValue(
+    val: number | null | undefined,
+    digits = 5,
+    preserveInteger = false,
+): string {
+    if (val === null || val === undefined || !Number.isFinite(val)) {
+        return 'N/A';
+    }
+    const clean = val === 0 ? 0 : val;
+    if (clean === 0) {
+        return '0';
+    }
+    if (preserveInteger && Number.isSafeInteger(clean)) {
+        return String(clean);
+    }
+    return formatSiScientificNumber(clean, digits);
+}
+
+/**
+ * Formats a `QuantityResult` in either Engineering or Pure SI units:
+ * - In `'si'` mode: enforces uniform scientific notation across ALL non-zero readouts
+ *   (`0` stays `'0'`), eliminating mixed `211366.353734` vs `5.04804349433e-9` displays.
+ * - `siPreviewText` and `siCopyText` always format non-zero SI values in scientific notation.
  */
 export function formatQuantityForDisplay(
     quantity: QuantityResult | null | undefined,
@@ -183,6 +238,7 @@ export function formatQuantityForDisplay(
             status: 'na',
             valueText: '--',
             displayUnit: '',
+            siPreviewText: null,
             siCopyText: null,
             reasonText: 'Not computed',
         };
@@ -192,6 +248,7 @@ export function formatQuantityForDisplay(
             status: quantity.status === 'invalid' ? 'invalid' : 'na',
             valueText: quantity.status === 'invalid' ? 'Invalid' : 'N/A',
             displayUnit: '',
+            siPreviewText: null,
             siCopyText: null,
             reasonText: quantity.reason ?? null,
         };
@@ -228,12 +285,12 @@ export function formatQuantityForDisplay(
     let valueText: string;
     if (clean === 0) {
         valueText = '0';
+    } else if (options.unitSystem === 'si') {
+        valueText = formatSiScientificNumber(clean, digits);
     } else {
         const abs = Math.abs(clean);
         if (abs >= 1e5 || abs < 1e-3) {
-            valueText = Number(clean.toPrecision(Math.max(2, digits - 1)))
-                .toExponential()
-                .replace('e+', 'e');
+            valueText = formatSiScientificNumber(clean, Math.max(2, digits - 1));
         } else {
             valueText = Number(clean.toPrecision(digits)).toString();
         }
@@ -243,7 +300,8 @@ export function formatQuantityForDisplay(
         status: 'ok',
         valueText,
         displayUnit: resolvedUnit,
-        siCopyText: formatDisplayNumber(siVal),
+        siPreviewText: formatSiScientificNumber(siVal, digits),
+        siCopyText: formatSiScientificNumber(siVal, 12),
         reasonText: quantity.note ?? null,
     };
 }
@@ -953,7 +1011,7 @@ export function recommendLabsForMx3Report(
     ) {
         recs.push({
             id: 'rec-thermal',
-            tabId: 'thermal-multiscale',
+            tabId: 'mx3-thermal',
             subTabId: 'thermal',
             buttonLabel: biCopy('Thermal Fluctuations Lab \u2192', '\u524d\u5f80\u70ed\u6da8\u843d\u4e0e\u6e29\u5ea6\u6807\u5ea6 \u2192'),
             reason: biCopy(
@@ -986,7 +1044,7 @@ export function recommendLabsForMx3Report(
     ) {
         recs.push({
             id: 'rec-mx3-audit',
-            tabId: 'mx3-magnetometry',
+            tabId: 'mx3-thermal',
             subTabId: 'mx3-audit',
             buttonLabel: biCopy('.mx3 Physics Audit & Repair \u2192', '\u67e5\u770b .mx3 \u8bca\u65ad\u4e0e\u7f51\u683c\u4fee\u590d \u2192'),
             reason: biCopy(

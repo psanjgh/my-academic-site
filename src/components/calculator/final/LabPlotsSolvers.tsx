@@ -23,6 +23,7 @@ import type {
     BilingualCopy,
     CalculatorFieldKey,
 } from '../../../utils/calculator/types.ts';
+import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
 import type {
     CorePolarity,
     HelicityMode,
@@ -44,7 +45,7 @@ import {
     ZeroAssumptionGateBanner,
     type LabSubTabItem,
 } from './FinalPrimitives.tsx';
-import { MathSym } from './MathTokens.tsx';
+import { ChemUnit, MathSym } from './MathTokens.tsx';
 import { finalAsyncViews, useFinalAsyncViewsVersion } from './asyncViewLoader.ts';
 import {
     buildActiveParameterSubtitle,
@@ -152,8 +153,8 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                 indexLabel: '03',
                 label: biCopy('Skyrmion Variational Solver', '斯格明子变分求解器'),
                 subtitle: biCopy(
-                    'Non-local Bessel dipolar E(R) minimization in Web Worker',
-                    '独立 Web Worker 非局域偶极能量变分极小化求解',
+                    'Finite-thickness non-local dipolar E(R) variational minimization',
+                    '有限厚度非局域偶极能量变分极小化与势垒求解',
                 ),
             },
         ],
@@ -228,8 +229,8 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                             </h2>
                             <div class="cf-sublabel text-text-muted">
                                 <Bi
-                                    en="Click any curve or its corner magnifying glass to inspect in Lightbox; export HiDPI PNG or Vector SVG."
-                                    zh="点击曲线或右上角放大镜全屏检视，支持直接下载含图例与参数摘要的高清 PNG 或矢量 SVG。"
+                                    en="Click any curve or its zoom button to inspect in Lightbox; export HiDPI PNG or Vector SVG."
+                                    zh="点击曲线或图卡放大按钮全屏检视，支持直接下载含图例与参数摘要的高清 PNG 或矢量 SVG。"
                                 />
                             </div>
                         </div>
@@ -290,8 +291,8 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                         {!committedPlots ? (
                             <div class="border border-dashed border-border rounded p-5 text-center text-xs text-text-muted">
                                 <Bi
-                                    en="Click 'Generate 1D Plots' to render domain-wall discretization, Kittel FMR dispersion, and Stoner-Wohlfarth switching curves."
-                                    zh="点击右上方“生成一维曲线”绘制畴壁网格离散剖面、Kittel FMR 色散与 Stoner-Wohlfarth 翻转场曲线。"
+                                    en="Select 'Generate 1D Plots' to render domain-wall discretization, Kittel FMR dispersion, and Stoner-Wohlfarth switching curves."
+                                    zh="点击“生成一维曲线”绘制畴壁网格离散剖面、Kittel FMR 色散与 Stoner-Wohlfarth 翻转场曲线。"
                                 />
                             </div>
                         ) : (
@@ -376,7 +377,7 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
             ) : null}
 
             {/* ==============================================================
-                SUB-MODULE 3: Finite-Thickness Skyrmion Variational Web Worker Solver
+                SUB-MODULE 3: Finite-Thickness Skyrmion Variational Solver
                ============================================================== */}
             {currentSubTab === 'skyrmion-solver' ? (
                 <section
@@ -389,8 +390,8 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                         <div class="space-y-0.5 min-w-0">
                             <h2 class="cf-section-title m-0 text-foreground">
                                 <Bi
-                                    en="Finite-Thickness Skyrmion Variational Solver (Web Worker)"
-                                    zh="有限厚度斯格明子能量变分求解器 (独立 Web Worker)"
+                                    en="Finite-Thickness Skyrmion Variational Solver"
+                                    zh="有限厚度斯格明子能量变分求解器"
                                 />
                             </h2>
                             <div class="cf-sublabel text-text-muted">
@@ -575,8 +576,12 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                                         : BTN_SMALL
                                                 }
                                             >
-                                                <Bi text={BRANCH_KIND_LABEL[br.branchKind]} /> (R ={' '}
-                                                {formatScalarReadout(br.R_Sk * 1e9, 4)} nm)
+                                                <Bi text={BRANCH_KIND_LABEL[br.branchKind]} /> (
+                                                <var class="cf-math-base">R</var> ={' '}
+                                                {store.unitSystem.value === 'si'
+                                                    ? `${formatSiScientificNumber(br.R_Sk, 4)} m`
+                                                    : `${formatScalarReadout(br.R_Sk * 1e9, 4)} nm`}
+                                                )
                                             </button>
                                         ))}
                                     </div>
@@ -644,8 +649,29 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                                 />
                                             </div>
                                             <div class="cf-kpi-value">
-                                                {formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4)}{' '}
-                                                nm
+                                                {store.unitSystem.value === 'si' ? (
+                                                    <>
+                                                        {formatSiScientificNumber(
+                                                            skActiveBranch.R_Sk,
+                                                            5,
+                                                        )}{' '}
+                                                        <ChemUnit
+                                                            unit="m"
+                                                            className="text-text-muted font-normal"
+                                                        />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {formatScalarReadout(
+                                                            skActiveBranch.R_Sk * 1e9,
+                                                            4,
+                                                        )}{' '}
+                                                        <ChemUnit
+                                                            unit="nm"
+                                                            className="text-text-muted font-normal"
+                                                        />
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                         <div class="border border-border rounded p-2.5 space-y-1">
@@ -660,7 +686,29 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                                 />
                                             </div>
                                             <div class="cf-kpi-value">
-                                                {formatScalarReadout(skActiveBranch.w * 1e9, 4)} nm
+                                                {store.unitSystem.value === 'si' ? (
+                                                    <>
+                                                        {formatSiScientificNumber(
+                                                            skActiveBranch.w,
+                                                            5,
+                                                        )}{' '}
+                                                        <ChemUnit
+                                                            unit="m"
+                                                            className="text-text-muted font-normal"
+                                                        />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {formatScalarReadout(
+                                                            skActiveBranch.w * 1e9,
+                                                            4,
+                                                        )}{' '}
+                                                        <ChemUnit
+                                                            unit="nm"
+                                                            className="text-text-muted font-normal"
+                                                        />
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                         <div class="border border-border rounded p-2.5 space-y-1">
@@ -675,11 +723,41 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                                 />
                                             </div>
                                             <div class="cf-kpi-value">
-                                                {formatScalarReadout(
-                                                    skActiveBranch.energy.totalKBT300,
-                                                    4,
-                                                )}{' '}
-                                                <MathSym symbol="k_BT" />
+                                                {store.unitSystem.value === 'si' ||
+                                                (isAdvanced && skEnergyUnit === 'J') ? (
+                                                    <>
+                                                        {formatSiScientificNumber(
+                                                            skActiveBranch.energy.totalJ,
+                                                            5,
+                                                        )}{' '}
+                                                        <ChemUnit
+                                                            unit="J"
+                                                            className="text-text-muted font-normal"
+                                                        />
+                                                    </>
+                                                ) : isAdvanced &&
+                                                  skEnergyUnit === 'dimless-tA' ? (
+                                                    <>
+                                                        {formatScalarReadout(
+                                                            skActiveBranch.energy.totalDimless,
+                                                            4,
+                                                        )}{' '}
+                                                        <span class="text-xs text-text-muted font-normal">
+                                                            <MathSym symbol="t" />·
+                                                            <MathSym symbol="A_ex" />
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {formatScalarReadout(
+                                                            skActiveBranch.energy.totalKBT300,
+                                                            4,
+                                                        )}{' '}
+                                                        <span class="text-text-muted font-normal">
+                                                            <MathSym symbol="k_BT" />
+                                                        </span>
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                         <div class="border border-border rounded p-2.5 space-y-1">

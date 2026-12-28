@@ -26,6 +26,7 @@
 
 @layer base {
     :root {
+        color-scheme: light;
         --background: var(--lightBg);
         --foreground: var(--lightFg);
         --accent: var(--lightAccent);
@@ -36,6 +37,7 @@
     }
 
     [data-theme="dark"] {
+        color-scheme: dark;
         --background: var(--darkBg);
         --foreground: var(--darkFg);
         --accent: var(--darkAccent);

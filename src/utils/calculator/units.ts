@@ -1007,6 +1007,32 @@ export function formatDisplayNumber(value: number, significantDigits: number = 1
     return clean.toExponential(Math.max(1, digits - 1)).replace(/\.?0+e/, 'e');
 }
 
+/**
+ * Formats any finite numeric value in canonical SI scientific notation (`mantissa` + `e` + `exponent`,
+ * e.g. `5.8e5`, `1.5e-11`, `7.2882e-1`, `3.7849e0`) while keeping exact zero (`0` and `-0`) as `'0'`.
+ * Eliminates mixed decimal/exponential SI displays (`211366.353734` next to `5.04804349433e-9`).
+ */
+export function formatSiScientificNumber(
+    value: number,
+    significantDigits: number = 5,
+): string {
+    if (!Number.isFinite(value)) {
+        return '';
+    }
+    const clean = normalizeZero(value);
+    if (clean === 0) {
+        return '0';
+    }
+    const digits = Math.min(15, Math.max(1, Math.trunc(significantDigits)));
+    const rawExpStr = clean.toExponential(Math.max(0, digits - 1));
+    const [rawMantissa, rawExp] = rawExpStr.split('e');
+    const trimmedMantissa = (rawMantissa ?? '0')
+        .replace(/(\.\d*?[1-9])0+$/, '$1')
+        .replace(/\.0+$/, '');
+    const normalizedExp = (rawExp ?? '0').replace(/^\+/, '');
+    return `${trimmedMantissa}e${normalizedExp}`;
+}
+
 /** Converts an SI value into the requested display unit (`null` on invalid unit or non-finite value). */
 export function convertFromSi(siValue: number, displayUnit: string): number | null {
     if (!isFiniteNumber(siValue)) {
@@ -1467,12 +1493,10 @@ export function buildStructuredSiPreview(
     const exponent = Number(rawExp ?? '0');
     // Trim trailing zeros on mantissa if fallback `toExponential(11)` was used
     const mantissa = (rawMantissa ?? '0').replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
-    const scientificText = exponent === 0 ? mantissa : `${mantissa}e${exponent}`;
-    const useScientific = Math.abs(exponent) >= 2;
-    const copyText = useScientific ? scientificText : formatDisplayNumber(clean);
-    const plainText = useScientific
-        ? `= ${mantissa} x 10^${exponent}${unitSuffix}`
-        : `= ${copyText}${unitSuffix}`;
+    const scientificText = `${mantissa}e${exponent}`;
+    const useScientific = true;
+    const copyText = scientificText;
+    const plainText = `= ${mantissa} x 10^${exponent}${unitSuffix}`;
 
     return Object.freeze({
         siValue: clean,
@@ -1587,11 +1611,20 @@ export function createNumericFieldController(
         if (currentSi === null) {
             return '';
         }
-        const converted = convertFromSi(currentSi, displayUnit.value);
+        const activeUnit = displayUnit.value;
+        const converted = convertFromSi(currentSi, activeUnit);
         if (converted === null) {
             return '';
         }
         const sigDigits = displaySigDigitsState.value;
+        const canonicalSiOption = spec.category === 'angle-deg' ? 'rad' : spec.siUnit;
+        const useUniformSiScientific =
+            spec.category !== 'integer' &&
+            (options.unitSystem.value === 'si' ||
+                (!isDimensionlessFieldSpec(spec) && activeUnit === canonicalSiOption));
+        if (useUniformSiScientific) {
+            return formatSiScientificNumber(converted, sigDigits ?? 12);
+        }
         return sigDigits !== null
             ? formatDisplayNumber(converted, sigDigits)
             : formatDisplayNumber(converted);

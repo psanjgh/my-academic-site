@@ -27,6 +27,7 @@ import type {
 import {
     convertFromSi,
     formatDisplayNumber,
+    formatSiScientificNumber,
     formatUnitOptionLabel,
     isDimensionlessFieldSpec,
 } from '../../../utils/calculator/units.ts';
@@ -849,7 +850,13 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
         );
         if (stepped === null) return;
         e.preventDefault();
-        field.onInput(formatDisplayNumber(stepped));
+        const canonicalSiOpt = spec.category === 'angle-deg' ? 'rad' : spec.siUnit;
+        const useSiSci =
+            spec.category !== 'integer' &&
+            (store.unitSystem.value === 'si' || (!isDimensionless && unit === canonicalSiOpt));
+        field.onInput(
+            useSiSci ? formatSiScientificNumber(stepped, 12) : formatDisplayNumber(stepped),
+        );
     };
 
     const rowAccentRule = isCarriedOver
@@ -1084,7 +1091,15 @@ export function FinalMeshPairCell(props: {
         );
         if (stepped === null) return;
         e.preventDefault();
-        ctrl.onInput(formatDisplayNumber(stepped));
+        const cSpec = ctrl.spec;
+        const cUnit = ctrl.displayUnit.value;
+        const useSiSci =
+            cSpec.category !== 'integer' &&
+            (store.unitSystem.value === 'si' ||
+                (!isDimensionlessFieldSpec(cSpec) && cUnit === cSpec.siUnit));
+        ctrl.onInput(
+            useSiSci ? formatSiScientificNumber(stepped, 12) : formatDisplayNumber(stepped),
+        );
     };
 
     const selectableUnits = stepSpec.supportedUnits.filter((u) => u.length > 0 && u !== '1');
@@ -1325,7 +1340,7 @@ export function FinalReadoutRow(props: {
                                 </span>
                             ) : (
                                 <>
-                                    SI: {formatted.siCopyText}
+                                    SI: {formatted.siPreviewText ?? formatted.siCopyText}
                                     {props.siUnit && props.siUnit !== '1' ? (
                                         <>
                                             {' '}
@@ -1460,7 +1475,7 @@ export function FinalKpiBox(props: {
             </div>
             {props.showSiCopy && formatted.status === 'ok' && formatted.siCopyText ? (
                 <div class="cf-code text-[11px] text-text-muted truncate">
-                    SI: {formatted.siCopyText}
+                    SI: {formatted.siPreviewText ?? formatted.siCopyText}
                 </div>
             ) : null}
             {popover.isOpen && props.infoId !== undefined ? (
@@ -1657,8 +1672,8 @@ export function ZeroAssumptionGateBanner(props: {
             {gateKind === 'incomplete-data' && isLiteraturePreset ? (
                 <p class="m-0 cf-sublabel text-text-muted leading-snug">
                     <Bi
-                        en="This published study did not report all required micromagnetic parameters; zero silent fallback is applied. Jump directly to any unreported field below to supply an estimate."
-                        zh="该文献未测定全部微磁必填参数（遵循零静默填充原则，不自动捏造缺省值）。点击下方按钮可直接跳转至对应输入框补充估计值。"
+                        en="This published study did not report all required micromagnetic parameters; zero silent fallback is applied. Select any unreported field shortcut in this prompt to supply an estimate."
+                        zh="该文献未测定全部微磁必填参数（遵循零静默填充原则，不自动捏造缺省值）。点击本提示框中的字段快捷按钮可直接跳转并补充估计值。"
                     />
                 </p>
             ) : readiness.prompt ? (
@@ -1809,8 +1824,8 @@ export function ProvenanceNoticeBanner(props: {
                         </span>
                     ))}
                     <Bi
-                        en='). Use "Clean Reload Preset" to clear carried-over values.'
-                        zh=")。如需严格单文献纯净状态，请点击右侧“纯净重载当前预设”。"
+                        en='). Select "Clean Reload Preset" to clear carried-over values.'
+                        zh=")。如需严格单文献纯净状态，请点击“纯净重载当前预设”。"
                     />
                 </div>
             </div>
@@ -1866,8 +1881,8 @@ export function StaleResultBanner(props: {
                 </div>
                 <div class="cf-sublabel text-text-muted">
                     <Bi
-                        en="Previous curves remain pinned for comparison until you refresh."
-                        zh="先前结果保留在画布中以便对比，点击右侧按钮按需刷新。"
+                        en="Previous curves remain pinned for comparison until you trigger a refresh."
+                        zh="先前结果保留在画布中以便对比，点击刷新按钮即可按需重算。"
                     />
                 </div>
             </div>

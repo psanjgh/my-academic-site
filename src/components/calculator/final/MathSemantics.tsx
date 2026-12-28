@@ -988,8 +988,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '铁磁层体相传导电子自旋极化流驱动磁织构平移的绝热 Zhang-Li 自旋漂移速度。',
             ),
             convention: biCopy(
-                'Stock MuMax3 hardcodes g = 2 inside its internal Zhang-Li kernel; custom g \u2260 2 introduces a (g/2 \u2212 1) velocity offset.',
-                '注意标准 MuMax3 底层 Zhang-Li CUDA 核固定按 g = 2 计算；若材料 g \u2260 2 需留意 (g/2 \u2212 1) 比例修正。',
+                'At default GammaLL, cuda/zhangli2.cu uses hardcoded g \u2248 2, introducing a (g/2 \u2212 1) drift-velocity offset unless GammaLL or Pol is scaled.',
+                '默认 GammaLL 下 MuMax3 内核 cuda/zhangli2.cu 固定按 g \u2248 2 计算有效场；若材料 g \u2260 2，需显式同步 GammaLL 或按 (g / 2) 修正 Pol。',
             ),
         },
         k_BT: {
@@ -1349,8 +1349,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '单位体积内的自发饱和磁偶极矩，决定静磁退磁能 K_d 与塞曼耦合强度。',
             ),
             convention: biCopy(
-                'Strictly positive (> 0); maps to MuMax3 Msat in SI [A/m]. Use SQUID Convert when starting from emu/g or \u03bc_B/atom.',
-                '须严格大于 0；对应 MuMax3 中的 Msat [A/m]。若文献给出 emu/g 或 \u03bc_B/atom，可通过旁侧磁矩换算器精确折算。',
+                'Strictly positive (> 0); maps to MuMax3 Msat in SI [A/m]. Use Param Converters when starting from emu/g or \u03bc_B/atom.',
+                '须严格大于 0；对应 MuMax3 中的 Msat [A/m]。若文献给出 emu/g 或 \u03bc_B/atom，可通过“参数换算与映射”工作区精确折算。',
             ),
         },
         in_A_ex: {
@@ -2167,7 +2167,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             ),
             convention: biCopy(
                 'Controls the automatic 1-2-2.5-5 decade physical scale bar embedded in exported PNG and hybrid SVG micrographs.',
-                '直接决定界面及导出的高清 PNG / 混合矢量 SVG 显微图右下角的自适应物理比例尺长度。',
+                '直接决定界面及导出的高清 PNG / 混合矢量 SVG 显微图内嵌自适应物理比例尺的长度。',
             ),
         },
         in_topo_Ly: {
@@ -2312,7 +2312,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             ),
             convention: biCopy(
                 'If your DFT Hamiltonian absorbs S(S+1) or S\u00b2 into J_raw, pass J_ij = J_raw S\u00b2 and match the 1/2 pair-counting toggle.',
-                '若第一性原理文献采用未归一化自旋算符 S，需先将 S\u00b2 并入 J_ij，并在右上角严格对齐单计键/双计键求和约定。',
+                '若第一性原理文献采用未归一化自旋算符 S，需先将 S\u00b2 并入 J_ij，并在求和约定选择器中严格对齐单计键/双计键因子。',
             ),
         },
         in_d_ij: {
@@ -2569,7 +2569,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             ),
             meaning: biCopy(
                 'Experimental saturation magnetic signal (after diamagnetic/paramagnetic background subtraction) in the selected input unit.',
-                '扣除衬底与样品杆抗磁/顺磁线性背底后的实验饱和磁测量数值（量纲对应左侧所选输入源）。',
+                '扣除衬底与样品杆抗磁/顺磁线性背底后的实验饱和磁测量数值（量纲对应所选实验测量输入源）。',
             ),
             convention: biCopy(
                 'Converted to authoritative double-precision SI M_s [A/m] in the store and formatted cleanly to 5 significant digits on Core inputs.',

@@ -452,8 +452,14 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                         symbol="D_sw"
                                         infoId="D_sw"
                                         label={biCopy('SW Stiffness', '自旋波刚度')}
-                                        quantity={dynOut?.D_sw_meV_A2}
-                                        siUnit="meV*A^2"
+                                        quantity={
+                                            store.unitSystem.value === 'si'
+                                                ? dynOut?.D_sw_E_SI
+                                                : dynOut?.D_sw_meV_A2
+                                        }
+                                        siUnit={
+                                            store.unitSystem.value === 'si' ? 'J*m^2' : 'meV*A^2'
+                                        }
                                         store={store}
                                     />
                                     <FinalKpiBox
@@ -598,8 +604,8 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                         {!enSot && !enZl ? (
                             <div class="border border-dashed border-border rounded p-4 text-xs text-text-muted text-center">
                                 <Bi
-                                    en="Toggle 'SOT: On' or 'Zhang-Li: On' above to configure current-driven spin-torque parameters and include them in exported .mx3 scripts."
-                                    zh="开启上方 SOT 或 Zhang-Li 开关以配置电流驱动自旋力矩参数，并自动写入导出的 .mx3 脚本。"
+                                    en="Enable 'SOT: On' or 'Zhang-Li: On' in this module header to configure current-driven spin-torque parameters and include them in exported .mx3 scripts."
+                                    zh="开启本模块标题栏中的“SOT: 开”或“Zhang-Li: 开”开关以配置电流驱动自旋力矩参数，并自动写入导出的 .mx3 脚本。"
                                 />
                             </div>
                         ) : (

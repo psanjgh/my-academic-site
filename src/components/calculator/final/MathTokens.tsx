@@ -1575,11 +1575,16 @@ export function SiPreview(props: {
     const cls = props.className ? `cf-code ${props.className}` : 'cf-code';
     const hasUnit = Boolean(p.siUnit && p.siUnit !== '1');
 
-    if (p.useScientific && p.exponent !== 0) {
+    if (p.useScientific) {
+        const parsedMantissa = Number(p.mantissa);
+        const visualMantissa =
+            Number.isFinite(parsedMantissa) && p.mantissa.replace(/^-/, '').length > 7
+                ? Number(parsedMantissa.toPrecision(5)).toString()
+                : p.mantissa;
         return (
             <span class={cls}>
                 {'= '}
-                {p.mantissa}
+                {visualMantissa}
                 {' \u00d7 10'}
                 <sup>{String(p.exponent)}</sup>
                 {hasUnit ? (

@@ -13,6 +13,7 @@ import { localeSignal } from '../../../utils/calculator/runtime.ts';
 import { runGuidedMeshAdvisorAsync } from '../../../utils/calculator/lazyEngines.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type { BilingualCopy } from '../../../utils/calculator/types.ts';
+import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
 import type { GuidedMeshAdvisorResult } from '../../../utils/micromag/diagnostics.ts';
 import type { GammaMode } from '../../../utils/micromag/types.ts';
 import { ChemUnit, MathSym } from './MathTokens.tsx';
@@ -33,7 +34,9 @@ import {
     localizeResolutionGrade,
     type AnyLabSubTabId,
     type FinalTabId,
+    type ParamConverterFocusTarget,
 } from './finalTypes.ts';
+import { finalAsyncViews } from './asyncViewLoader.ts';
 
 export interface CoreAdvancedDrawersProps {
     readonly side: 'left' | 'right';
@@ -42,6 +45,7 @@ export interface CoreAdvancedDrawersProps {
     readonly onSelectDmiChannel: (channel: 'interfacial' | 'bulk') => void;
     readonly showDelta: boolean;
     readonly onSelectTab: (tab: FinalTabId, subTab?: AnyLabSubTabId) => void;
+    readonly onOpenConverter?: (target: ParamConverterFocusTarget) => void;
     readonly forceOpenPhysicsSeq?: number;
 }
 
@@ -250,6 +254,29 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                 ) : (
                                     <DmiChiralityStateHint store={store} />
                                 )
+                            }
+                            labelAction={
+                                <button
+                                    type="button"
+                                    onPointerEnter={() =>
+                                        finalAsyncViews.warm('param-converters')
+                                    }
+                                    onFocus={() => finalAsyncViews.warm('param-converters')}
+                                    onClick={() => {
+                                        const secondaryTarget: ParamConverterFocusTarget =
+                                            effectiveDmiChannel === 'interfacial'
+                                                ? 'lattice-dbulk'
+                                                : 'lattice-dind';
+                                        if (props.onOpenConverter) {
+                                            props.onOpenConverter(secondaryTarget);
+                                        } else {
+                                            onSelectTab('param-converters', 'multiscale');
+                                        }
+                                    }}
+                                    class="cf-convert-link inline-flex items-center focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                                >
+                                    <Bi en="Convert →" zh="换算 →" />
+                                </button>
                             }
                         />
 
@@ -896,11 +923,24 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                             {advisorRes.suggestion.after.Nz}
                                         </strong>{' '}
                                         (
-                                        {formatScalarReadout(
-                                            advisorRes.suggestion.after.dx * 1e9,
-                                            3,
-                                        )}{' '}
-                                        <ChemUnit unit="nm" />,{' '}
+                                        {store.unitSystem.value === 'si' ? (
+                                            <>
+                                                {formatSiScientificNumber(
+                                                    advisorRes.suggestion.after.dx,
+                                                    4,
+                                                )}{' '}
+                                                <ChemUnit unit="m" />
+                                            </>
+                                        ) : (
+                                            <>
+                                                {formatScalarReadout(
+                                                    advisorRes.suggestion.after.dx * 1e9,
+                                                    3,
+                                                )}{' '}
+                                                <ChemUnit unit="nm" />
+                                            </>
+                                        )}
+                                        ,{' '}
                                         <Bi en="Est. VRAM: " zh="估算显存: " />~
                                         {formatScalarReadout(
                                             advisorRes.suggestion.after.vramEstimateMB,

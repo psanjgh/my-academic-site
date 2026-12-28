@@ -145,7 +145,7 @@ export function SiPreviewText(props: SiPreviewProps): JSX.Element | null {
             ? [' ', h(UnitLabel, { unit: p.siUnit, parts: p.siUnitParts })]
             : [];
 
-    if (p.useScientific && p.exponent !== 0) {
+    if (p.useScientific) {
         return h(
             'span',
             props.className ? { class: props.className } : null,
