@@ -63,6 +63,8 @@ export const BTN_SMALL =
 export const BTN_SMALL_PRIMARY =
     'cf-btn inline-flex items-center justify-center gap-1 h-7 bg-accent text-background border border-accent rounded px-2.5 text-xs font-semibold hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap';
 
+export const BTN_JUMP = 'cf-jump-link';
+
 /**
  * Shared module-level coordinator for `(i)` parameter info popovers across inputs and
  * outputs, backed by native Preact `useState` subscriptions and a single global `Escape`
@@ -262,6 +264,121 @@ export function LazyDerivedEquationCard(props: {
     );
 }
 
+/**
+ * Viewport-clamped floating `(i)` popover container (`width: min(calc(100vw - 24px), 27.5rem)` = up to 440px).
+ * Eliminates inline flex-row clipping (e.g., Chinese `a_0 / d_nn` row) and narrow-column cramping
+ * (e.g., `m(r)` header, 3-col mesh/PBC cells, KPI grids) across Chromium, Firefox, and WebKit.
+ * Uses flat 1px architectural border (`0` `shadow-*` utilities).
+ */
+export function FloatingInfoPopoverPanel(props: {
+    readonly infoId: DerivedInfoId;
+    readonly anchorRef: { current: HTMLElement | null };
+    readonly statusDetail?: BilingualCopy | null;
+    readonly onClose: () => void;
+}): JSX.Element {
+    const panelRef = useRef<HTMLDivElement | null>(null);
+    const [boxStyle, setBoxStyle] = useState<{
+        readonly top: number;
+        readonly left: number;
+        readonly width: number;
+    }>(() => {
+        if (typeof window === 'undefined') {
+            return { top: 64, left: 16, width: 400 };
+        }
+        const vw = Math.max(280, window.innerWidth);
+        const vh = Math.max(240, window.innerHeight);
+        const w = Math.min(440, Math.max(256, vw - 24));
+        const rect = props.anchorRef.current?.getBoundingClientRect();
+        if (!rect) {
+            return { top: 72, left: Math.max(12, Math.round((vw - w) / 2)), width: w };
+        }
+        const rawLeft = rect.left - 8;
+        const clampedLeft = Math.min(Math.max(12, rawLeft), Math.max(12, vw - w - 12));
+        const estH = Math.min(220, Math.max(120, vh - 24));
+        const maxTop = Math.max(12, vh - estH - 12);
+        const top = Math.min(Math.max(12, rect.bottom + 6), maxTop);
+        return { top: Math.round(top), left: Math.round(clampedLeft), width: Math.round(w) };
+    });
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const updatePosition = (): void => {
+            const anchor = props.anchorRef.current;
+            if (!anchor) return;
+            const vw = Math.max(280, window.innerWidth);
+            const vh = Math.max(240, window.innerHeight);
+            const w = Math.min(440, Math.max(256, vw - 24));
+            const rect = anchor.getBoundingClientRect();
+            const rawPanelH = panelRef.current?.offsetHeight ?? 210;
+            const effectivePanelH = Math.min(rawPanelH, Math.max(120, vh - 24));
+            const maxTop = Math.max(12, vh - effectivePanelH - 12);
+            const clampedLeft = Math.min(Math.max(12, rect.left - 8), Math.max(12, vw - w - 12));
+            let nextTop = rect.bottom + 6;
+            if (nextTop > maxTop) {
+                const aboveTop = rect.top - 6 - effectivePanelH;
+                if (aboveTop >= 12 && aboveTop <= maxTop) {
+                    nextTop = aboveTop;
+                } else {
+                    nextTop = Math.min(Math.max(12, nextTop), maxTop);
+                }
+            }
+            nextTop = Math.min(Math.max(12, nextTop), maxTop);
+            setBoxStyle({
+                top: Math.round(nextTop),
+                left: Math.round(clampedLeft),
+                width: Math.round(w),
+            });
+        };
+
+        updatePosition();
+        const rafId = window.requestAnimationFrame(updatePosition);
+        const onPointerDownOutside = (ev: PointerEvent): void => {
+            const target = ev.target as Node | null;
+            if (!target) return;
+            if (panelRef.current?.contains(target)) return;
+            if (props.anchorRef.current?.contains(target)) return;
+            props.onClose();
+        };
+
+        window.addEventListener('resize', updatePosition, { passive: true });
+        window.addEventListener('scroll', updatePosition, { capture: true, passive: true });
+        document.addEventListener('pointerdown', onPointerDownOutside, true);
+        let ro: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== 'undefined' && panelRef.current) {
+            ro = new ResizeObserver(() => updatePosition());
+            ro.observe(panelRef.current);
+        }
+        return () => {
+            window.cancelAnimationFrame(rafId);
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
+            document.removeEventListener('pointerdown', onPointerDownOutside, true);
+            ro?.disconnect();
+        };
+    }, [props.infoId]);
+
+    return (
+        <div
+            ref={panelRef}
+            data-floating-info-popover={props.infoId}
+            class="cf-floating-popover fixed z-50 overflow-y-auto"
+            style={{
+                top: `${boxStyle.top}px`,
+                left: `${boxStyle.left}px`,
+                width: `${boxStyle.width}px`,
+                maxWidth: 'calc(100vw - 24px)',
+                maxHeight: 'calc(100vh - 24px)',
+            }}
+        >
+            <LazyDerivedEquationCard
+                infoId={props.infoId}
+                statusDetail={props.statusDetail ?? null}
+                onClose={props.onClose}
+            />
+        </div>
+    );
+}
+
 const PROVENANCE_SHORT_TAG: Readonly<Record<ParameterSourceKind, BilingualCopy>> = Object.freeze({
     experiment: biCopy('Exp', '实验'),
     'literature-benchmark': biCopy('Benchmark', '基准'),
@@ -282,6 +399,7 @@ const PROVENANCE_SHORT_TAG: Readonly<Record<ParameterSourceKind, BilingualCopy>>
  */
 const FINAL_FIELD_LABEL_OVERRIDES: Readonly<Partial<Record<CalculatorFieldKey, BilingualCopy>>> =
     Object.freeze({
+        K_u1: biCopy('Uniaxial Anisotropy', '单轴磁晶各向异性'),
         g_factor: biCopy('Land\u00e9 Factor', '朗德旋磁因子'),
         Lx: biCopy('Prism Length (x)', '棱柱长度 (x)'),
         Ly: biCopy('Prism Width (y)', '棱柱宽度 (y)'),
@@ -297,8 +415,8 @@ const FINAL_FIELD_LABEL_OVERRIDES: Readonly<Partial<Record<CalculatorFieldKey, B
         dt: biCopy('Fixed Integration Time Step', '固定时间积分步长'),
         callen_m: biCopy('Reduced Magnetization Ratio', '约化磁化强度比值'),
         m: biCopy('Topological Vorticity Integer', '拓扑涡度整数'),
-        helicity_deg: biCopy('Helicity Offset Angle', '螺旋度偏移角'),
-        R_tex: biCopy('Characteristic Texture Radius', '自旋织构特征半径'),
+        helicity_deg: biCopy('Helicity Offset Angle (\u00b0)', '螺旋度偏移角 (\u00b0)'),
+        R_tex: biCopy('Characteristic Texture Radius (nm)', '自旋织构特征半径 (nm)'),
         topo_Nx: biCopy('Sampling Grid Cells (x)', '织构采样网格数 (x)'),
         topo_Ny: biCopy('Sampling Grid Cells (y)', '织构采样网格数 (y)'),
         topo_Lx: biCopy('Sampling Window Width (x)', '织构采样窗口宽度 (x)'),
@@ -457,13 +575,22 @@ export function FinalCopyButton(props: {
 export function FinalDeltaSpan(props: {
     readonly delta: QuantityDeltaResult | undefined;
     readonly displayUnit?: string;
+    readonly compact?: boolean;
 }): JSX.Element | null {
     const d = props.delta;
     if (!d || !d.comparable || d.absDelta === null) {
         return null;
     }
+    const compactCls = props.compact ? ' cf-delta-compact' : ' text-[11px]';
     if (d.direction === 'unchanged' || d.absDelta === 0) {
-        return <span class="cf-delta text-[11.5px] text-text-muted">0 (0.00%)</span>;
+        return (
+            <span
+                data-delta-dir="unchanged"
+                class={`cf-delta cf-delta-flat${compactCls} inline-flex items-center gap-0.5`}
+            >
+                = 0%
+            </span>
+        );
     }
 
     const scaledAbs =
@@ -472,17 +599,30 @@ export function FinalDeltaSpan(props: {
             : d.absDelta;
     const signPrefix = scaledAbs > 0 ? '+' : '';
     const absStr = `${signPrefix}${formatDisplayNumber(Number(scaledAbs.toPrecision(4)))}`;
+    const pctDigits = props.compact
+        ? d.percentDelta !== null && Math.abs(d.percentDelta) >= 100
+            ? 0
+            : 1
+        : 2;
     const pctStr =
         d.percentDelta !== null
-            ? `${d.percentDelta > 0 ? '+' : ''}${d.percentDelta.toFixed(2)}%`
+            ? `${d.percentDelta > 0 ? '+' : ''}${d.percentDelta.toFixed(pctDigits)}%`
             : d.zeroBaselineNonZeroDelta
-              ? 'from 0'
-              : 'n/a';
-    const dirGlyph = d.direction === 'up' ? '\u2191' : '\u2193';
+              ? props.compact
+                  ? absStr
+                  : `${absStr} (from 0)`
+              : absStr;
+    const isUp = d.direction === 'up';
+    const dirGlyph = isUp ? '\u25b2' : '\u25bc';
+    const toneCls = isUp ? 'cf-delta-up' : 'cf-delta-down';
 
     return (
-        <span class="cf-delta text-[11.5px] text-accent">
-            {dirGlyph} {absStr} ({pctStr})
+        <span
+            data-delta-dir={d.direction}
+            class={`cf-delta ${toneCls}${compactCls} inline-flex items-center gap-0.5`}
+        >
+            {dirGlyph} {pctStr}
+            {!props.compact && d.percentDelta !== null ? ` (${absStr})` : ''}
         </span>
     );
 }
@@ -715,7 +855,7 @@ export function BulkDmiChiralityStateHint(props: {
     }
     if (
         rawDbulk !== 0 &&
-        store.lastLoadedPreset.value?.params.D_sign_convention === 'magnitude-only' &&
+        store.dmiSignState.value === 'magnitude-only' &&
         !store.magnitudeSignConfirmed.value
     ) {
         return (
@@ -735,7 +875,7 @@ export function BulkDmiChiralityStateHint(props: {
     }
     const effDbulk =
         rawDbulk !== 0 &&
-        store.lastLoadedPreset.value?.params.D_sign_convention === 'magnitude-only' &&
+        store.dmiSignState.value === 'magnitude-only' &&
         store.magnitudeSignConfirmed.value
             ? Math.abs(rawDbulk) * store.magnitudeSignChoice.value
             : rawDbulk;
@@ -762,10 +902,10 @@ export function BulkDmiChiralityStateHint(props: {
     const favorsCcw = -p * effDbulk > 0;
     const polStr = p === 1 ? 'p = +1' : 'p = -1';
     const enLabel = `${isRightHelix ? 'Right-handed' : 'Left-handed'} Bloch helix / ${
-        favorsCcw ? 'CCW (+\u03c0/2' : 'CW (-\u03c0/2'
+        favorsCcw ? 'CCW (+90\u00b0' : 'CW (\u221290\u00b0'
     }, ${polStr}, MuMax3)`;
     const zhLabel = `${isRightHelix ? '右旋' : '左旋'}体相螺旋 / ${
-        favorsCcw ? '逆时针 Bloch (+\u03c0/2' : '顺时针 Bloch (-\u03c0/2'
+        favorsCcw ? '逆时针 Bloch (+90\u00b0' : '顺时针 Bloch (\u221290\u00b0'
     }, ${polStr}, MuMax3)`;
 
     return (
@@ -786,11 +926,13 @@ export interface FinalInputRowProps {
     readonly fieldKey: CalculatorFieldKey;
     readonly infoId?: DerivedInfoId;
     readonly compactLabel?: BilingualCopy;
+    readonly stacked?: boolean;
     readonly showProvenance?: boolean;
     readonly showSiPreview?: boolean;
     readonly showDelta?: boolean;
     readonly inlineHint?: ComponentChildren;
     readonly labelAction?: ComponentChildren;
+    readonly onAfterValidUserInput?: (nextSi: number | null) => void;
 }
 
 export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
@@ -853,10 +995,14 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
         const canonicalSiOpt = spec.category === 'angle-deg' ? 'rad' : spec.siUnit;
         const useSiSci =
             spec.category !== 'integer' &&
+            spec.category !== 'temperature' &&
             (store.unitSystem.value === 'si' || (!isDimensionless && unit === canonicalSiOpt));
-        field.onInput(
+        const res = field.onInput(
             useSiSci ? formatSiScientificNumber(stepped, 12) : formatDisplayNumber(stepped),
         );
+        if (res.ok) {
+            props.onAfterValidUserInput?.(res.siValue);
+        }
     };
 
     const rowAccentRule = isCarriedOver
@@ -883,13 +1029,22 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
 
     const activeLabel =
         props.compactLabel ?? FINAL_FIELD_LABEL_OVERRIDES[fieldKey] ?? spec.label;
+    const isStacked = props.stacked === true;
 
     return (
         <div
             data-field-row={fieldKey}
-            class={`grid grid-cols-1 sm:grid-cols-[minmax(9rem,38%)_minmax(0,1fr)] bg-background ${rowAccentRule}`}
+            class={`grid ${
+                isStacked
+                    ? 'grid-cols-1'
+                    : 'grid-cols-1 sm:grid-cols-[minmax(10.5rem,42%)_minmax(0,1fr)]'
+            } bg-background ${rowAccentRule}`}
         >
-            <div class="px-3 pt-1.5 pb-0.5 sm:py-1.5 sm:border-r sm:border-border min-w-0 flex flex-col justify-center">
+            <div
+                class={`px-2.5 pt-1.5 pb-0.5 ${
+                    isStacked ? '' : 'sm:py-1 sm:border-r sm:border-border'
+                } min-w-0 flex flex-col justify-center`}
+            >
                 <div class="flex items-center justify-between gap-1.5 flex-wrap">
                     <div class="flex items-center gap-1.5 flex-wrap">
                         <MathSym symbol={fieldKey} className="text-[14px] text-foreground" />
@@ -921,7 +1076,7 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
                 </div>
             </div>
 
-            <div class="px-3 pt-0.5 pb-1.5 sm:py-1.5 min-w-0 flex flex-col justify-center">
+            <div class="px-2.5 pt-0.5 pb-1 sm:py-1 min-w-0 flex flex-col justify-center">
                 <div
                     class={`flex items-stretch rounded overflow-hidden bg-background min-w-0 ${
                         err !== null
@@ -946,15 +1101,23 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
                         onFocus={() => field.onFocus()}
                         onKeyDown={(e) => handleInputKeyDown(e as unknown as KeyboardEvent)}
                         onInput={(e) => {
-                            field.onInput((e.currentTarget as HTMLInputElement).value);
+                            const res = field.onInput((e.currentTarget as HTMLInputElement).value);
+                            if (res.ok) {
+                                props.onAfterValidUserInput?.(res.siValue);
+                            } else if (res.isEmpty) {
+                                props.onAfterValidUserInput?.(null);
+                            }
                         }}
                         onBlur={() => field.onBlur()}
-                        class="cf-input flex-1 min-w-[7.25rem] w-full border-0 bg-transparent px-2.5 py-1.5 text-foreground focus:outline-none"
+                        class="cf-input flex-1 min-w-[4.5rem] w-full border-0 bg-transparent px-2 py-1 text-foreground focus:outline-none"
                     />
                     {attrs.supportsSignFlip ? (
                         <button
                             type="button"
-                            onClick={() => field.flipSign()}
+                            onClick={() => {
+                                field.flipSign();
+                                props.onAfterValidUserInput?.(field.siValue.value);
+                            }}
                             title={pickBilingual(
                                 biCopy(
                                     `Flip sign for ${spec.symbolAscii}`,
@@ -1033,15 +1196,14 @@ export function FinalInputRow(props: FinalInputRowProps): JSX.Element {
             </div>
 
             {popover.isOpen && resolvedInfoId !== undefined ? (
-                <div class="sm:col-span-2 px-3 pb-2.5 bg-background">
-                    <LazyDerivedEquationCard
-                        infoId={resolvedInfoId}
-                        onClose={() => {
-                            popover.close();
-                            infoBtnRef.current?.focus({ preventScroll: true });
-                        }}
-                    />
-                </div>
+                <FloatingInfoPopoverPanel
+                    infoId={resolvedInfoId}
+                    anchorRef={infoBtnRef}
+                    onClose={() => {
+                        popover.close();
+                        infoBtnRef.current?.focus({ preventScroll: true });
+                    }}
+                />
             ) : null}
         </div>
     );
@@ -1105,7 +1267,7 @@ export function FinalMeshPairCell(props: {
     const selectableUnits = stepSpec.supportedUnits.filter((u) => u.length > 0 && u !== '1');
 
     return (
-        <div class="px-2.5 py-2 space-y-1.5 min-w-0 bg-background">
+        <div data-mesh-cell={stepKey} class="px-2 py-1.5 space-y-1 min-w-0 bg-background">
             <div class="flex items-center justify-between gap-1 text-xs text-text-muted">
                 <span class="font-medium text-foreground">{axisLabel}</span>
                 <span class="inline-flex items-center gap-1">
@@ -1145,7 +1307,7 @@ export function FinalMeshPairCell(props: {
                         stepField.onInput((e.currentTarget as HTMLInputElement).value)
                     }
                     onBlur={() => stepField.onBlur()}
-                    class="cf-input flex-1 min-w-[4.5rem] w-full border-0 bg-transparent px-2 py-1 text-foreground focus:outline-none"
+                    class="cf-input flex-1 min-w-[3.25rem] w-full border-0 bg-transparent px-1.5 py-0.5 text-foreground focus:outline-none"
                 />
                 <select
                     data-cf-unit-select={stepKey}
@@ -1154,7 +1316,7 @@ export function FinalMeshPairCell(props: {
                     onChange={(e) =>
                         stepField.setUnitOverride((e.currentTarget as HTMLSelectElement).value)
                     }
-                    class="cf-unit cf-select shrink-0 border-l border-border bg-surface pl-1.5 py-1 text-foreground focus:outline-none cursor-pointer"
+                    class="cf-unit cf-select shrink-0 border-l border-border bg-surface pl-1.5 py-0.5 text-foreground focus:outline-none cursor-pointer"
                 >
                     {selectableUnits.map((u) => (
                         <option key={u} value={u}>
@@ -1172,7 +1334,7 @@ export function FinalMeshPairCell(props: {
                         : 'border border-border focus-within:border-accent'
                 }`}
             >
-                <span class="shrink-0 inline-flex items-center border-r border-border bg-surface px-2 py-1 text-xs text-text-muted">
+                <span class="shrink-0 inline-flex items-center border-r border-border bg-surface px-1.5 py-0.5 text-xs text-text-muted">
                     <MathSym symbol={countKey} />
                 </span>
                 <input
@@ -1190,7 +1352,7 @@ export function FinalMeshPairCell(props: {
                         countField.onInput((e.currentTarget as HTMLInputElement).value)
                     }
                     onBlur={() => countField.onBlur()}
-                    class="cf-input flex-1 min-w-[3.75rem] w-full border-0 bg-transparent px-2 py-1 text-foreground focus:outline-none"
+                    class="cf-input flex-1 min-w-[3rem] w-full border-0 bg-transparent px-1.5 py-0.5 text-foreground focus:outline-none"
                 />
             </div>
 
@@ -1206,8 +1368,9 @@ export function FinalMeshPairCell(props: {
             ) : null}
 
             {popover.isOpen ? (
-                <LazyDerivedEquationCard
+                <FloatingInfoPopoverPanel
                     infoId={meshInfoId}
+                    anchorRef={infoBtnRef}
                     onClose={() => {
                         popover.close();
                         infoBtnRef.current?.focus({ preventScroll: true });
@@ -1272,7 +1435,7 @@ export function FinalReadoutRow(props: {
     return (
         <div
             data-readout-row={props.symbol}
-            class="px-3 py-1.5 bg-background min-w-0"
+            class="px-2.5 py-1 bg-background min-w-0"
         >
             <div class="flex items-baseline justify-between gap-3 min-w-0">
                 <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
@@ -1363,8 +1526,9 @@ export function FinalReadoutRow(props: {
             ) : null}
 
             {isInfoOpen && infoId !== undefined ? (
-                <LazyDerivedEquationCard
+                <FloatingInfoPopoverPanel
                     infoId={infoId}
+                    anchorRef={infoBtnRef}
                     statusDetail={invalidity?.detail ?? null}
                     onClose={handleCloseInfo}
                 />
@@ -1377,6 +1541,143 @@ export function FinalReadoutRow(props: {
  * Self-contained `(i)` parameter info trigger + structured 3-section popover
  * usable inside custom KPI cards and Specialized Lab scalar inputs.
  */
+/**
+ * Unclipped, dedicated integer Periodic Boundary Condition repeat-count cell
+ * (`PBC_x`, `PBC_y`, `PBC_z`) with explicit `0 = Open BC` vs `> 0 = image repeats`
+ * status and unified `(i)` physics popover (`in_PBC_x`, `in_PBC_y`, `in_PBC_z`).
+ */
+export function FinalPbcCell(props: {
+    readonly store: CalculatorStore;
+    readonly pbcKey: 'PBC_x' | 'PBC_y' | 'PBC_z';
+    readonly axisLabel: BilingualCopy;
+}): JSX.Element {
+    const { store, pbcKey, axisLabel } = props;
+    const field = store.fields[pbcKey];
+    const err = field.validationError.value;
+    const val = field.siValue.value ?? 0;
+    const infoId = FIELD_KEY_TO_INFO_ID[pbcKey];
+    const infoBtnRef = useRef<HTMLButtonElement | null>(null);
+    const popover = usePopoverSlot(`pbc-${pbcKey}`, infoBtnRef);
+
+    const applyDelta = (delta: 1 | -1): void => {
+        const cur = field.siValue.value ?? 0;
+        const next = Math.max(0, Math.trunc(cur) + delta);
+        field.onInput(String(next));
+    };
+
+    const handleKeyDown = (e: KeyboardEvent): void => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            applyDelta(1);
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            applyDelta(-1);
+        }
+    };
+
+    return (
+        <div data-pbc-cell={pbcKey} class="px-2 py-1.5 space-y-1 min-w-0 bg-background">
+            <div class="flex items-center justify-between gap-1 text-xs leading-tight">
+                <span
+                    class="inline-flex items-center gap-1 font-medium text-foreground min-w-0"
+                    title={axisLabel.en}
+                >
+                    <MathSym symbol={pbcKey} />
+                    {err === null ? (
+                        <span class="cf-sublabel text-[11px] text-text-muted font-normal truncate">
+                            {val === 0 ? (
+                                <Bi en="(Open)" zh="(开放)" />
+                            ) : (
+                                <Bi
+                                    en={`(\u00d7${2 * val + 1})`}
+                                    zh={`(${2 * val + 1}\u955c\u50cf)`}
+                                />
+                            )}
+                        </span>
+                    ) : null}
+                </span>
+                <InfoTriggerButton
+                    buttonRef={infoBtnRef}
+                    infoId={infoId}
+                    isOpen={popover.isOpen}
+                    ariaLabel={`Explain ${pbcKey}`}
+                    onToggle={popover.toggle}
+                />
+            </div>
+
+            <div
+                class={`flex items-stretch rounded overflow-hidden bg-background min-w-0 ${
+                    err !== null
+                        ? 'border-2 border-foreground'
+                        : 'border border-border focus-within:border-accent'
+                }`}
+            >
+                <button
+                    type="button"
+                    aria-label={`Decrease ${pbcKey}`}
+                    disabled={val <= 0 && err === null}
+                    onClick={() => applyDelta(-1)}
+                    class="cf-btn shrink-0 w-6 border-r border-border bg-surface text-xs text-foreground hover:text-accent disabled:opacity-40 cursor-pointer"
+                >
+                    {'\u2212'}
+                </button>
+                <input
+                    type="text"
+                    data-cf-field={pbcKey}
+                    value={
+                        field.isFocused.value || err !== null
+                            ? field.displayText.value
+                            : field.displayText.value || String(val)
+                    }
+                    placeholder="0"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-label={`${pbcKey} periodic repeat count`}
+                    aria-invalid={err !== null ? 'true' : 'false'}
+                    onFocus={() => field.onFocus()}
+                    onKeyDown={(e) => handleKeyDown(e as unknown as KeyboardEvent)}
+                    onInput={(e) => field.onInput((e.currentTarget as HTMLInputElement).value)}
+                    onBlur={() => {
+                        field.onBlur();
+                        if (field.siValue.value === null && field.validationError.value === null) {
+                            field.setSiValue(0);
+                        }
+                    }}
+                    class="cf-input flex-1 min-w-[2.5rem] w-full border-0 bg-transparent px-1.5 py-0.5 text-center text-foreground focus:outline-none"
+                />
+                <button
+                    type="button"
+                    aria-label={`Increase ${pbcKey}`}
+                    onClick={() => applyDelta(1)}
+                    class="cf-btn shrink-0 w-6 border-l border-border bg-surface text-xs text-foreground hover:text-accent cursor-pointer"
+                >
+                    +
+                </button>
+            </div>
+
+            {err !== null ? (
+                <div class="cf-sublabel text-[11px] text-foreground font-medium leading-tight">
+                    <Bi text={err.message} />
+                </div>
+            ) : null}
+
+            {popover.isOpen ? (
+                <FloatingInfoPopoverPanel
+                    infoId={infoId}
+                    anchorRef={infoBtnRef}
+                    statusDetail={null}
+                    onClose={() => {
+                        popover.close();
+                        infoBtnRef.current?.focus({ preventScroll: true });
+                    }}
+                />
+            ) : null}
+        </div>
+    );
+}
+
 export function StandaloneInfoPopover(props: {
     readonly infoId: DerivedInfoId;
     readonly symbolForAria?: string;
@@ -1395,16 +1696,15 @@ export function StandaloneInfoPopover(props: {
                 onToggle={popover.toggle}
             />
             {popover.isOpen ? (
-                <div class="w-full basis-full">
-                    <LazyDerivedEquationCard
-                        infoId={props.infoId}
-                        statusDetail={props.statusDetail ?? null}
-                        onClose={() => {
-                            popover.close();
-                            btnRef.current?.focus({ preventScroll: true });
-                        }}
-                    />
-                </div>
+                <FloatingInfoPopoverPanel
+                    infoId={props.infoId}
+                    anchorRef={btnRef}
+                    statusDetail={props.statusDetail ?? null}
+                    onClose={() => {
+                        popover.close();
+                        btnRef.current?.focus({ preventScroll: true });
+                    }}
+                />
             ) : null}
         </>
     );
@@ -1474,13 +1774,14 @@ export function FinalKpiBox(props: {
                 ) : null}
             </div>
             {props.showSiCopy && formatted.status === 'ok' && formatted.siCopyText ? (
-                <div class="cf-code text-[11px] text-text-muted truncate">
+                <div class="cf-code text-xs text-text-muted truncate">
                     SI: {formatted.siPreviewText ?? formatted.siCopyText}
                 </div>
             ) : null}
             {popover.isOpen && props.infoId !== undefined ? (
-                <LazyDerivedEquationCard
+                <FloatingInfoPopoverPanel
                     infoId={props.infoId}
+                    anchorRef={infoBtnRef}
                     statusDetail={invalidity?.detail ?? null}
                     onClose={() => {
                         popover.close();
@@ -1541,25 +1842,32 @@ export function CollapsibleDrawer(props: {
     );
 }
 
-function mapReadinessFieldToFieldKey(
+function mapReadinessFieldToFieldKeys(
     rawKey: string,
     store: CalculatorStore,
-): CalculatorFieldKey | null {
+): readonly CalculatorFieldKey[] {
     if (rawKey === 'D') {
         const dBulk = store.fields.D_bulk.siValue.value;
         const presetType = store.lastLoadedPreset.value?.params.D_type;
-        if (presetType === 'bulk' || (dBulk !== null && dBulk !== 0)) {
-            return 'D_bulk';
-        }
-        return 'D_ind';
+        return [presetType === 'bulk' || (dBulk !== null && dBulk !== 0) ? 'D_bulk' : 'D_ind'];
     }
-    if (rawKey === 'thickness_m' || rawKey === 't') {
-        return 't';
+    if (rawKey === 'thickness_m' || rawKey === 't' || rawKey.startsWith('t (')) {
+        return ['t'];
+    }
+    if (rawKey === 'alpha' || rawKey.startsWith('alpha (')) {
+        return ['alpha'];
+    }
+    if (rawKey.includes('D_ind') && rawKey.includes('D_bulk')) {
+        return ['D_ind', 'D_bulk'];
     }
     if (Object.prototype.hasOwnProperty.call(store.fields, rawKey)) {
-        return rawKey as CalculatorFieldKey;
+        return [rawKey as CalculatorFieldKey];
     }
-    return null;
+    const prefixMatch = /^([A-Za-z_][A-Za-z0-9_]*)\b/.exec(rawKey.trim());
+    if (prefixMatch && Object.prototype.hasOwnProperty.call(store.fields, prefixMatch[1]!)) {
+        return [prefixMatch[1] as CalculatorFieldKey];
+    }
+    return [];
 }
 
 /**
@@ -1607,12 +1915,22 @@ export function ZeroAssumptionGateBanner(props: {
           ? readiness.missingRequiredFields
           : [];
     for (const rk of rawTargets) {
-        const mapped = mapReadinessFieldToFieldKey(rk, store);
-        if (mapped && !seenJumpKeys.has(mapped)) {
-            seenJumpKeys.add(mapped);
-            jumpFieldKeys.push(mapped);
+        for (const mapped of mapReadinessFieldToFieldKeys(rk, store)) {
+            if (!seenJumpKeys.has(mapped)) {
+                seenJumpKeys.add(mapped);
+                jumpFieldKeys.push(mapped);
+            }
         }
     }
+
+    const meshNz = store.fields.Nz.siValue.value;
+    const meshDz = store.fields.dz.siValue.value;
+    const canSyncThicknessFromMesh =
+        seenJumpKeys.has('t') &&
+        meshNz !== null &&
+        meshDz !== null &&
+        Number.isFinite(meshNz * meshDz) &&
+        meshNz * meshDz > 0;
 
     const handleJump = (fk: CalculatorFieldKey): void => {
         if (onJumpToField) {
@@ -1689,7 +2007,7 @@ export function ZeroAssumptionGateBanner(props: {
                         type="button"
                         data-jump-field={fk}
                         onClick={() => handleJump(fk)}
-                        class={gateKind === 'incomplete-data' ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                        class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
                     >
                         {gateKind === 'invalid-input' ? (
                             <Bi en="Fix " zh="修正 " />
@@ -1699,6 +2017,24 @@ export function ZeroAssumptionGateBanner(props: {
                         <MathSym symbol={fk} /> {'\u2192'}
                     </button>
                 ))}
+                {canSyncThicknessFromMesh ? (
+                    <button
+                        type="button"
+                        data-action="sync-t-from-mesh"
+                        onClick={() => {
+                            const slabT = meshNz! * meshDz!;
+                            store.fields.t.setSiValue(slabT, { displaySignificantDigits: 5 });
+                            store.fields.t_FM.setSiValue(slabT, { displaySignificantDigits: 5 });
+                        }}
+                        class={BTN_SMALL_PRIMARY}
+                    >
+                        <Bi en="Use Mesh " zh="直接采用当前网格总厚度 " />
+                        <MathSym symbol="t" /> = <MathSym symbol="Nz" />
+                        {'\u00b7'}
+                        <MathSym symbol="dz" /> (
+                        {formatScalarReadout(meshNz! * meshDz! * 1e9, 4)} nm)
+                    </button>
+                ) : null}
                 {needsZeroD ? (
                     <>
                         <button
@@ -1710,15 +2046,15 @@ export function ZeroAssumptionGateBanner(props: {
                         </button>
                         <button
                             type="button"
-                            data-jump-field={mapReadinessFieldToFieldKey('D', store) ?? 'D_ind'}
+                            data-jump-field={mapReadinessFieldToFieldKeys('D', store)[0] ?? 'D_ind'}
                             onClick={() =>
-                                handleJump(mapReadinessFieldToFieldKey('D', store) ?? 'D_ind')
+                                handleJump(mapReadinessFieldToFieldKeys('D', store)[0] ?? 'D_ind')
                             }
-                            class={BTN_SMALL}
+                            class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
                         >
                             <Bi en="Enter " zh="填写 " />
                             <MathSym
-                                symbol={mapReadinessFieldToFieldKey('D', store) ?? 'D_ind'}
+                                symbol={mapReadinessFieldToFieldKeys('D', store)[0] ?? 'D_ind'}
                             />{' '}
                             {'\u2192'}
                         </button>
@@ -1738,7 +2074,7 @@ export function ZeroAssumptionGateBanner(props: {
                                 type="button"
                                 data-jump-field="alpha"
                                 onClick={() => handleJump('alpha')}
-                                class={BTN_SMALL}
+                                class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
                             >
                                 <Bi en="Enter " zh="填写 " />
                                 <MathSym symbol="alpha" /> {'\u2192'}

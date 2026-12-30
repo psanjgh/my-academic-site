@@ -17,19 +17,25 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import {
+    THESIS_BURD_STOPS,
     computeFresnelLtemRgbaBuffer,
+    computeHslColorWheelSectors,
     computeQuiverArrows,
     computeSpinTextureRgbaBuffer,
     paintFresnelLtemCanvas,
     paintSpinTextureCanvas,
     type CanvasElementLike,
     type RgbaImageBuffer,
+    type SpinColormapMode,
 } from '../../../utils/calculator/canvas2d.ts';
 import {
     CSS_VAR_SVG_PALETTE,
     PUBLICATION_DARK_SVG_PALETTE,
     PUBLICATION_LIGHT_SVG_PALETTE,
+    computeAxisMinorTickPositions,
+    computePlotAnnotationPlacements,
     escapeXml,
+    resolveSeriesColor,
     wrapSvgHeaderText,
     type SvgDashStyle,
     type SvgPlotDocument,
@@ -46,8 +52,8 @@ import type {
     CalculatorLocale,
 } from '../../../utils/calculator/types.ts';
 import type { SpinTextureSampledGrid } from '../../../utils/micromag/topology.ts';
-import { MathSym, RichBiProse } from './MathTokens.tsx';
-import { BTN_SMALL } from './FinalPrimitives.tsx';
+import { MathSym, RichBiProse, type DerivedInfoId } from './MathTokens.tsx';
+import { BTN_SMALL, StandaloneInfoPopover } from './FinalPrimitives.tsx';
 import { formatScalarReadout } from './finalTypes.ts';
 
 function resolveVNodeStroke(token: SvgStrokeToken | 'background'): string {
@@ -90,8 +96,8 @@ const PLOT_KIND_BILINGUAL_TITLE: Readonly<Record<SvgPlotDocument['kind'], Biling
             '二维 Stoner-Wohlfarth 临界翻转星形线',
         ),
         'callen-callen': biCopy(
-            'Callen-Callen Thermal Scaling vs Reduced Magnetization m(T)',
-            'Callen-Callen 有限温度参数幂律标度曲线',
+            'Callen-Callen Finite-Temperature Power-Law Scaling vs T / T_C',
+            'Callen-Callen 有限温度参数幂律标度曲线 (随 T / T_C)',
         ),
         'skyrmion-energy': biCopy(
             'Finite-Thickness Skyrmion Variational Energy Landscape E(R)',
@@ -107,11 +113,156 @@ export function resolveLocalizedPlotTitle(
     plot: SvgPlotDocument,
     locale: CalculatorLocale,
 ): string {
+    const entry = PLOT_KIND_BILINGUAL_TITLE[plot.kind];
     if (locale === 'zh-CN') {
-        const entry = PLOT_KIND_BILINGUAL_TITLE[plot.kind];
-        return entry ? entry.zh : plot.title;
+        const baseZh = entry ? entry.zh : plot.title;
+        if (plot.kind === 'skyrmion-radial') {
+            const branchMatch = /\((unique|dmi-small|dipolar-large)\)$/.exec(plot.title);
+            if (branchMatch) {
+                const branchZh =
+                    branchMatch[1] === 'dmi-small'
+                        ? 'DMI 紧凑支'
+                        : branchMatch[1] === 'dipolar-large'
+                          ? '偶极磁泡支'
+                          : '平衡态';
+                return `${baseZh} (${branchZh})`;
+            }
+        }
+        return baseZh;
     }
-    return plot.title;
+    return entry ? entry.en : plot.title;
+}
+
+const SVG_X_AXIS_ZH_MAP: Readonly<Record<string, string>> = Object.freeze({
+    'Position x [nm]': '空间坐标 x [nm]',
+    'Applied Field B_ext [T]': '外加磁场 B_ext [T]',
+    'Applied Magnetic Flux Density B_ext [T]': '外加磁感应强度 B_ext [T]',
+    'Field Angle theta_B [deg]': '外场极角 θ_B [°]',
+    'Polar Field Angle theta_B [deg]': '外场极角 θ_B [°]',
+    'Transverse Field B_perp [T]': '难轴横向场 B_perp [T]',
+    'Hard-Axis Field B_perp [T]': '难轴磁场 B_perp [T]',
+    'Reduced Temperature T / T_C  (m = [1 - (T/T_C)^(3/2)]^0.365)':
+        '约化温度 T / T_C (m = [1 − (T/T_C)^(3/2)]^0.365)',
+    'Skyrmion Radius R_Sk [nm]': '斯格明子半径 R_Sk [nm]',
+    'Skyrmion Radius R [nm]': '斯格明子半径 R [nm]',
+    'Radius r [nm]': '径向坐标 r [nm]',
+    'Radial Coordinate r [nm]': '径向坐标 r [nm]',
+    'Radial Distance r [nm]': '径向距离 r [nm]',
+});
+
+const SVG_Y_AXIS_ZH_MAP: Readonly<Record<string, string>> = Object.freeze({
+    'Magnetization Component': '归一化磁化分量 m',
+    'Normalized Spin Component m': '归一化自旋分量 m',
+    'Resonance Frequency f [GHz]': '共振频率 f [GHz]',
+    'Kittel Frequency f [GHz]': 'Kittel 共振频率 f [GHz]',
+    'Switching Field B_sw [T]': '一致翻转场 B_SW [T]',
+    'Coherent Switching Field B_sw [T]': '一致翻转场 B_SW [T]',
+    'Easy-Axis Field B_easy [T]': '易轴磁场 B_easy [T]',
+    'Normalized Scaling Ratio': '归一化幂律标度比',
+    'Normalized Scaling Ratio / kappa(T)': '归一化幂律标度比',
+    'Isolated Energy E(R) [k_B T_300]': '孤立能量 E(R) [k_B T_300]',
+    'Reduced Energy E(R) / (t * A)': '无量纲能量 E(R) / (t·A)',
+    'Isolated Energy E(R) [J]': '孤立能量 E(R) [J]',
+    'Relative Energy E(R)': '相对能量 E(R)',
+});
+
+const SVG_EMPTY_REASON_ZH_MAP: Readonly<Record<string, string>> = Object.freeze({
+    'No solver plot data committed yet.': '暂未提交变分求解绘图数据。',
+    'Perpendicular domain-wall width Delta_eff is undefined (K_eff <= 0 in-plane state).':
+        '有效磁畴壁宽度参数 Δ_eff 未定义（当前 K_eff ≤ 0 处于面内易面态）。',
+    'Domain-wall width scale out of displayable nanometer range.':
+        '磁畴壁特征宽度超出可显示的纳米量级范围。',
+    'Effective anisotropy field B_Keff or gyromagnetic ratio gammaLL is invalid.':
+        '有效各向异性场 B_Keff 或旋磁比 γ_LL 无效。',
+    'Effective anisotropy field B_Keff is zero or invalid (compensated isotropic state).':
+        '有效各向异性场 B_Keff 为零或无效（当前处于各向同性补偿态）。',
+    'Effective anisotropy field B_Keff is zero or invalid.':
+        '有效各向异性场 B_Keff 为零或无效。',
+    'Reference T = 0 core static parameters are invalid.':
+        '零温参考态主微磁静态参数无效。',
+    'Solver parameters are invalid or lack a confining energy scale.':
+        '变分求解参数无效或缺乏约束能标。',
+    'Run the Skyrmion Variational Solver to plot E(R).':
+        '运行斯格明子变分求解器即可绘制 E(R) 势景。',
+    'No finite E(R) landscape points available.': '无有效的有限 E(R) 能量采样点。',
+    'No converged equilibrium skyrmion branch available for radial profile.':
+        '当前参数区无收敛的平衡态斯格明子极小值分支，暂无径向自旋剖面。',
+    'Radial coordinate range is invalid.': '径向坐标范围无效。',
+});
+
+const SVG_SERIES_ZH_MAP: Readonly<Record<string, string>> = Object.freeze({
+    'OOP Saturated f_FMR': '面外饱和支 f_FMR',
+    'IP Saturated f_FMR': '面内饱和支 f_FMR',
+    'Astroid Boundary': '临界翻转星形线边界',
+    'm_r(r) (Neel)': 'm_r(r) (Néel 径向)',
+    'm_phi(r) (Bloch)': 'm_φ(r) (Bloch 切向)',
+});
+
+function localizeSvgAnnotationLabelZh(raw: string | undefined): string | undefined {
+    if (raw === undefined) return undefined;
+    if (raw === 'E = 0 (uniform FM)') return 'E = 0 (均匀铁磁态)';
+    if (raw === '45 deg') return '45°';
+    if (raw === 'kappa(T) = 1') return 'κ(T) = 1';
+    if (raw.startsWith('kappa = 1 ')) return raw.replace(/^kappa = 1 /, 'κ = 1 ');
+    const barrierMatch = /^Barrier \((.+)\)$/.exec(raw);
+    if (barrierMatch) return `势垒 (${barrierMatch[1]})`;
+    return raw;
+}
+
+/**
+ * Localizes all axis titles, empty-state messages, legend labels, and prose annotations
+ * on a 1D `SvgPlotDocument` when `locale === 'zh-CN'`, returning `plot` unchanged in `en`.
+ */
+export function localizeSvgPlotForLocale(
+    plot: SvgPlotDocument,
+    locale: CalculatorLocale,
+): SvgPlotDocument {
+    if (locale !== 'zh-CN') {
+        return plot;
+    }
+    const localizedTitle = resolveLocalizedPlotTitle(plot, 'zh-CN');
+    const localizedEmpty =
+        plot.emptyReason !== undefined
+            ? (SVG_EMPTY_REASON_ZH_MAP[plot.emptyReason] ?? plot.emptyReason)
+            : undefined;
+    return Object.freeze({
+        ...plot,
+        title: localizedTitle,
+        ariaLabel:
+            !plot.valid && localizedEmpty
+                ? `${localizedTitle}（${localizedEmpty}）`
+                : localizedTitle,
+        ...(localizedEmpty !== undefined ? { emptyReason: localizedEmpty } : {}),
+        xAxisLabel: SVG_X_AXIS_ZH_MAP[plot.xAxisLabel] ?? plot.xAxisLabel,
+        yAxisLabel: SVG_Y_AXIS_ZH_MAP[plot.yAxisLabel] ?? plot.yAxisLabel,
+        series: Object.freeze(
+            plot.series.map((s) =>
+                SVG_SERIES_ZH_MAP[s.label]
+                    ? Object.freeze({ ...s, label: SVG_SERIES_ZH_MAP[s.label]! })
+                    : s,
+            ),
+        ),
+        referenceLines: Object.freeze(
+            plot.referenceLines.map((r) => {
+                const nextLbl = localizeSvgAnnotationLabelZh(r.label);
+                return nextLbl !== r.label ? Object.freeze({ ...r, label: nextLbl }) : r;
+            }),
+        ),
+        markers: Object.freeze(
+            plot.markers.map((m) => {
+                const nextLbl = localizeSvgAnnotationLabelZh(m.label);
+                return nextLbl !== m.label ? Object.freeze({ ...m, label: nextLbl }) : m;
+            }),
+        ),
+    });
+}
+
+function isCoarseTouchDevice(): boolean {
+    return (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(hover: none) and (pointer: coarse)').matches
+    );
 }
 
 export function MagnifyingGlassZoomButton(props: {
@@ -176,7 +327,7 @@ function SvgSeriesLegendStrip(props: {
             data-chart-legend
             class="flex items-center gap-3.5 flex-wrap text-[11.5px] text-foreground"
         >
-            {props.series.map((s) => (
+            {props.series.map((s, sIdx) => (
                 <span key={s.id} class="inline-flex items-center gap-1.5">
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -191,7 +342,7 @@ function SvgSeriesLegendStrip(props: {
                             y1="4"
                             x2="21"
                             y2="4"
-                            stroke={resolveVNodeStroke(s.strokeToken)}
+                            stroke={resolveSeriesColor(sIdx, s.strokeToken, CSS_VAR_SVG_PALETTE)}
                             stroke-width={Math.max(1.8, s.strokeWidth)}
                             stroke-linecap="round"
                             stroke-dasharray={resolveDashArray(s.dashStyle)}
@@ -253,19 +404,21 @@ export async function downloadSvgPlotAsHiDpiPng(
     if (!plot.valid || typeof document === 'undefined' || typeof Image === 'undefined') {
         return false;
     }
+    const activeLocale = localeSignal.value;
+    const localizedPlot = localizeSvgPlotForLocale(plot, activeLocale);
     const activeTheme = themeSignal.value;
     const palette =
         activeTheme === 'dark' ? PUBLICATION_DARK_SVG_PALETTE : PUBLICATION_LIGHT_SVG_PALETTE;
     const resolvedTitle =
-        titleOverride ?? resolveLocalizedPlotTitle(plot, localeSignal.value);
-    const xml = serializePublicationSvg(plot, {
+        titleOverride ?? resolveLocalizedPlotTitle(plot, activeLocale);
+    const xml = serializePublicationSvg(localizedPlot, {
         theme: activeTheme,
         includeBackgroundRect: true,
         includeHeaderAndLegend: true,
         ...(subtitle !== undefined ? { subtitle } : {}),
         titleOverride: resolvedTitle,
     });
-    const dims = parseSvgRootDimensions(xml, plot.width, plot.height);
+    const dims = parseSvgRootDimensions(xml, localizedPlot.width, localizedPlot.height);
 
     const loadSvgImageFromUrl = async (url: string): Promise<HTMLImageElement> => {
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -372,9 +525,11 @@ export function downloadSvgPlotAsVectorSvg(
     titleOverride?: string,
 ): boolean {
     if (!plot.valid) return false;
+    const activeLocale = localeSignal.value;
+    const localizedPlot = localizeSvgPlotForLocale(plot, activeLocale);
     const resolvedTitle =
-        titleOverride ?? resolveLocalizedPlotTitle(plot, localeSignal.value);
-    const xml = serializePublicationSvg(plot, {
+        titleOverride ?? resolveLocalizedPlotTitle(plot, activeLocale);
+    const xml = serializePublicationSvg(localizedPlot, {
         theme: themeSignal.value,
         includeBackgroundRect: true,
         includeHeaderAndLegend: true,
@@ -398,6 +553,13 @@ function PureSvgPlotVNode(props: {
     const yTitleY = Number((b.top + b.height * 0.5).toFixed(2));
     const xTitleX = Number((b.left + b.width * 0.5).toFixed(2));
     const xTitleY = Number((plot.height - 10).toFixed(2));
+
+    const xMinor =
+        plot.valid && plot.xScale === 'linear'
+            ? computeAxisMinorTickPositions(plot.xTicks, b.left, b.right)
+            : [];
+    const yMinor = plot.valid ? computeAxisMinorTickPositions(plot.yTicks, b.top, b.bottom) : [];
+    const annotationLayout = plot.valid ? computePlotAnnotationPlacements(plot) : null;
 
     return (
         <svg
@@ -427,7 +589,8 @@ function PureSvgPlotVNode(props: {
                         font-family={CSS_VAR_SVG_PALETTE.fontSans}
                         font-size={12}
                     >
-                        {plot.emptyReason ?? 'No plot data'}
+                        {plot.emptyReason ??
+                            (localeSignal.value === 'zh-CN' ? '暂无绘图数据' : 'No plot data')}
                     </text>
                 </g>
             ) : (
@@ -441,8 +604,11 @@ function PureSvgPlotVNode(props: {
                                 x2={g.positionPx}
                                 y2={b.bottom}
                                 stroke={CSS_VAR_SVG_PALETTE.border}
-                                stroke-width={1}
-                                stroke-opacity={g.kind === 'dx-cell' ? 0.45 : 1}
+                                stroke-width={0.9}
+                                stroke-dasharray={g.kind === 'dx-cell' ? '2 2' : undefined}
+                                stroke-opacity={
+                                    g.kind === 'zero-axis' ? 0.7 : g.kind === 'dx-cell' ? 0.4 : 0.38
+                                }
                             />
                         ) : (
                             <line
@@ -452,14 +618,18 @@ function PureSvgPlotVNode(props: {
                                 x2={b.right}
                                 y2={g.positionPx}
                                 stroke={CSS_VAR_SVG_PALETTE.border}
-                                stroke-width={1}
-                                stroke-opacity={g.kind === 'dx-cell' ? 0.45 : 1}
+                                stroke-width={0.9}
+                                stroke-dasharray={g.kind === 'dx-cell' ? '2 2' : undefined}
+                                stroke-opacity={
+                                    g.kind === 'zero-axis' ? 0.7 : g.kind === 'dx-cell' ? 0.4 : 0.38
+                                }
                             />
                         ),
                     )}
 
-                    {plot.referenceLines.map((r) =>
-                        r.orientation === 'vertical' ? (
+                    {plot.referenceLines.map((r) => {
+                        const placed = annotationLayout?.referenceLabels[r.id];
+                        return r.orientation === 'vertical' ? (
                             <g key={r.id}>
                                 <line
                                     x1={r.positionPx}
@@ -470,11 +640,18 @@ function PureSvgPlotVNode(props: {
                                     stroke-width={1}
                                     stroke-dasharray={resolveDashArray(r.dashStyle)}
                                 />
-                                {r.label ? (
+                                {r.label && placed ? (
                                     <text
-                                        x={r.positionPx + 3}
-                                        y={b.top + 12}
+                                        x={placed.x}
+                                        y={placed.y}
+                                        text-anchor={
+                                            placed.anchor === 'end' ? 'end' : undefined
+                                        }
                                         fill={CSS_VAR_SVG_PALETTE.muted}
+                                        stroke={CSS_VAR_SVG_PALETTE.background}
+                                        stroke-width={3}
+                                        stroke-linejoin="round"
+                                        style={{ paintOrder: 'stroke fill' }}
                                         font-family={CSS_VAR_SVG_PALETTE.fontMono}
                                         font-size={10}
                                     >
@@ -493,12 +670,18 @@ function PureSvgPlotVNode(props: {
                                     stroke-width={1}
                                     stroke-dasharray={resolveDashArray(r.dashStyle)}
                                 />
-                                {r.label ? (
+                                {r.label && placed ? (
                                     <text
-                                        x={b.right - 4}
-                                        y={r.positionPx - 4}
-                                        text-anchor="end"
+                                        x={placed.x}
+                                        y={placed.y}
+                                        text-anchor={
+                                            placed.anchor === 'end' ? 'end' : undefined
+                                        }
                                         fill={CSS_VAR_SVG_PALETTE.muted}
+                                        stroke={CSS_VAR_SVG_PALETTE.background}
+                                        stroke-width={3}
+                                        stroke-linejoin="round"
+                                        style={{ paintOrder: 'stroke fill' }}
                                         font-family={CSS_VAR_SVG_PALETTE.fontMono}
                                         font-size={10}
                                     >
@@ -506,26 +689,20 @@ function PureSvgPlotVNode(props: {
                                     </text>
                                 ) : null}
                             </g>
-                        ),
-                    )}
+                        );
+                    })}
 
-                    <rect
-                        x={b.left}
-                        y={b.top}
-                        width={b.width}
-                        height={b.height}
-                        fill="none"
-                        stroke={CSS_VAR_SVG_PALETTE.border}
-                        stroke-width={1}
-                    />
-
-                    {plot.series.map((s) =>
+                    {plot.series.map((s, sIdx) =>
                         s.pathD ? (
                             <path
                                 key={s.id}
                                 d={s.pathD}
                                 fill="none"
-                                stroke={resolveVNodeStroke(s.strokeToken)}
+                                stroke={resolveSeriesColor(
+                                    sIdx,
+                                    s.strokeToken,
+                                    CSS_VAR_SVG_PALETTE,
+                                )}
                                 stroke-width={s.strokeWidth}
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
@@ -534,12 +711,35 @@ function PureSvgPlotVNode(props: {
                         ) : null,
                     )}
 
+                    {/* Enclosed 4-sided publication frame (`Post_Processing` four_sided = True) */}
+                    <rect
+                        x={b.left}
+                        y={b.top}
+                        width={b.width}
+                        height={b.height}
+                        fill="none"
+                        stroke={CSS_VAR_SVG_PALETTE.foreground}
+                        stroke-width={1.15}
+                    />
+
                     {plot.markers.map((m) => {
                         const stroke = resolveVNodeStroke(m.strokeToken);
                         const fill = resolveVNodeStroke(m.fillToken);
                         const r = m.radiusPx;
+                        const placed = annotationLayout?.markerLabels[m.id];
                         return (
                             <g key={m.id}>
+                                {m.label && placed?.leaderTo ? (
+                                    <line
+                                        x1={m.xPx}
+                                        y1={m.yPx}
+                                        x2={placed.leaderTo.x}
+                                        y2={placed.leaderTo.y}
+                                        stroke={CSS_VAR_SVG_PALETTE.muted}
+                                        stroke-width={0.85}
+                                        stroke-dasharray="2 2"
+                                    />
+                                ) : null}
                                 {m.shape === 'diamond' ? (
                                     <polygon
                                         points={`${m.xPx},${m.yPx - r} ${m.xPx + r},${m.yPx} ${m.xPx},${m.yPx + r} ${m.xPx - r},${m.yPx}`}
@@ -567,11 +767,18 @@ function PureSvgPlotVNode(props: {
                                         stroke-width={1.5}
                                     />
                                 )}
-                                {m.label ? (
+                                {m.label && placed ? (
                                     <text
-                                        x={m.xPx + r + 3}
-                                        y={m.yPx - 3}
+                                        x={placed.x}
+                                        y={placed.y}
+                                        text-anchor={
+                                            placed.anchor === 'end' ? 'end' : undefined
+                                        }
                                         fill={CSS_VAR_SVG_PALETTE.foreground}
+                                        stroke={CSS_VAR_SVG_PALETTE.background}
+                                        stroke-width={3}
+                                        stroke-linejoin="round"
+                                        style={{ paintOrder: 'stroke fill' }}
                                         font-family={CSS_VAR_SVG_PALETTE.fontMono}
                                         font-size={10}
                                     >
@@ -582,19 +789,70 @@ function PureSvgPlotVNode(props: {
                         );
                     })}
 
+                    {/* 4-sided inward minor ticks */}
+                    {xMinor.map((xm, idx) => (
+                        <g key={`xmn-${idx}`}>
+                            <line
+                                x1={xm}
+                                y1={b.bottom}
+                                x2={xm}
+                                y2={b.bottom - 2.75}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={0.85}
+                            />
+                            <line
+                                x1={xm}
+                                y1={b.top}
+                                x2={xm}
+                                y2={b.top + 2.75}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={0.85}
+                            />
+                        </g>
+                    ))}
+                    {yMinor.map((ym, idx) => (
+                        <g key={`ymn-${idx}`}>
+                            <line
+                                x1={b.left}
+                                y1={ym}
+                                x2={b.left + 2.75}
+                                y2={ym}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={0.85}
+                            />
+                            <line
+                                x1={b.right}
+                                y1={ym}
+                                x2={b.right - 2.75}
+                                y2={ym}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={0.85}
+                            />
+                        </g>
+                    ))}
+
+                    {/* 4-sided inward major ticks + bottom/left labels */}
                     {plot.xTicks.map((t, idx) => (
                         <g key={`xt-${idx}`}>
                             <line
                                 x1={t.positionPx}
                                 y1={b.bottom}
                                 x2={t.positionPx}
-                                y2={b.bottom + 4}
+                                y2={b.bottom - 5}
                                 stroke={CSS_VAR_SVG_PALETTE.foreground}
-                                stroke-width={1}
+                                stroke-width={1.05}
+                            />
+                            <line
+                                x1={t.positionPx}
+                                y1={b.top}
+                                x2={t.positionPx}
+                                y2={b.top + 5}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={1.05}
                             />
                             <text
                                 x={t.positionPx}
-                                y={b.bottom + 17}
+                                y={b.bottom + 16}
                                 text-anchor="middle"
                                 fill={CSS_VAR_SVG_PALETTE.muted}
                                 font-family={CSS_VAR_SVG_PALETTE.fontMono}
@@ -608,15 +866,23 @@ function PureSvgPlotVNode(props: {
                     {plot.yTicks.map((t, idx) => (
                         <g key={`yt-${idx}`}>
                             <line
-                                x1={b.left - 4}
+                                x1={b.left}
                                 y1={t.positionPx}
-                                x2={b.left}
+                                x2={b.left + 5}
                                 y2={t.positionPx}
                                 stroke={CSS_VAR_SVG_PALETTE.foreground}
-                                stroke-width={1}
+                                stroke-width={1.05}
+                            />
+                            <line
+                                x1={b.right}
+                                y1={t.positionPx}
+                                x2={b.right - 5}
+                                y2={t.positionPx}
+                                stroke={CSS_VAR_SVG_PALETTE.foreground}
+                                stroke-width={1.05}
                             />
                             <text
-                                x={b.left - 8}
+                                x={b.left - 7}
                                 y={t.positionPx + 3.5}
                                 text-anchor="end"
                                 fill={CSS_VAR_SVG_PALETTE.muted}
@@ -665,24 +931,30 @@ function PureSvgPlotVNode(props: {
 export function SvgPlotCardWithLightbox(props: {
     readonly plot: SvgPlotDocument;
     readonly filenameBase: string;
+    readonly infoId?: DerivedInfoId;
     readonly subtitle?: string;
     readonly headerExtra?: ComponentChildren;
 }): JSX.Element {
-    const { plot, filenameBase, subtitle, headerExtra } = props;
+    const { plot: rawPlot, filenameBase, infoId, subtitle, headerExtra } = props;
     const locale = localeSignal.value;
-    const localizedTitle = resolveLocalizedPlotTitle(plot, locale);
+    const plot = localizeSvgPlotForLocale(rawPlot, locale);
+    const localizedTitle = resolveLocalizedPlotTitle(rawPlot, locale);
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const zoomBtnRef = useRef<HTMLButtonElement | null>(null);
     const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
     useEffect(() => {
         if (!lightboxOpen) return;
-        closeBtnRef.current?.focus({ preventScroll: true });
+        if (!isCoarseTouchDevice()) {
+            closeBtnRef.current?.focus({ preventScroll: true });
+        }
         const onKey = (ev: KeyboardEvent): void => {
             if (ev.key === 'Escape') {
                 ev.preventDefault();
                 setLightboxOpen(false);
-                zoomBtnRef.current?.focus({ preventScroll: true });
+                if (!isCoarseTouchDevice()) {
+                    zoomBtnRef.current?.focus({ preventScroll: true });
+                }
             }
         };
         window.addEventListener('keydown', onKey);
@@ -691,7 +963,9 @@ export function SvgPlotCardWithLightbox(props: {
 
     const closeLightbox = (): void => {
         setLightboxOpen(false);
-        zoomBtnRef.current?.focus({ preventScroll: true });
+        if (!isCoarseTouchDevice()) {
+            zoomBtnRef.current?.focus({ preventScroll: true });
+        }
     };
 
     return (
@@ -700,52 +974,63 @@ export function SvgPlotCardWithLightbox(props: {
                 data-svg-plot-card={filenameBase}
                 class="m-0 border border-border rounded bg-background p-3 space-y-2 min-w-0"
             >
-                <div class="flex items-start justify-between gap-2 flex-wrap">
-                    <div class="min-w-0 space-y-0.5">
-                        <figcaption class="text-xs font-semibold text-foreground break-words">
-                            {localizedTitle}
-                        </figcaption>
-                        {subtitle ? (
-                            <div class="cf-code text-[10.5px] text-text-muted break-words">
-                                {subtitle}
-                            </div>
-                        ) : null}
+                <div class="space-y-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+                            <figcaption class="text-xs font-semibold text-foreground break-words">
+                                {localizedTitle}
+                            </figcaption>
+                            {infoId !== undefined ? (
+                                <StandaloneInfoPopover
+                                    infoId={infoId}
+                                    symbolForAria={localizedTitle}
+                                />
+                            ) : null}
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            {headerExtra}
+                            <button
+                                type="button"
+                                data-plot-png={filenameBase}
+                                disabled={!plot.valid}
+                                onClick={() => {
+                                    void downloadSvgPlotAsHiDpiPng(
+                                        plot,
+                                        filenameBase,
+                                        subtitle,
+                                        localizedTitle,
+                                    );
+                                }}
+                                class={BTN_SMALL}
+                            >
+                                <Bi en="Download PNG Image" zh="下载 PNG 图像" />
+                            </button>
+                            <button
+                                type="button"
+                                data-plot-svg={filenameBase}
+                                disabled={!plot.valid}
+                                onClick={() =>
+                                    downloadSvgPlotAsVectorSvg(
+                                        plot,
+                                        filenameBase,
+                                        subtitle,
+                                        localizedTitle,
+                                    )
+                                }
+                                class={BTN_SMALL}
+                            >
+                                <Bi en="Download SVG Image" zh="下载 SVG 图像" />
+                            </button>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                        {headerExtra}
-                        <button
-                            type="button"
-                            data-plot-png={filenameBase}
-                            disabled={!plot.valid}
-                            onClick={() => {
-                                void downloadSvgPlotAsHiDpiPng(
-                                    plot,
-                                    filenameBase,
-                                    subtitle,
-                                    localizedTitle,
-                                );
-                            }}
-                            class={BTN_SMALL}
+                    {subtitle ? (
+                        <div
+                            data-chart-param-bar
+                            class="cf-code text-[10.5px] text-text-muted break-words w-full"
                         >
-                            <Bi en="Download PNG Image" zh="下载 PNG 图像" />
-                        </button>
-                        <button
-                            type="button"
-                            data-plot-svg={filenameBase}
-                            disabled={!plot.valid}
-                            onClick={() =>
-                                downloadSvgPlotAsVectorSvg(
-                                    plot,
-                                    filenameBase,
-                                    subtitle,
-                                    localizedTitle,
-                                )
-                            }
-                            class={BTN_SMALL}
-                        >
-                            <Bi en="Download SVG Image" zh="下载 SVG 图像" />
-                        </button>
-                    </div>
+                            {subtitle}
+                        </div>
+                    ) : null}
                 </div>
 
                 {plot.valid && plot.series.length > 0 ? (
@@ -794,8 +1079,16 @@ export function SvgPlotCardWithLightbox(props: {
                 <div
                     role="dialog"
                     aria-modal="true"
+                    tabIndex={-1}
                     data-lightbox-modal={filenameBase}
                     aria-label={localizedTitle}
+                    onKeyDown={(e) => {
+                        if ((e as unknown as KeyboardEvent).key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            closeLightbox();
+                        }
+                    }}
                     onClick={(e) => {
                         if (e.target === e.currentTarget) {
                             closeLightbox();
@@ -805,54 +1098,54 @@ export function SvgPlotCardWithLightbox(props: {
                     class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
                 >
                     <div class="w-full max-w-4xl border border-foreground rounded bg-background divide-y divide-border overflow-hidden min-w-0">
-                        <div class="px-4 py-2.5 bg-surface flex items-start justify-between gap-2 flex-wrap">
-                            <div class="min-w-0 space-y-0.5">
-                                <div class="cf-section-title text-foreground">{localizedTitle}</div>
-                                {subtitle ? (
-                                    <div class="cf-code text-[11px] text-text-muted break-words">
-                                        {subtitle}
-                                    </div>
-                                ) : null}
+                        <div class="px-4 py-2.5 bg-surface space-y-1 min-w-0">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <div class="cf-section-title text-foreground min-w-0">{localizedTitle}</div>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            void downloadSvgPlotAsHiDpiPng(
+                                                plot,
+                                                filenameBase,
+                                                subtitle,
+                                                localizedTitle,
+                                            );
+                                        }}
+                                        class={BTN_SMALL}
+                                    >
+                                        <Bi en="Download PNG Image" zh="下载 PNG 图像" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            downloadSvgPlotAsVectorSvg(
+                                                plot,
+                                                filenameBase,
+                                                subtitle,
+                                                localizedTitle,
+                                            )
+                                        }
+                                        class={BTN_SMALL}
+                                    >
+                                        <Bi en="Download SVG Image" zh="下载 SVG 图像" />
+                                    </button>
+                                    <button
+                                        ref={closeBtnRef}
+                                        type="button"
+                                        data-action="close-lightbox"
+                                        onClick={closeLightbox}
+                                        class="cf-btn inline-flex items-center h-7 border border-foreground rounded bg-background px-2.5 text-xs text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                                    >
+                                        <Bi en="Close (Esc)" zh="关闭 (Esc)" />
+                                    </button>
+                                </div>
                             </div>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        void downloadSvgPlotAsHiDpiPng(
-                                            plot,
-                                            filenameBase,
-                                            subtitle,
-                                            localizedTitle,
-                                        );
-                                    }}
-                                    class={BTN_SMALL}
-                                >
-                                    <Bi en="Download PNG Image" zh="下载 PNG 图像" />
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        downloadSvgPlotAsVectorSvg(
-                                            plot,
-                                            filenameBase,
-                                            subtitle,
-                                            localizedTitle,
-                                        )
-                                    }
-                                    class={BTN_SMALL}
-                                >
-                                    <Bi en="Download SVG Image" zh="下载 SVG 图像" />
-                                </button>
-                                <button
-                                    ref={closeBtnRef}
-                                    type="button"
-                                    data-action="close-lightbox"
-                                    onClick={closeLightbox}
-                                    class="cf-btn inline-flex items-center h-7 border border-foreground rounded bg-background px-2.5 text-xs text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
-                                >
-                                    <Bi en="Close (Esc)" zh="关闭 (Esc)" />
-                                </button>
-                            </div>
+                            {subtitle ? (
+                                <div class="cf-code text-[11px] text-text-muted break-words w-full">
+                                    {subtitle}
+                                </div>
+                            ) : null}
                         </div>
                         <div class="p-4 bg-background space-y-2.5">
                             {plot.valid && plot.series.length > 0 ? (
@@ -879,10 +1172,177 @@ export interface Canvas2DExportOptions {
     readonly subtitle: string;
     readonly paramSummary?: string;
     readonly showQuiver?: boolean;
+    readonly colormap?: SpinColormapMode;
+    readonly treatZeroAsActive?: boolean;
     readonly defocusSign?: 1 | -1;
     readonly tiltDeg?: number;
     readonly characteristicLength_m?: number;
     readonly periodic?: boolean;
+}
+
+const HSL_WHEEL_SECTORS_36 = computeHslColorWheelSectors(36);
+
+function buildSvgWheelSectorPath(
+    cx: number,
+    cy: number,
+    rOuter: number,
+    rInner: number,
+    startRad: number,
+    endRad: number,
+): string {
+    const f = (n: number): string => Number(n.toFixed(2)).toString();
+    const x0o = cx + rOuter * Math.cos(startRad);
+    const y0o = cy - rOuter * Math.sin(startRad);
+    const x1o = cx + rOuter * Math.cos(endRad);
+    const y1o = cy - rOuter * Math.sin(endRad);
+    const x1i = cx + rInner * Math.cos(endRad);
+    const y1i = cy - rInner * Math.sin(endRad);
+    const x0i = cx + rInner * Math.cos(startRad);
+    const y0i = cy - rInner * Math.sin(startRad);
+    return `M${f(x0o)},${f(y0o)} A${f(rOuter)},${f(rOuter)} 0 0 0 ${f(x1o)},${f(y1o)} L${f(x1i)},${f(y1i)} A${f(rInner)},${f(rInner)} 0 0 1 ${f(x0i)},${f(y0i)} Z`;
+}
+
+/**
+ * Shared Dual-Colormap Legend rendering either:
+ * 1. `mz-burd`: 5-stop `Post_Processing` `thesis_burd` Blue-White-Red `m_z in [-1, +1]` colorbar, or
+ * 2. `mumax3-hsl`: Chirality-locked 36-sector vector HSL azimuth color wheel (`+x` Red, `+y` Yellow-Green)
+ *    paired with the B/W `m_z` lightness bar (`-1` black -> `0` mid -> `+1` white).
+ */
+export function SpinColormapLegend(props: {
+    readonly colormap: SpinColormapMode;
+    readonly showDetailedCaption?: boolean;
+    readonly className?: string;
+}): JSX.Element {
+    const { colormap, showDetailedCaption = false, className } = props;
+    const isBurd = colormap === 'mz-burd';
+
+    return (
+        <div
+            data-chart-legend
+            data-active-colormap={colormap}
+            class={className ?? 'space-y-1 text-[11px] text-text-muted'}
+        >
+            <div class="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+                {!isBurd ? (
+                    <div class="inline-flex items-center gap-1 shrink-0">
+                        <svg
+                            data-hsl-colorwheel="true"
+                            viewBox="0 0 58 44"
+                            width="58"
+                            height="44"
+                            role="img"
+                            aria-label={
+                                localeSignal.value === 'zh-CN'
+                                    ? '面内 HSL 方位角色轮（+x 红，+y 黄绿，−x 青，−y 紫）'
+                                    : 'In-plane HSL azimuth color wheel (+x red, +y yellow-green, -x cyan, -y violet)'
+                            }
+                            class="block shrink-0 overflow-visible"
+                        >
+                            {HSL_WHEEL_SECTORS_36.map((sec) => (
+                                <path
+                                    key={sec.index}
+                                    d={buildSvgWheelSectorPath(
+                                        21,
+                                        25,
+                                        13.5,
+                                        4.6,
+                                        sec.startRad,
+                                        sec.endRad,
+                                    )}
+                                    fill={sec.hex}
+                                    stroke={sec.hex}
+                                    stroke-width="0.45"
+                                />
+                            ))}
+                            <circle
+                                cx="21"
+                                cy="25"
+                                r="13.5"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="0.8"
+                            />
+                            <circle
+                                cx="21"
+                                cy="25"
+                                r="4.6"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="0.7"
+                            />
+                            <text
+                                x="21"
+                                y="8.5"
+                                text-anchor="middle"
+                                fill="currentColor"
+                                font-size="8.5"
+                                class="cf-code"
+                            >
+                                +y
+                            </text>
+                            <text
+                                x="37.5"
+                                y="28"
+                                fill="currentColor"
+                                font-size="8.5"
+                                class="cf-code"
+                            >
+                                +x
+                            </text>
+                        </svg>
+                    </div>
+                ) : null}
+
+                <div class="flex-1 min-w-[9rem] flex items-center gap-2">
+                    <span class="shrink-0">
+                        <MathSym symbol="m_z" /> = {'\u2212'}1
+                    </span>
+                    <div
+                        class="flex-1 h-2.5 rounded-sm border border-border"
+                        style={{
+                            background: isBurd
+                                ? 'linear-gradient(90deg, #053061 0%, #4393c3 25%, #f7f7f7 50%, #d6604d 75%, #67001f 100%)'
+                                : 'linear-gradient(90deg, #050505 0%, #808080 50%, #fafafa 100%)',
+                        }}
+                    />
+                    <span class="cf-code shrink-0">+1</span>
+                    {!showDetailedCaption ? (
+                        <span class="shrink-0">
+                            {isBurd ? (
+                                <Bi en="(Blue-White-Red)" zh="(蓝白红发散色条)" />
+                            ) : (
+                                <>
+                                    (<Bi en="HSL wheel + B/W " zh="HSL 色轮 + " />
+                                    <MathSym symbol="m_z" />
+                                    <Bi en="" zh=" 明度" />)
+                                </>
+                            )}
+                        </span>
+                    ) : null}
+                </div>
+            </div>
+
+            {showDetailedCaption ? (
+                <div class="cf-sublabel text-foreground text-center">
+                    {isBurd ? (
+                        <RichBiProse
+                            text={biCopy(
+                                'Pure m_z Blue-White-Red diverging map (deep blue \u2212z, white 0, crimson +z) with in-plane quiver vectors',
+                                '纯 m_z 蓝白红发散色图（深蓝 \u2212z，近白 0，深红 +z）叠加面内自旋方向矢量箭头',
+                            )}
+                        />
+                    ) : (
+                        <RichBiProse
+                            text={biCopy(
+                                'MuMax3 B/W + IP HSL color wheel: hue = atan2(m_y, m_x), lightness = 0.5 + 0.5 m_z (black \u2212z, white +z)',
+                                'MuMax3 黑白明度 + 面内 HSL 方位角色轮：色相 = atan2(m_y, m_x)，明度 = 0.5 + 0.5 m_z（黑色 \u2212z，白色 +z）',
+                            )}
+                        />
+                    )}
+                </div>
+            ) : null}
+        </div>
+    );
 }
 
 export interface PhysicalScaleBarSpec {
@@ -979,9 +1439,15 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
     const palette =
         themeSignal.value === 'dark' ? PUBLICATION_DARK_SVG_PALETTE : PUBLICATION_LIGHT_SVG_PALETTE;
 
+    const spinCmap: SpinColormapMode = opts.colormap ?? 'mumax3-hsl';
     const rgba =
         opts.kind === 'spin-texture'
-            ? computeSpinTextureRgbaBuffer(opts.grid)
+            ? computeSpinTextureRgbaBuffer(opts.grid, {
+                  colormap: spinCmap,
+                  ...(opts.treatZeroAsActive !== undefined
+                      ? { treatZeroAsActive: opts.treatZeroAsActive }
+                      : {}),
+              })
             : computeFresnelLtemRgbaBuffer(opts.grid, {
                   defocusSign: opts.defocusSign ?? 1,
                   tiltDeg: opts.tiltDeg ?? 0,
@@ -1014,9 +1480,13 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
     const isZh = localeSignal.value === 'zh-CN';
     const rawLegendText =
         opts.kind === 'spin-texture'
-            ? isZh
-                ? '图例：HSL 方位角色相 = atan2(m_y, m_x)，明度 = 0.5 + 0.5 m_z（黑色 −z，白色 +z）'
-                : 'Legend: HSL azimuth hue = atan2(m_y, m_x), lightness = 0.5 + 0.5 m_z (black -z, white +z)'
+            ? spinCmap === 'mz-burd'
+                ? isZh
+                    ? '图例：纯 m_z 蓝白红发散色图（深蓝 −z，近白 0，深红 +z）叠加面内自旋方向矢量箭头'
+                    : 'Legend: Pure m_z Blue-White-Red diverging map (deep blue -z, white 0, crimson +z) with in-plane quiver vectors'
+                : isZh
+                  ? '图例：MuMax3 黑白明度 (0.5 + 0.5 m_z) + 面内 HSL 方位角色相 atan2(m_y, m_x)'
+                  : 'Legend: MuMax3 B/W lightness (0.5 + 0.5 m_z) + in-plane HSL azimuth hue = atan2(m_y, m_x)'
             : isZh
               ? `图例：薄样品 Fresnel L-TEM 有效旋度 C_eff = (\u2202_x m_y \u2212 (1/cos\u00b2\u03b2)\u2202_y m_x) \u2212 (\u2202_x m_z)tan\u03b2 (\u03b2 = ${tiltStr}, ${
                     (opts.defocusSign ?? 1) === 1 ? '过焦 +\u0394f' : '欠焦 \u2212\u0394f'
@@ -1033,7 +1503,8 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
         (paramLines.length > 0 ? 3 + paramLines.length * 14 : 0);
     const imgTop = headerHeight + 10;
     const footerTop = imgTop + imgH;
-    const svgH = footerTop + 88 + legendLines.length * 16;
+    const hasSvgHslWheel = opts.kind === 'spin-texture' && spinCmap === 'mumax3-hsl';
+    const svgH = footerTop + (hasSvgHslWheel ? 104 : 88) + legendLines.length * 16;
 
     const scaleBar = choosePhysicalScaleBar(opts.grid.Lx);
     const barPx = Number((scaleBar.fractionOfWidth * imgW).toFixed(2));
@@ -1056,8 +1527,13 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
             const w2x = Number((imgLeft + a.wing2XPx).toFixed(2));
             const w2y = Number((imgTop + a.wing2YPx).toFixed(2));
             const dAttr = `M${tx},${ty} L${px},${py} M${w1x},${w1y} L${px},${py} L${w2x},${w2y}`;
-            const isDark = a.mz < -0.15;
-            const halo = isDark ? 'rgba(0,0,0,0.68)' : 'rgba(255,255,255,0.75)';
+            const isDark = spinCmap === 'mumax3-hsl' && a.mz < -0.15;
+            const halo =
+                spinCmap === 'mz-burd'
+                    ? 'rgba(255,255,255,0.88)'
+                    : isDark
+                      ? 'rgba(0,0,0,0.68)'
+                      : 'rgba(255,255,255,0.75)';
             const ink = isDark ? '#f9fafb' : '#111827';
             arrowXmlParts.push(
                 `<path d="${dAttr}" fill="none" stroke="${halo}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
@@ -1066,14 +1542,45 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
         }
     }
 
-    const cbarLeft = marginX;
+    const cbarLeft = hasSvgHslWheel ? marginX + 68 : marginX;
     const cbarW = 200;
-    const cbarTop = footerTop + 18;
+    const cbarTop = footerTop + (hasSvgHslWheel ? 22 : 18);
     const cbarH = 10;
-    const cbarMidStop = opts.kind === 'spin-texture' ? '#dc2626' : '#808080';
+    const cbarStopsXml =
+        opts.kind === 'spin-texture' && spinCmap === 'mz-burd'
+            ? THESIS_BURD_STOPS.map(
+                  (st) => `    <stop offset="${Math.round(st.t * 100)}%" stop-color="${st.hex}"/>`,
+              )
+            : [
+                  '    <stop offset="0%" stop-color="#050505"/>',
+                  '    <stop offset="50%" stop-color="#808080"/>',
+                  '    <stop offset="100%" stop-color="#fafafa"/>',
+              ];
     const cbarLeftLbl = opts.kind === 'spin-texture' ? 'm_z = \u22121' : '\u2212\u0394I';
     const cbarMidLbl = opts.kind === 'spin-texture' ? '0' : 'I\u2080';
     const cbarRightLbl = opts.kind === 'spin-texture' ? '+1' : '+\u0394I';
+
+    const wheelXmlParts: string[] = [];
+    if (hasSvgHslWheel) {
+        const wCx = marginX + 18;
+        const wCy = footerTop + 31;
+        const wRo = 14.5;
+        const wRi = 5.0;
+        wheelXmlParts.push('<g data-svg-colorwheel="true">');
+        for (const sec of HSL_WHEEL_SECTORS_36) {
+            const dPath = buildSvgWheelSectorPath(wCx, wCy, wRo, wRi, sec.startRad, sec.endRad);
+            wheelXmlParts.push(
+                `  <path d="${dPath}" fill="${sec.hex}" stroke="${sec.hex}" stroke-width="0.45"/>`,
+            );
+        }
+        wheelXmlParts.push(
+            `  <circle cx="${wCx}" cy="${wCy}" r="${wRo}" fill="none" stroke="${palette.foreground}" stroke-width="0.85"/>`,
+            `  <circle cx="${wCx}" cy="${wCy}" r="${wRi}" fill="none" stroke="${palette.foreground}" stroke-width="0.75"/>`,
+            `  <text x="${wCx}" y="${wCy - 17}" text-anchor="middle" fill="${palette.muted}" font-family="${escapeXml(palette.fontMono)}" font-size="9.5">+y</text>`,
+            `  <text x="${wCx + 17.5}" y="${wCy + 3.5}" fill="${palette.muted}" font-family="${escapeXml(palette.fontMono)}" font-size="9.5">+x</text>`,
+            '</g>',
+        );
+    }
 
     const headerTextXml: string[] = [];
     let hy = 10;
@@ -1100,7 +1607,7 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
     }
 
     const legendTextXml: string[] = [];
-    let ly = cbarTop + 26;
+    let ly = hasSvgHslWheel ? footerTop + 54 : cbarTop + 26;
     for (const lLine of legendLines) {
         ly += 16;
         legendTextXml.push(
@@ -1116,9 +1623,7 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
         `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}">`,
         '<defs>',
         '  <linearGradient id="cf-export-cbar" x1="0%" y1="0%" x2="100%" y2="0%">',
-        '    <stop offset="0%" stop-color="#0a0a0a"/>',
-        `    <stop offset="50%" stop-color="${cbarMidStop}"/>`,
-        '    <stop offset="100%" stop-color="#f8fafc"/>',
+        ...cbarStopsXml,
         '  </linearGradient>',
         '</defs>',
         `<rect x="0" y="0" width="${svgW}" height="${svgH}" fill="${palette.background}"/>`,
@@ -1130,8 +1635,9 @@ export function download2DTextureAsHybridSvg(opts: Canvas2DExportOptions): boole
         `<rect x="${Number((barX1 - 8).toFixed(2))}" y="${barY - 18}" width="${Number((barPx + 16).toFixed(2))}" height="26" rx="3" fill="rgba(17,24,39,0.78)"/>`,
         `<line x1="${barX1}" y1="${barY}" x2="${barX2}" y2="${barY}" stroke="#f9fafb" stroke-width="2.5"/>`,
         `<text x="${Number(((barX1 + barX2) * 0.5).toFixed(2))}" y="${barY - 5}" text-anchor="middle" fill="#f9fafb" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(scaleBar.label)}</text>`,
-        // Vector Colorbar (Legend)
+        // Vector Colorbar (+ HSL Color Wheel in mumax3-hsl mode)
         '<g data-svg-legend="true">',
+        ...wheelXmlParts,
         `<rect x="${cbarLeft}" y="${cbarTop}" width="${cbarW}" height="${cbarH}" fill="url(#cf-export-cbar)" stroke="${palette.foreground}" stroke-width="0.9"/>`,
         `<text x="${cbarLeft}" y="${cbarTop + 23}" fill="${palette.muted}" font-family="${escapeXml(palette.fontMono)}" font-size="10.5">${escapeXml(cbarLeftLbl)}</text>`,
         `<text x="${cbarLeft + cbarW * 0.5}" y="${cbarTop + 23}" text-anchor="middle" fill="${palette.muted}" font-family="${escapeXml(palette.fontMono)}" font-size="10.5">${escapeXml(cbarMidLbl)}</text>`,
@@ -1160,9 +1666,16 @@ export async function download2DTextureAsHiDpiPng(
     const palette =
         themeSignal.value === 'dark' ? PUBLICATION_DARK_SVG_PALETTE : PUBLICATION_LIGHT_SVG_PALETTE;
 
+    const spinCmapPng: SpinColormapMode = opts.colormap ?? 'mumax3-hsl';
+    const hasPngHslWheel = opts.kind === 'spin-texture' && spinCmapPng === 'mumax3-hsl';
     const rgba =
         opts.kind === 'spin-texture'
-            ? computeSpinTextureRgbaBuffer(opts.grid)
+            ? computeSpinTextureRgbaBuffer(opts.grid, {
+                  colormap: spinCmapPng,
+                  ...(opts.treatZeroAsActive !== undefined
+                      ? { treatZeroAsActive: opts.treatZeroAsActive }
+                      : {}),
+              })
             : computeFresnelLtemRgbaBuffer(opts.grid, {
                   defocusSign: opts.defocusSign ?? 1,
                   tiltDeg: opts.tiltDeg ?? 0,
@@ -1201,9 +1714,13 @@ export async function download2DTextureAsHiDpiPng(
     const isZh = localeSignal.value === 'zh-CN';
     const rawLegendText =
         opts.kind === 'spin-texture'
-            ? isZh
-                ? '图例：HSL 方位角色相 = atan2(m_y, m_x)，明度 = 0.5 + 0.5 m_z（黑色 −z，白色 +z）'
-                : 'Legend: HSL azimuth hue = atan2(m_y, m_x), lightness = 0.5 + 0.5 m_z (black -z, white +z)'
+            ? spinCmapPng === 'mz-burd'
+                ? isZh
+                    ? '图例：纯 m_z 蓝白红发散色图（深蓝 −z，近白 0，深红 +z）叠加面内自旋方向矢量箭头'
+                    : 'Legend: Pure m_z Blue-White-Red diverging map (deep blue -z, white 0, crimson +z) with in-plane quiver vectors'
+                : isZh
+                  ? '图例：MuMax3 黑白明度 (0.5 + 0.5 m_z) + 面内 HSL 方位角色相 atan2(m_y, m_x)'
+                  : 'Legend: MuMax3 B/W lightness (0.5 + 0.5 m_z) + in-plane HSL azimuth hue = atan2(m_y, m_x)'
             : isZh
               ? `图例：薄样品 Fresnel L-TEM 有效旋度 C_eff = (\u2202_x m_y \u2212 (1/cos\u00b2\u03b2)\u2202_y m_x) \u2212 (\u2202_x m_z)tan\u03b2 (\u03b2 = ${tiltStr}, ${
                     (opts.defocusSign ?? 1) === 1 ? '过焦 +\u0394f' : '欠焦 \u2212\u0394f'
@@ -1220,7 +1737,7 @@ export async function download2DTextureAsHiDpiPng(
         (paramLines.length > 0 ? 6 + paramLines.length * 28 : 0);
     const padTop = headerHeight + 20;
     const footerTop = padTop + imgH;
-    const outH = footerTop + 176 + legendLines.length * 32;
+    const outH = footerTop + (hasPngHslWheel ? 204 : 176) + legendLines.length * 32;
 
     const outCanvas = document.createElement('canvas');
     outCanvas.width = outW;
@@ -1268,8 +1785,13 @@ export async function download2DTextureAsHiDpiPng(
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         for (const a of arrows) {
-            const isDark = a.mz < -0.15;
-            ctx.strokeStyle = isDark ? 'rgba(0,0,0,0.68)' : 'rgba(255,255,255,0.75)';
+            const isDark = spinCmapPng === 'mumax3-hsl' && a.mz < -0.15;
+            ctx.strokeStyle =
+                spinCmapPng === 'mz-burd'
+                    ? 'rgba(255,255,255,0.88)'
+                    : isDark
+                      ? 'rgba(0,0,0,0.68)'
+                      : 'rgba(255,255,255,0.75)';
             ctx.lineWidth = 5.2;
             ctx.beginPath();
             ctx.moveTo(padX + a.tailXPx, padTop + a.tailYPx);
@@ -1316,15 +1838,53 @@ export async function download2DTextureAsHiDpiPng(
     ctx.fillText(scaleBar.label, (barX1 + barX2) * 0.5, barY - 10);
     ctx.textAlign = 'start';
 
-    // Colorbar
-    const cbarX = marginX;
-    const cbarY = footerTop + 34;
+    // Colorbar (+ HiDPI HSL Azimuth Color Wheel in mumax3-hsl mode)
+    if (hasPngHslWheel) {
+        const wCx = marginX + 34;
+        const wCy = footerTop + 60;
+        const wRo = 27;
+        const wRi = 9.5;
+        for (const sec of HSL_WHEEL_SECTORS_36) {
+            ctx.beginPath();
+            ctx.arc(wCx, wCy, wRo, -sec.startRad, -sec.endRad, true);
+            ctx.arc(wCx, wCy, wRi, -sec.endRad, -sec.startRad, false);
+            ctx.closePath();
+            ctx.fillStyle = sec.hex;
+            ctx.fill();
+            ctx.strokeStyle = sec.hex;
+            ctx.lineWidth = 0.9;
+            ctx.stroke();
+        }
+        ctx.strokeStyle = palette.foreground;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(wCx, wCy, wRo, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(wCx, wCy, wRi, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.fillStyle = palette.muted;
+        ctx.font = '400 18px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('+y', wCx, wCy - 32);
+        ctx.textAlign = 'start';
+        ctx.fillText('+x', wCx + 33, wCy + 6);
+    }
+
+    const cbarX = hasPngHslWheel ? marginX + 128 : marginX;
+    const cbarY = footerTop + (hasPngHslWheel ? 42 : 34);
     const cbarW = 400;
     const cbarH = 20;
     const grad = ctx.createLinearGradient(cbarX, 0, cbarX + cbarW, 0);
-    grad.addColorStop(0, '#0a0a0a');
-    grad.addColorStop(0.5, opts.kind === 'spin-texture' ? '#dc2626' : '#808080');
-    grad.addColorStop(1, '#f8fafc');
+    if (opts.kind === 'spin-texture' && spinCmapPng === 'mz-burd') {
+        for (const st of THESIS_BURD_STOPS) {
+            grad.addColorStop(st.t, st.hex);
+        }
+    } else {
+        grad.addColorStop(0, '#050505');
+        grad.addColorStop(0.5, '#808080');
+        grad.addColorStop(1, '#fafafa');
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(cbarX, cbarY, cbarW, cbarH);
     ctx.strokeStyle = palette.foreground;
@@ -1342,7 +1902,7 @@ export async function download2DTextureAsHiDpiPng(
 
     ctx.fillStyle = palette.foreground;
     ctx.font = `400 22px ${palette.fontSans}`;
-    let ly = cbarY + 52;
+    let ly = hasPngHslWheel ? footerTop + 104 : cbarY + 52;
     for (const lLine of legendLines) {
         ly += 32;
         ctx.fillText(lLine, marginX, ly);
@@ -1375,31 +1935,39 @@ export function Canvas2DLightboxModal(props: {
     const { open, onClose, exportOpts } = props;
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
 
     useEffect(() => {
         if (!open) return;
-        closeBtnRef.current?.focus({ preventScroll: true });
+        if (!isCoarseTouchDevice()) {
+            closeBtnRef.current?.focus({ preventScroll: true });
+        }
         const onKey = (ev: KeyboardEvent): void => {
             if (ev.key === 'Escape') {
                 ev.preventDefault();
-                onClose();
+                onCloseRef.current();
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [open, onClose]);
+    }, [open]);
 
     useEffect(() => {
         if (!open || !canvasRef.current || !exportOpts.grid.valid) return;
         const fitted = computeFitted2DFrame(exportOpts.grid.Lx, exportOpts.grid.Ly, 480);
         if (exportOpts.kind === 'spin-texture') {
-            paintSpinTextureCanvas(
+                    paintSpinTextureCanvas(
                 canvasRef.current as unknown as CanvasElementLike,
                 exportOpts.grid,
                 {
                     cssWidth: fitted.widthPx,
                     cssHeight: fitted.heightPx,
                     showQuiver: exportOpts.showQuiver !== false,
+                    colormap: exportOpts.colormap ?? 'mumax3-hsl',
+                    ...(exportOpts.treatZeroAsActive !== undefined
+                        ? { treatZeroAsActive: exportOpts.treatZeroAsActive }
+                        : {}),
                     targetArrowsPerAxis: 18,
                 },
             );
@@ -1427,11 +1995,19 @@ export function Canvas2DLightboxModal(props: {
         <div
             role="dialog"
             aria-modal="true"
+            tabIndex={-1}
             data-lightbox-modal={exportOpts.filenameBase}
             aria-label={exportOpts.title}
+            onKeyDown={(e) => {
+                if ((e as unknown as KeyboardEvent).key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCloseRef.current();
+                }
+            }}
             onClick={(e) => {
                 if (e.target === e.currentTarget) {
-                    onClose();
+                    onCloseRef.current();
                 }
             }}
             style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
@@ -1481,58 +2057,43 @@ export function Canvas2DLightboxModal(props: {
                         ref={canvasRef}
                         class="border border-border rounded block max-w-full"
                     />
-                    {/* Visible Colorbar & Legend Inside 2D Lightbox */}
-                    <div
-                        data-chart-legend
-                        class="w-full max-w-md border border-border rounded bg-surface px-3 py-2 space-y-1.5 text-[11.5px]"
-                    >
-                        <div class="flex items-center gap-2">
-                            <span class="text-[11px] text-text-muted shrink-0">
-                                {exportOpts.kind === 'spin-texture' ? (
-                                    <>
-                                        <MathSym symbol="m_z" /> = {'\u2212'}1
-                                    </>
-                                ) : (
-                                    '\u2212\u0394I'
-                                )}
-                            </span>
-                            <div
-                                class="flex-1 h-2.5 rounded-sm border border-border"
-                                style={{
-                                    background:
-                                        exportOpts.kind === 'spin-texture'
-                                            ? 'linear-gradient(90deg, #0a0a0a 0%, #dc2626 50%, #f8fafc 100%)'
-                                            : 'linear-gradient(90deg, #0a0a0a 0%, #808080 50%, #f8fafc 100%)',
-                                }}
-                            />
-                            <span class="text-[11px] text-text-muted shrink-0">
-                                {exportOpts.kind === 'spin-texture' ? (
-                                    <>
-                                        <MathSym symbol="m_z" /> = +1
-                                    </>
-                                ) : (
-                                    '+\u0394I'
-                                )}
-                            </span>
-                        </div>
-                        <div class="cf-sublabel text-foreground text-center">
-                            {exportOpts.kind === 'spin-texture' ? (
-                                <RichBiProse
-                                    text={biCopy(
-                                        'HSL azimuth color wheel: hue = atan2(m_y, m_x), lightness = 0.5 + 0.5 m_z (black \u2212z, white +z)',
-                                        'HSL 方位角标准色轮：色相 = atan2(m_y, m_x)，明度 = 0.5 + 0.5 m_z（黑色 \u2212z，白色 +z）',
-                                    )}
+                    {/* Visible Colorbar (+ HSL Color Wheel in mumax3-hsl mode) Inside 2D Lightbox */}
+                    {exportOpts.kind === 'spin-texture' ? (
+                        <SpinColormapLegend
+                            colormap={exportOpts.colormap ?? 'mumax3-hsl'}
+                            showDetailedCaption
+                            className="w-full max-w-md border border-border rounded bg-surface px-3 py-2 space-y-1.5 text-[11.5px]"
+                        />
+                    ) : (
+                        <div
+                            data-chart-legend
+                            class="w-full max-w-md border border-border rounded bg-surface px-3 py-2 space-y-1.5 text-[11.5px]"
+                        >
+                            <div class="flex items-center gap-2">
+                                <span class="text-[11px] text-text-muted shrink-0">
+                                    {'\u2212\u0394I'}
+                                </span>
+                                <div
+                                    class="flex-1 h-2.5 rounded-sm border border-border"
+                                    style={{
+                                        background:
+                                            'linear-gradient(90deg, #0a0a0a 0%, #808080 50%, #f8fafc 100%)',
+                                    }}
                                 />
-                            ) : (
+                                <span class="text-[11px] text-text-muted shrink-0">
+                                    {'+\u0394I'}
+                                </span>
+                            </div>
+                            <div class="cf-sublabel text-foreground text-center">
                                 <RichBiProse
                                     text={biCopy(
                                         `Thin-sample Fresnel L-TEM contrast: C_eff = (\u2202_x m_y \u2212 (1/cos\u00b2\u03b2)\u2202_y m_x) \u2212 (\u2202_x m_z) tan \u03b2 (\u03b2 = ${(exportOpts.tiltDeg ?? 0) > 0 ? `+${exportOpts.tiltDeg ?? 0}` : `${exportOpts.tiltDeg ?? 0}`}\u00b0)`,
                                         `薄样品 Fresnel L-TEM 有效相位旋度：C_eff = (\u2202_x m_y \u2212 (1/cos\u00b2\u03b2)\u2202_y m_x) \u2212 (\u2202_x m_z) tan \u03b2 (\u03b2 = ${(exportOpts.tiltDeg ?? 0) > 0 ? `+${exportOpts.tiltDeg ?? 0}` : `${exportOpts.tiltDeg ?? 0}`}\u00b0)`,
                                     )}
                                 />
-                            )}
+                            </div>
                         </div>
-                    </div>
+                    )}
                     <div class="cf-sublabel text-text-muted text-center">
                         <Bi en="Grid" zh="采样网格" /> {exportOpts.grid.Nx} {'\u00d7'}{' '}
                         {exportOpts.grid.Ny} |{' '}

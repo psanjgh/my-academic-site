@@ -2,20 +2,28 @@
  * Multiscale bridging converters:
  * 1. Crystallographic unit-cell magnetization: M_s = (Z_fu * mu_fu * mu_B) / V_uc [A/m].
  * 2. Atomistic spin-lattice Hamiltonian -> continuum micromagnetic parameters
- *    (M_s, A_ex, K_u1, D) across 'square', 'cubic', 'triangular', and 'honeycomb' lattices.
+ *    (M_s, A_ex, K_u1, D) across 2D ('honeycomb', 'triangular', 'square') and
+ *    3D ('cubic', 'bcc', 'fcc', 'hexagonal') crystal lattices.
  *
  * First-principles Taylor-expansion derivation for normalized unit spins |s_i| = 1:
  *   For an isotropic lattice with nearest-neighbor coordination z, bond distance r_nn,
- *   site volume V_site = A_site * t_z, and undirected-bond energy multiplicity c_conv:
- *     - 2D lattices (sum_{j=1}^z u_{j,alpha} u_{j,beta} = (z/2) delta_{alpha,beta}):
+ *   site volume V_site, and undirected-bond energy multiplicity c_conv:
+ *     - 2D lattices (V_site = A_site * t_z, sum_{j=1}^z u_{j,alpha} u_{j,beta} = (z/2) delta_{alpha,beta}):
  *         A_ex = c_conv * (z * J * r_nn^2) / (8 * V_site)
  *         D    = c_conv * (z * d * r_nn)   / (4 * V_site)
  *       giving:
- *         * square     (z = 4, A_site = a^2):                 A_ex = c_conv * J / (2 * t_z),             D = c_conv * d / (a * t_z)
- *         * triangular (z = 6, A_site = (sqrt(3)/2) * a^2):   A_ex = c_conv * (sqrt(3)/2) * J / t_z,     D = c_conv * sqrt(3) * d / (a * t_z)
- *         * honeycomb  (z = 3, A_site = (3*sqrt(3)/4)*r_nn^2): A_ex = c_conv * J / (2 * sqrt(3) * t_z),  D = c_conv * d / (sqrt(3) * r_nn * t_z)
- *     - 3D simple cubic (z = 6, sum u_{j,alpha} u_{j,beta} = 2 delta_{alpha,beta}, V_site = a^3):
- *         * cubic:                                            A_ex = c_conv * J / (2 * a),               D = c_conv * d / a^2
+ *         * square     (z = 4, A_site = a_0^2):                  A_ex = c_conv * J / (2 * t_z),             D = c_conv * d / (a_0 * t_z)
+ *         * triangular (z = 6, A_site = (sqrt(3)/2) * a_0^2):    A_ex = c_conv * (sqrt(3)/2) * J / t_z,     D = c_conv * sqrt(3) * d / (a_0 * t_z)
+ *         * honeycomb  (z = 3, A_site = (3*sqrt(3)/4)*r_nn^2):   A_ex = c_conv * J / (2 * sqrt(3) * t_z),  D = c_conv * d / (sqrt(3) * r_nn * t_z) = c_conv * d / (a_0 * t_z)
+ *     - 3D cubic & close-packed lattices (sum_{j=1}^z (Delta r_j)_alpha (Delta r_j)_beta = (z/3) r_nn^2 delta_{alpha,beta}):
+ *         A_ex = c_conv * (z * J * r_nn^2) / (12 * V_site)
+ *         D    = c_conv * (z * d * r_nn)   / (6 * V_site)
+ *       giving (in terms of conventional Bravais lattice constant a_0):
+ *         * cubic      (z = 6,  r_nn = a_0,               V_site = a_0^3):       A_ex = c_conv * J / (2 * a_0),             D = c_conv * d / a_0^2
+ *         * bcc        (z = 8,  r_nn = (sqrt(3)/2) * a_0, V_site = a_0^3 / 2):   A_ex = c_conv * J / a_0,                   D = c_conv * (4 / sqrt(3)) * d / a_0^2
+ *         * fcc        (z = 12, r_nn = a_0 / sqrt(2),     V_site = a_0^3 / 4):   A_ex = c_conv * 2 * J / a_0,               D = c_conv * 4 * sqrt(2) * d / a_0^2
+ *         * hexagonal  (z = 12, HCP t_z = c/2, V_site = (sqrt(3)/2)*a_0^2*t_z):  A_ex = c_conv * (2 / sqrt(3)) * J / t_z,   D = c_conv * (4 / sqrt(3)) * d / (a_0 * t_z)
+ *                      (at ideal close-packed c/a = sqrt(8/3), t_z = sqrt(2/3)*a_0 => V_site = a_0^3 / sqrt(2), A_ex = c_conv * sqrt(2) * J / a_0, matching FCC at equal d_nn)
  *   Note that across every lattice and convention, Q_sp = |D| / (2 * A_ex) = |d| / (J * r_nn).
  */
 
@@ -29,6 +37,7 @@ import {
     type AtomisticConvention,
     type AtomisticInput,
     type AtomisticOutput,
+    type LatticeLengthMode,
     type QuantityResult,
     type UnitCellMagnetizationInput,
 } from './types.ts';
@@ -100,10 +109,20 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
     const convMeta = resolveConventionMetadata(input.convention);
     const d_J = input.d_J ?? 0;
     const k_u_J = input.k_u_J ?? 0;
-    const honeycombMode = input.honeycombLengthMode ?? 'bond';
+    const resolvedLengthMode: LatticeLengthMode =
+        input.lengthMode ??
+        input.honeycombLengthMode ??
+        (input.lattice === 'honeycomb' ? 'bond' : 'lattice');
 
-    const needsLayerThickness = input.lattice !== 'cubic';
-    const tzValid = needsLayerThickness ? isPositiveFinite(input.t_z) : true;
+    const is2dLayered =
+        input.lattice === 'square' ||
+        input.lattice === 'triangular' ||
+        input.lattice === 'honeycomb';
+    const tzValid = is2dLayered
+        ? isPositiveFinite(input.t_z)
+        : input.lattice === 'hexagonal' && input.t_z !== undefined
+          ? isPositiveFinite(input.t_z)
+          : true;
 
     if (
         convMeta === null ||
@@ -113,10 +132,10 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
         !isNonNegativeFinite(input.mu_s_bohr) ||
         !isPositiveFinite(input.a) ||
         !tzValid ||
-        (honeycombMode !== 'bond' && honeycombMode !== 'lattice')
+        (resolvedLengthMode !== 'bond' && resolvedLengthMode !== 'lattice')
     ) {
         const reason =
-            'Valid lattice, convention, finite J_J / d_J / k_u_J, mu_s_bohr >= 0, a > 0, and t_z > 0 (for 2D layered lattices) are required';
+            'Valid lattice, convention, finite J_J / d_J / k_u_J, mu_s_bohr >= 0, a > 0, and t_z > 0 (for 2D layered lattices or explicit HCP spacing) are required';
         const err = invalidResult(reason);
         return {
             valid: false,
@@ -125,6 +144,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
             bondMultiplicity: convMeta?.bondMultiplicity ?? 1,
             hamiltonianEquation: convMeta?.equation ?? '',
             coordinationNumber: 0,
+            a_0: err,
             r_nn: err,
             V_site: err,
             M_s: err,
@@ -136,6 +156,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
 
     const cConv = convMeta.bondMultiplicity;
     const { J_J, mu_s_bohr, a } = input;
+    const SQRT2 = Math.SQRT2;
     const SQRT3 = Math.sqrt(3);
 
     const eval2dVolume = (areaPrefactor: number, r: number, tz: number): number => {
@@ -157,7 +178,27 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
         return (prefactorD * (d_J / r)) / tz;
     };
 
+    const eval3dCubeVolume = (volPrefactor: number, len: number): number => {
+        const len2 = len * len;
+        if (Number.isFinite(len2) && len2 >= DBL_MIN_NORMAL) {
+            return volPrefactor * len2 * len;
+        }
+        return (volPrefactor * len) * len * len;
+    };
+
+    const eval3dDmi = (prefactorD: number, len: number): number => {
+        if (d_J === 0) {
+            return 0;
+        }
+        const len2 = len * len;
+        if (Number.isFinite(len2) && len2 >= DBL_MIN_NORMAL) {
+            return (prefactorD * d_J) / len2;
+        }
+        return (prefactorD * (d_J / len)) / len;
+    };
+
     let z: number;
+    let a_0: number;
     let r_nn: number;
     let V_site: number;
     let A_ex_val: number;
@@ -167,39 +208,69 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
         case 'square': {
             const tz = input.t_z!;
             z = 4;
+            a_0 = a;
             r_nn = a;
-            V_site = eval2dVolume(1, a, tz);
+            V_site = eval2dVolume(1, a_0, tz);
             A_ex_val = (0.5 * cConv) * (J_J / tz);
-            D_val = eval2dDmi(cConv, a, tz);
+            D_val = eval2dDmi(cConv, a_0, tz);
             break;
         }
         case 'cubic': {
             z = 6;
+            a_0 = a;
             r_nn = a;
-            const a2 = a * a;
-            V_site = a2 * a;
-            A_ex_val = (0.5 * cConv) * (J_J / a);
-            D_val =
-                d_J === 0
-                    ? 0
-                    : Number.isFinite(a2) && a2 >= DBL_MIN_NORMAL
-                      ? (cConv * d_J) / a2
-                      : (cConv * (d_J / a)) / a;
+            V_site = eval3dCubeVolume(1, a_0);
+            A_ex_val = (0.5 * cConv) * (J_J / a_0);
+            D_val = eval3dDmi(cConv, a_0);
+            break;
+        }
+        case 'bcc': {
+            // 2 magnetic sites per conventional a_0^3 cube, z = 8 body-diagonal bonds of length r_nn = (sqrt(3)/2)*a_0
+            z = 8;
+            a_0 = resolvedLengthMode === 'lattice' ? a : (2 / SQRT3) * a;
+            r_nn = resolvedLengthMode === 'lattice' ? (0.5 * SQRT3) * a : a;
+            V_site = eval3dCubeVolume(0.5, a_0);
+            A_ex_val = cConv * (J_J / a_0);
+            D_val = eval3dDmi((4 / SQRT3) * cConv, a_0);
+            break;
+        }
+        case 'fcc': {
+            // 4 magnetic sites per conventional a_0^3 cube, z = 12 face-diagonal bonds of length r_nn = a_0 / sqrt(2)
+            z = 12;
+            a_0 = resolvedLengthMode === 'lattice' ? a : SQRT2 * a;
+            r_nn = resolvedLengthMode === 'lattice' ? a / SQRT2 : a;
+            V_site = eval3dCubeVolume(0.25, a_0);
+            A_ex_val = (2 * cConv) * (J_J / a_0);
+            D_val = eval3dDmi(4 * SQRT2 * cConv, a_0);
+            break;
+        }
+        case 'hexagonal': {
+            // 3D HCP (2 sites per hexagonal cell with basal constant a_0 = d_nn_basal and monolayer spacing t_z = c/2;
+            // defaults to ideal close-packed t_z = sqrt(2/3) * a_0 when t_z is omitted)
+            z = 12;
+            a_0 = a;
+            r_nn = a;
+            const tz = input.t_z !== undefined ? input.t_z : (SQRT2 / SQRT3) * a_0;
+            V_site = eval2dVolume(0.5 * SQRT3, a_0, tz);
+            A_ex_val = ((2 / SQRT3) * cConv) * (J_J / tz);
+            D_val = eval2dDmi((4 / SQRT3) * cConv, a_0, tz);
             break;
         }
         case 'triangular': {
             const tz = input.t_z!;
             z = 6;
+            a_0 = a;
             r_nn = a;
-            V_site = eval2dVolume(0.5 * SQRT3, a, tz);
+            V_site = eval2dVolume(0.5 * SQRT3, a_0, tz);
             A_ex_val = (0.5 * cConv * SQRT3) * (J_J / tz);
-            D_val = eval2dDmi(cConv * SQRT3, a, tz);
+            D_val = eval2dDmi(cConv * SQRT3, a_0, tz);
             break;
         }
         case 'honeycomb': {
             const tz = input.t_z!;
             z = 3;
-            r_nn = honeycombMode === 'lattice' ? a / SQRT3 : a;
+            a_0 = resolvedLengthMode === 'lattice' ? a : SQRT3 * a;
+            r_nn = resolvedLengthMode === 'lattice' ? a / SQRT3 : a;
             // Primitive honeycomb unit cell contains 2 magnetic sites of total area (3*sqrt(3)/2)*r_nn^2,
             // so area per magnetic site is A_site = (3*sqrt(3)/4) * r_nn^2.
             V_site = eval2dVolume((3 * SQRT3) / 4, r_nn, tz);
@@ -217,6 +288,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
                 bondMultiplicity: cConv,
                 hamiltonianEquation: convMeta.equation,
                 coordinationNumber: 0,
+                a_0: err,
                 r_nn: err,
                 V_site: err,
                 M_s: err,
@@ -227,7 +299,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
         }
     }
 
-    if (!isPositiveFinite(r_nn) || !isPositiveFinite(V_site)) {
+    if (!isPositiveFinite(a_0) || !isPositiveFinite(r_nn) || !isPositiveFinite(V_site)) {
         const err = invalidResult('Computed site volume V_site overflowed or underflowed IEEE-754 precision');
         return {
             valid: false,
@@ -236,6 +308,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
             bondMultiplicity: cConv,
             hamiltonianEquation: convMeta.equation,
             coordinationNumber: z,
+            a_0: err,
             r_nn: err,
             V_site: err,
             M_s: err,
@@ -267,6 +340,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
             bondMultiplicity: cConv,
             hamiltonianEquation: convMeta.equation,
             coordinationNumber: z,
+            a_0: err,
             r_nn: err,
             V_site: err,
             M_s: err,
@@ -283,6 +357,7 @@ export function convertAtomisticToContinuum(input: AtomisticInput): AtomisticOut
         bondMultiplicity: cConv,
         hamiltonianEquation: convMeta.equation,
         coordinationNumber: z,
+        a_0: okResult(a_0),
         r_nn: okResult(r_nn),
         V_site: okResult(V_site),
         M_s: okResult(M_s_val),

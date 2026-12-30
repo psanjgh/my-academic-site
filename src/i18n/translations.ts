@@ -11,4 +11,5 @@ export const UI = {
   "nav.teaching": { en: "Teaching", zh: "教学" },
   "nav.projects": { en: "Code", zh: "代码" },
   "nav.cv": { en: "CV", zh: "简历" },
+  "nav.calculator": { en: "Micromag Calc", zh: "微磁计算器" },
 } as const;

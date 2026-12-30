@@ -11,6 +11,10 @@
 
 import { Fragment, type ComponentChildren, type JSX } from 'preact';
 import { tokenizeUnitDisplay } from '../../../utils/calculator/bi.ts';
+import {
+    formatDisplayNumber,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
 import type {
     BilingualCopy,
     CalculatorFieldKey,
@@ -114,6 +118,7 @@ export type DerivedInfoId =
     | 'in_Ly'
     | 'in_Lz'
     | 'in_theta_B_deg'
+    | 'in_phi_B_deg'
     | 'in_Nx'
     | 'in_Ny'
     | 'in_Nz'
@@ -185,7 +190,46 @@ export type DerivedInfoId =
     | 'in_fmr_geom'
     | 'in_n_surf'
     | 'in_atom_conv'
-    | 'in_sq_source';
+    | 'in_atom_conv_double'
+    | 'in_len_mode'
+    | 'in_sq_source'
+    | 'in_lattice_geom'
+    | 'in_topo_state'
+    | 'in_torque_sot'
+    | 'in_torque_mtj'
+    | 'in_torque_zl'
+    | 'in_torque_ot'
+    // Orbital Torque (OT) Inputs & Outputs
+    | 'in_theta_OH'
+    | 'in_T_int'
+    | 'in_eta_LS'
+    | 'xi_OT'
+    | 'B_DL_OT'
+    | 'B_FL_OT'
+    // Stage 5-R1: Thiele Skyrmion Hall Angle, MTJ Slonczewski STT, Exchange CFL, Thermal Stability & OVF Formats
+    | 'theta_SkH_SOT'
+    | 'theta_SkH_STT'
+    | 'D_xx_Thiele'
+    | 'in_mtj_lambda'
+    | 'in_mtj_eps_prime'
+    | 'B_DL_MTJ'
+    | 'dt_CFL'
+    | 'Delta_stability'
+    | 'tau_Arrhenius'
+    | 'ovf_fmt_ovf2_bin'
+    | 'ovf_fmt_ovf1_bin'
+    | 'ovf_fmt_ovf2_txt'
+    | 'ovf_fmt_vtk'
+    | 'ovf_fmt_vti'
+    // OVF Storage & 1D / Skyrmion Chart Reading Guides
+    | 'ovf_size'
+    | 'chart_domain_wall'
+    | 'chart_kittel_fmr'
+    | 'chart_stoner_wohlfarth'
+    | 'chart_callen_callen'
+    | 'chart_sw_astroid'
+    | 'chart_skyrmion_energy'
+    | 'chart_skyrmion_radial';
 
 export const FIELD_KEY_TO_INFO_ID: Readonly<Record<CalculatorFieldKey, DerivedInfoId>> =
     Object.freeze({
@@ -203,6 +247,7 @@ export const FIELD_KEY_TO_INFO_ID: Readonly<Record<CalculatorFieldKey, DerivedIn
         Ly: 'in_Ly',
         Lz: 'in_Lz',
         theta_B_deg: 'in_theta_B_deg',
+        phi_B_deg: 'in_phi_B_deg',
         Nx: 'in_Nx',
         Ny: 'in_Ny',
         Nz: 'in_Nz',
@@ -717,6 +762,20 @@ export function MathSym(props: {
                 <span class={cls}>
                     <var class="cf-math-base">K</var>
                     <sub class="cf-math-sub">d</sub>
+                </span>
+            );
+        case 'rho_XRD':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03c1'}</var>
+                    <sub class="cf-math-sub">XRD</sub>
+                </span>
+            );
+        case 'rho_exp':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03c1'}</var>
+                    <sub class="cf-math-sub">exp</sub>
                 </span>
             );
         case 'kappa':
@@ -1476,6 +1535,193 @@ export function MathSym(props: {
                     <sub class="cf-math-sub">2</sub>
                 </span>
             );
+        case 'phi_B':
+        case 'phi_B_deg':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03c6'}</var>
+                    <sub class="cf-math-sub">B</sub>
+                </span>
+            );
+        case 'a_0':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">a</var>
+                    <sub class="cf-math-sub">0</sub>
+                </span>
+            );
+        case 'd_nn':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">d</var>
+                    <sub class="cf-math-sub">nn</sub>
+                </span>
+            );
+        case 'r_nn':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">r</var>
+                    <sub class="cf-math-sub">nn</sub>
+                </span>
+            );
+        case 'm_r':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">m</var>
+                    <sub class="cf-math-sub">r</sub>
+                </span>
+            );
+        case 'm_phi':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">m</var>
+                    <sub class="cf-math-sub">{'\u03c6'}</sub>
+                </span>
+            );
+        case 'm_ip':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">m</var>
+                    <sub class="cf-math-sub">ip</sub>
+                </span>
+            );
+        case 'theta_OH':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b8'}</var>
+                    <sub class="cf-math-sub">OH</sub>
+                </span>
+            );
+        case 'T_int':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">T</var>
+                    <sub class="cf-math-sub">int</sub>
+                </span>
+            );
+        case 'eta_LS':
+            return (
+                <span class="cf-math-var">
+                    <var class="cf-math-base">{'\u03b7'}</var>
+                    <sub class="cf-math-sub">L-S</sub>
+                </span>
+            );
+        case 'eta_FL_OT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b7'}</var>
+                    <sub class="cf-math-sub">FL,OT</sub>
+                </span>
+            );
+        case 'xi_OT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03be'}</var>
+                    <sub class="cf-math-sub">OT</sub>
+                </span>
+            );
+        case 'B_DL_OT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">B</var>
+                    <sub class="cf-math-sub">DL</sub>
+                    <sup class="cf-math-sup">OT</sup>
+                </span>
+            );
+        case 'B_FL_OT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">B</var>
+                    <sub class="cf-math-sub">FL</sub>
+                    <sup class="cf-math-sup">OT</sup>
+                </span>
+            );
+        case 'theta_SkH':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b8'}</var>
+                    <sub class="cf-math-sub">SkH</sub>
+                </span>
+            );
+        case 'theta_SkH_SOT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b8'}</var>
+                    <sub class="cf-math-sub">SkH</sub>
+                    <sup class="cf-math-sup">SOT</sup>
+                </span>
+            );
+        case 'theta_SkH_STT':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b8'}</var>
+                    <sub class="cf-math-sub">SkH</sub>
+                    <sup class="cf-math-sup">STT</sup>
+                </span>
+            );
+        case 'D_xx':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">D</var>
+                    <sub class="cf-math-sub">xx</sub>
+                </span>
+            );
+        case 'dt_CFL':
+            return (
+                <span class={cls}>
+                    <span class="cf-math-roman">{'\u0394'}</span>
+                    <var class="cf-math-base">t</var>
+                    <sub class="cf-math-sub">CFL</sub>
+                </span>
+            );
+        case 'B_ex_max':
+        case 'B_ex,max':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">B</var>
+                    <sub class="cf-math-sub">ex,max</sub>
+                </span>
+            );
+        case 'tau_0':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03c4'}</var>
+                    <sub class="cf-math-sub">0</sub>
+                </span>
+            );
+        case 'tau_ret':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03c4'}</var>
+                </span>
+            );
+        case 'Delta_stab':
+            return (
+                <span class={cls}>
+                    <span class="cf-math-roman">{'\u0394'}</span>
+                </span>
+            );
+        case 'Lambda':
+            return (
+                <span class={cls}>
+                    <span class="cf-math-roman">{'\u039b'}</span>
+                </span>
+            );
+        case 'eps_prime':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">{'\u03b5'}</var>
+                    <span class="cf-math-roman">{'\u2032'}</span>
+                </span>
+            );
+        case 'B_DL_MTJ':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">B</var>
+                    <sub class="cf-math-sub">DL</sub>
+                    <sup class="cf-math-sup">MTJ</sup>
+                </span>
+            );
         default: {
             const usIdx = s.indexOf('_');
             if (usIdx > 0 && usIdx < s.length - 1) {
@@ -1563,8 +1809,9 @@ export function ChemUnit(props: {
 }
 
 /**
- * Copyable SI equivalence preview (`= 1.50 × 10⁻¹¹ J/m`) in weight-400 JetBrains Mono.
- * Omits unit suffix completely on dimensionless quantities.
+ * Copyable SI equivalence preview (`= 3.76e5 A/m`, `= 1.5e-11 J/m`, `= 300 K`) in weight-400 JetBrains Mono.
+ * Enforces uniform `e`-notation without `e0` (and plain decimal for Kelvin temperature `K`),
+ * omitting unit suffix completely on dimensionless quantities.
  */
 export function SiPreview(props: {
     readonly preview: StructuredSiPreview | null;
@@ -1575,32 +1822,19 @@ export function SiPreview(props: {
     const cls = props.className ? `cf-code ${props.className}` : 'cf-code';
     const hasUnit = Boolean(p.siUnit && p.siUnit !== '1');
 
-    if (p.useScientific) {
-        const parsedMantissa = Number(p.mantissa);
-        const visualMantissa =
-            Number.isFinite(parsedMantissa) && p.mantissa.replace(/^-/, '').length > 7
-                ? Number(parsedMantissa.toPrecision(5)).toString()
-                : p.mantissa;
-        return (
-            <span class={cls}>
-                {'= '}
-                {visualMantissa}
-                {' \u00d7 10'}
-                <sup>{String(p.exponent)}</sup>
-                {hasUnit ? (
-                    <>
-                        {' '}
-                        <ChemUnit unit={p.siUnit} parts={p.siUnitParts} />
-                    </>
-                ) : null}
-            </span>
-        );
-    }
+    const numText =
+        p.siUnit === 'K'
+            ? formatDisplayNumber(p.siValue)
+            : p.siValue === 0
+              ? '0'
+              : p.mantissa.replace(/^-/, '').length > 6
+                ? formatSiScientificNumber(p.siValue, 5)
+                : p.scientificText;
 
     return (
         <span class={cls}>
             {'= '}
-            {p.copyText}
+            {numText}
             {hasUnit ? (
                 <>
                     {' '}
@@ -1632,7 +1866,11 @@ const CODE_TOKENS = new Set<string>([
     'MaxErr',
     'Temp',
     'ThermSeed',
+    'SetSolver(-1)',
+    'SetSolver(1)',
     'SetSolver(2)',
+    'SetSolver(3)',
+    'SetSolver(4)',
     'SetSolver(5)',
     'SetSolver(6)',
     'SetSolver',
@@ -1642,7 +1880,15 @@ const CODE_TOKENS = new Set<string>([
     'SetPBC',
     'TableAutoSave(dt_samp)',
     'TableAutoSave',
+    'AutoSave',
     'AddFieldTerm',
+    'RemoveCustomFields()',
+    'RemoveCustomFields',
+    'ConstVector',
+    'Cross',
+    'Mul',
+    'Add',
+    'Const',
     'DefRegion',
     'SetRegion',
     'ext_makegrains',
@@ -1658,15 +1904,30 @@ const CODE_TOKENS = new Set<string>([
     'DisableSlonczewskiTorque',
     'EnableDemag',
     'EdgeSmooth',
+    'OutputFormat',
     'OVF1_TEXT',
+    'OVF1_BINARY',
+    'OVF2_TEXT',
     'OVF2_BINARY',
+    'STRUCTURED_POINTS',
+    'ImageData',
+    'p_OT',
+    'B_OT_DL',
+    'B_OT_FL',
     'table.txt',
     'relax()',
+    'minimize()',
     'cuda/zhangli2.cu',
     'cuda/slonczewski2.cu',
     'cuda/dmi.cu',
     'engine/exchange.go',
     'engine/regions.go',
+    'engine/temperature.go',
+    'engine/rk56.go',
+    'engine/rk45dp.go',
+    'engine/rk23.go',
+    'engine/heun.go',
+    'engine/euler.go',
 ]);
 
 const MATH_TOKEN_TO_SYMBOL: Readonly<Record<string, string>> = Object.freeze({
@@ -1763,6 +2024,10 @@ const MATH_TOKEN_TO_SYMBOL: Readonly<Record<string, string>> = Object.freeze({
     V_site: 'V_site',
     V_uc: 'V_uc',
     Z_fu: 'Z_fu',
+    rho_XRD: 'rho_XRD',
+    '\u03c1_XRD': 'rho_XRD',
+    rho_exp: 'rho_exp',
+    '\u03c1_exp': 'rho_exp',
     t_FM: 't_FM',
     t_SRT: 't_SRT',
     t_eff: 't_eff',
@@ -1777,8 +2042,54 @@ const MATH_TOKEN_TO_SYMBOL: Readonly<Record<string, string>> = Object.freeze({
     theta_B_deg: 'theta_B',
     theta_B: 'theta_B',
     '\u03b8_B': 'theta_B',
+    phi_B_deg: 'phi_B',
+    phi_B: 'phi_B',
+    '\u03c6_B': 'phi_B',
     theta_SH: 'theta_SH',
     '\u03b8_SH': 'theta_SH',
+    theta_OH: 'theta_OH',
+    '\u03b8_OH': 'theta_OH',
+    T_int: 'T_int',
+    eta_LS: 'eta_LS',
+    '\u03b7_LS': 'eta_LS',
+    eta_FL_OT: 'eta_FL_OT',
+    xi_OT: 'xi_OT',
+    '\u03be_OT': 'xi_OT',
+    '\u03be_DL,tot': 'xi_DL',
+    '\u03be_DL': 'xi_DL',
+    xi_DL: 'xi_DL',
+    B_DL_OT: 'B_DL_OT',
+    B_FL_OT: 'B_FL_OT',
+    B_DL_MTJ: 'B_DL_MTJ',
+    theta_SkH: 'theta_SkH',
+    '\u03b8_SkH': 'theta_SkH',
+    theta_SkH_SOT: 'theta_SkH_SOT',
+    theta_SkH_STT: 'theta_SkH_STT',
+    D_xx: 'D_xx',
+    I_SOT: 'I_SOT',
+    v_SOT: 'v_SOT',
+    v_STT: 'v_STT',
+    G_gyro: 'G_gyro',
+    dt_CFL: 'dt_CFL',
+    '\u0394t_CFL': 'dt_CFL',
+    'B_ex,max': 'B_ex,max',
+    B_ex_max: 'B_ex,max',
+    f_ex: 'f_ex',
+    tau_0: 'tau_0',
+    '\u03c4_0': 'tau_0',
+    E_b: 'E_b',
+    J_z: 'J_z',
+    J_c0: 'J_c0',
+    T_L: 'T_L',
+    B_x: 'B_x',
+    B_y: 'B_y',
+    a_0: 'a_0',
+    d_nn: 'd_nn',
+    r_nn: 'r_nn',
+    m_r: 'm_r',
+    m_phi: 'm_phi',
+    'm_\u03c6': 'm_phi',
+    m_ip: 'm_ip',
     eta_FL: 'eta_FL',
     '\u03b7_FL': 'eta_FL',
     helicity_deg: 'gamma_h',
@@ -1807,6 +2118,14 @@ const MATH_TOKEN_TO_SYMBOL: Readonly<Record<string, string>> = Object.freeze({
     E_tot: 'E_tot',
     E_0: 'E_0',
     E_anis: 'E_anis',
+    E_FM: 'E_FM',
+    E_AFM: 'E_AFM',
+    F_SOT: 'F_SOT',
+    s_pos: 's_pos',
+    N_i: 'N_i',
+    K_0: 'K_0',
+    A_0: 'A_0',
+    M_0: 'M_0',
     S_z: 'S_z',
     S_i: 'S_i',
     S_j: 'S_j',

@@ -2,7 +2,7 @@
   "name": "academic-portfolio-astro",
   "private": true,
   "type": "module",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Personal academic portfolio and research website of PeiYu Cai, built with Astro 7 and Tailwind CSS v4.",
   "author": "PeiYu Cai",
   "license": "SEE LICENSE IN LICENSE",

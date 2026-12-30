@@ -160,10 +160,11 @@ const UNIT_REGISTRY: readonly UnitScaleEntry[] = Object.freeze([
 
     // Current density (SI: A/m^2)
     { canonical: 'A/m^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['A/m^2'], powerOf10: 0 },
-    { canonical: 'GA/m^2', category: 'current-density', toSiFactor: 1e9, powerOf10: 9 },
-    { canonical: 'TA/m^2', category: 'current-density', toSiFactor: 1e12, powerOf10: 12 },
     { canonical: 'A/cm^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['A/cm^2'], powerOf10: 4 },
+    { canonical: 'kA/cm^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['kA/cm^2'], powerOf10: 7 },
+    { canonical: 'GA/m^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['GA/m^2'], powerOf10: 9 },
     { canonical: 'MA/cm^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['MA/cm^2'], powerOf10: 10 },
+    { canonical: 'TA/m^2', category: 'current-density', toSiFactor: CURRENT_DENSITY_TO_SI['TA/m^2'], powerOf10: 12 },
 
     // Length (SI: m)
     { canonical: 'm', category: 'length', toSiFactor: 1, powerOf10: 0 },
@@ -289,6 +290,10 @@ const UNIT_ALIAS_MAP: Readonly<Record<string, string>> = Object.freeze({
     'A/cm2': 'A/cm^2',
     'A*cm^-2': 'A/cm^2',
     'A*cm-2': 'A/cm^2',
+    'kA/cm^2': 'kA/cm^2',
+    'kA/cm2': 'kA/cm^2',
+    'kA*cm^-2': 'kA/cm^2',
+    'kA*cm-2': 'kA/cm^2',
     'MA/cm^2': 'MA/cm^2',
     'MA/cm2': 'MA/cm^2',
     'MA*cm^-2': 'MA/cm^2',
@@ -383,7 +388,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
         },
         D_ind: {
             key: 'D_ind',
-            label: biCopy('Interfacial DMI', '界面 DMI 常数'),
+            label: biCopy('Interfacial DMI (N\u00e9el)', '界面 DMI 常数 (N\u00e9el)'),
             symbolAscii: 'D_ind',
             category: 'surface-energy',
             engineeringUnit: 'mJ/m^2',
@@ -394,7 +399,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
         },
         D_bulk: {
             key: 'D_bulk',
-            label: biCopy('Bulk DMI', '体相 DMI 常数'),
+            label: biCopy('Bulk DMI (Bloch)', '体相 DMI 常数 (Bloch)'),
             symbolAscii: 'D_bulk',
             category: 'surface-energy',
             engineeringUnit: 'mJ/m^2',
@@ -449,12 +454,12 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
         },
         t: {
             key: 't',
-            label: biCopy('Film Thickness', '薄膜或薄片厚度'),
+            label: biCopy('Film Thickness', '薄膜厚度'),
             symbolAscii: 't',
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'angstrom', 'um', 'mm', 'm'],
+            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -465,7 +470,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'mm', 'm'],
+            supportedUnits: ['nm', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -476,7 +481,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'mm', 'm'],
+            supportedUnits: ['nm', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -487,14 +492,25 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'mm', 'm'],
+            supportedUnits: ['nm', 'um', 'm'],
             domain: 'positive',
             signed: false,
         },
         theta_B_deg: {
             key: 'theta_B_deg',
-            label: biCopy('Field Polar Angle', '外场极角'),
+            label: biCopy('External Field Polar Angle', '外加磁场极角'),
             symbolAscii: 'theta_B',
+            category: 'angle-deg',
+            engineeringUnit: 'deg',
+            siUnit: 'deg',
+            supportedUnits: ['deg', 'rad'],
+            domain: 'finite',
+            signed: true,
+        },
+        phi_B_deg: {
+            key: 'phi_B_deg',
+            label: biCopy('External Field Azimuth Angle', '外加磁场方位角'),
+            symbolAscii: 'phi_B',
             category: 'angle-deg',
             engineeringUnit: 'deg',
             siUnit: 'deg',
@@ -542,7 +558,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
+            supportedUnits: ['nm', 'angstrom', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -553,7 +569,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
+            supportedUnits: ['nm', 'angstrom', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -564,7 +580,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'angstrom', 'um', 'm'],
+            supportedUnits: ['nm', 'angstrom', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -608,7 +624,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'field',
             engineeringUnit: 'mT',
             siUnit: 'T',
-            supportedUnits: ['mT', 'uT', 'Oe', 'kOe', 'T'],
+            supportedUnits: ['mT', 'Oe', 'kOe', 'T'],
             domain: 'finite',
             signed: true,
         },
@@ -716,9 +732,9 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             label: biCopy('Charge Current Density', '电荷电流密度'),
             symbolAscii: 'J',
             category: 'current-density',
-            engineeringUnit: 'MA/cm^2',
+            engineeringUnit: 'A/m^2',
             siUnit: 'A/m^2',
-            supportedUnits: ['MA/cm^2', 'GA/m^2', 'TA/m^2', 'A/cm^2', 'A/m^2'],
+            supportedUnits: ['A/cm^2', 'MA/cm^2', 'A/m^2'],
             domain: 'finite',
             signed: true,
         },
@@ -729,7 +745,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'length',
             engineeringUnit: 'nm',
             siUnit: 'm',
-            supportedUnits: ['nm', 'um', 'm'],
+            supportedUnits: ['nm', 'angstrom', 'm'],
             domain: 'positive',
             signed: false,
         },
@@ -773,7 +789,7 @@ export const CALCULATOR_FIELD_SPECS: Readonly<Record<CalculatorFieldKey, Calcula
             category: 'time',
             engineeringUnit: 'fs',
             siUnit: 's',
-            supportedUnits: ['fs', 'ps', 'ns', 's'],
+            supportedUnits: ['fs', 'ps', 's'],
             domain: 'positive',
             signed: false,
         },
@@ -1008,9 +1024,11 @@ export function formatDisplayNumber(value: number, significantDigits: number = 1
 }
 
 /**
- * Formats any finite numeric value in canonical SI scientific notation (`mantissa` + `e` + `exponent`,
- * e.g. `5.8e5`, `1.5e-11`, `7.2882e-1`, `3.7849e0`) while keeping exact zero (`0` and `-0`) as `'0'`.
- * Eliminates mixed decimal/exponential SI displays (`211366.353734` next to `5.04804349433e-9`).
+ * Formats any finite numeric value in clean SI notation:
+ * - Returns `'0'` for exact zero (`0` and `-0`).
+ * - Omits redundant `'e0'` when base-10 exponent is `0` (`|x| in [1, 10)` -> e.g. `3.7849`, `1.0573`, `2.0298`).
+ * - Uses canonical scientific notation (`mantissa` + `e` + `exponent`, e.g. `5.8e5`, `1.5e-11`, `7.2882e-1`)
+ *   for all non-zero exponents (`exponent !== 0`).
  */
 export function formatSiScientificNumber(
     value: number,
@@ -1029,8 +1047,36 @@ export function formatSiScientificNumber(
     const trimmedMantissa = (rawMantissa ?? '0')
         .replace(/(\.\d*?[1-9])0+$/, '$1')
         .replace(/\.0+$/, '');
-    const normalizedExp = (rawExp ?? '0').replace(/^\+/, '');
-    return `${trimmedMantissa}e${normalizedExp}`;
+    const expNum = Number(rawExp ?? '0');
+    if (expNum === 0) {
+        return trimmedMantissa;
+    }
+    return `${trimmedMantissa}e${expNum}`;
+}
+
+/**
+ * Formats a positive value given by its base-10 logarithm `log10(x)` into clean `e`-notation
+ * without overflowing IEEE-754 `float64` (`|log10(x)| > 308`, e.g. Néel-Arrhenius retention
+ * lifetimes `tau = tau_0 * exp(Delta)` for `Delta > 709`) and without emitting `'e0'`.
+ */
+export function formatLog10AsSiScientific(
+    log10Value: number,
+    significantDigits: number = 4,
+): string {
+    if (!Number.isFinite(log10Value)) {
+        return '';
+    }
+    const digits = Math.min(12, Math.max(1, Math.trunc(significantDigits)));
+    let exp = Math.floor(log10Value);
+    const frac = log10Value - exp;
+    const rawMant = Math.pow(10, frac);
+    let roundedMant = Number(rawMant.toPrecision(digits));
+    if (roundedMant >= 10) {
+        roundedMant = 1;
+        exp += 1;
+    }
+    const mantStr = roundedMant.toString();
+    return exp === 0 ? mantStr : `${mantStr}e${exp}`;
 }
 
 /** Converts an SI value into the requested display unit (`null` on invalid unit or non-finite value). */
@@ -1484,6 +1530,22 @@ export function buildStructuredSiPreview(
         });
     }
 
+    // Thermal bath temperature (Kelvin) always formats as plain decimal (e.g. '300 K', '4.2 K')
+    if (siUnit === 'K') {
+        const plainKelvin = formatDisplayNumber(clean);
+        return Object.freeze({
+            siValue: clean,
+            siUnit,
+            siUnitParts,
+            mantissa: plainKelvin,
+            exponent: 0,
+            useScientific: false,
+            scientificText: plainKelvin,
+            copyText: plainKelvin,
+            plainText: `= ${plainKelvin}${unitSuffix}`,
+        });
+    }
+
     const rounded = Number(clean.toPrecision(12));
     const expSource =
         Number.isFinite(rounded) && rounded !== 0
@@ -1493,10 +1555,12 @@ export function buildStructuredSiPreview(
     const exponent = Number(rawExp ?? '0');
     // Trim trailing zeros on mantissa if fallback `toExponential(11)` was used
     const mantissa = (rawMantissa ?? '0').replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
-    const scientificText = `${mantissa}e${exponent}`;
-    const useScientific = true;
+    const useScientific = exponent !== 0;
+    const scientificText = useScientific ? `${mantissa}e${exponent}` : mantissa;
     const copyText = scientificText;
-    const plainText = `= ${mantissa} x 10^${exponent}${unitSuffix}`;
+    const plainText = useScientific
+        ? `= ${mantissa} x 10^${exponent}${unitSuffix}`
+        : `= ${mantissa}${unitSuffix}`;
 
     return Object.freeze({
         siValue: clean,
@@ -1570,12 +1634,18 @@ export interface NumericFieldController {
     setUnitOverride(unit: string | null): void;
 }
 
+export type FieldMutationSource = 'input' | 'programmatic';
+
 export interface CreateNumericFieldOptions {
     readonly fieldKey: CalculatorFieldKey;
     readonly initialSiValue: number | null;
     readonly unitSystem: ReadonlySignal<UnitSystemMode>;
     /** Optional callback invoked whenever the user manually edits or sign-flips this field. */
-    readonly onUserMutation?: (fieldKey: CalculatorFieldKey, nextSiValue: number | null) => void;
+    readonly onUserMutation?: (
+        fieldKey: CalculatorFieldKey,
+        nextSiValue: number | null,
+        source: FieldMutationSource,
+    ) => void;
 }
 
 /**
@@ -1620,6 +1690,7 @@ export function createNumericFieldController(
         const canonicalSiOption = spec.category === 'angle-deg' ? 'rad' : spec.siUnit;
         const useUniformSiScientific =
             spec.category !== 'integer' &&
+            spec.category !== 'temperature' &&
             (options.unitSystem.value === 'si' ||
                 (!isDimensionlessFieldSpec(spec) && activeUnit === canonicalSiOption));
         if (useUniformSiScientific) {
@@ -1670,11 +1741,11 @@ export function createNumericFieldController(
                 if (parsed.ok) {
                     siState.value = parsed.siValue;
                     errorState.value = null;
-                    options.onUserMutation?.(options.fieldKey, parsed.siValue);
+                    options.onUserMutation?.(options.fieldKey, parsed.siValue, 'input');
                 } else if (parsed.isEmpty) {
                     siState.value = null;
                     errorState.value = null;
-                    options.onUserMutation?.(options.fieldKey, null);
+                    options.onUserMutation?.(options.fieldKey, null, 'input');
                 } else {
                     errorState.value = parsed.error;
                 }
@@ -1712,11 +1783,11 @@ export function createNumericFieldController(
                     if (parsed.ok) {
                         siState.value = parsed.siValue;
                         errorState.value = null;
-                        options.onUserMutation?.(options.fieldKey, parsed.siValue);
+                        options.onUserMutation?.(options.fieldKey, parsed.siValue, 'input');
                     } else if (parsed.isEmpty) {
                         siState.value = null;
                         errorState.value = null;
-                        options.onUserMutation?.(options.fieldKey, null);
+                        options.onUserMutation?.(options.fieldKey, null, 'input');
                     } else {
                         errorState.value = parsed.error;
                     }
@@ -1735,7 +1806,7 @@ export function createNumericFieldController(
                 const flipped = normalizeZero(-currentSi);
                 siState.value = flipped;
                 errorState.value = null;
-                options.onUserMutation?.(options.fieldKey, flipped);
+                options.onUserMutation?.(options.fieldKey, flipped, 'input');
             });
         },
 
@@ -1748,7 +1819,7 @@ export function createNumericFieldController(
                     errorState.value = null;
                     displaySigDigitsState.value = null;
                     if (prevSi !== null) {
-                        options.onUserMutation?.(options.fieldKey, null);
+                        options.onUserMutation?.(options.fieldKey, null, 'programmatic');
                     }
                     return;
                 }
@@ -1769,7 +1840,7 @@ export function createNumericFieldController(
                 errorState.value = domainErr;
                 draftState.value = focusedState.value ? formattedFromSi.value : null;
                 if (!Object.is(prevSi, clean)) {
-                    options.onUserMutation?.(options.fieldKey, clean);
+                    options.onUserMutation?.(options.fieldKey, clean, 'programmatic');
                 }
             });
         },
@@ -1816,5 +1887,95 @@ export function syncFieldsAfterUnitSwitch(
                 field.setSiValue(field.siValue.value);
             }
         }
+    });
+}
+
+export interface SingleFrameOvfSizeEstimate {
+    readonly valid: boolean;
+    readonly totalCells: number;
+    readonly ovf2BinaryBytes: number;
+    readonly ovf1BinaryBytes: number;
+    readonly ovf2TextBytes: number;
+    readonly ovf2BinaryFormatted: string;
+    readonly ovf1BinaryFormatted: string;
+    readonly ovf2TextFormatted: string;
+}
+
+/** Formats an exact byte count cleanly into `B`, `KB`, `MB`, or `GB` (base-1024). */
+export function formatByteCount(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes < 0) {
+        return '--';
+    }
+    if (bytes < 1024) {
+        return `${Math.round(bytes)} B`;
+    }
+    const kb = bytes / 1024;
+    if (kb < 1024) {
+        return `${kb < 10 ? kb.toFixed(2) : kb < 100 ? kb.toFixed(1) : Math.round(kb)} KB`;
+    }
+    const mb = kb / 1024;
+    if (mb < 1024) {
+        return `${mb < 10 ? mb.toFixed(2) : mb < 100 ? mb.toFixed(1) : Math.round(mb)} MB`;
+    }
+    const gb = mb / 1024;
+    return `${gb.toFixed(2)} GB`;
+}
+
+/**
+ * Estimates single-frame 3-component vector OVF file sizes (`OVF2_BINARY`, `OVF1_BINARY`, `OVF2_TEXT`)
+ * for a finite-difference grid `(Nx, Ny, Nz)`:
+ * - `OVF2_BINARY` (`Binary 4`, 32-bit little-endian float): `~644 B` header/magic + `12 * N_total B`
+ * - `OVF1_BINARY` (`Binary 4`, 32-bit big-endian float): `~684 B` header/magic + `12 * N_total B`
+ * - `OVF2_TEXT` (`ASCII Text`, 3 decimal float columns + newline): `~620 B` header + `36 * N_total B`
+ */
+export function estimateSingleFrameOvfSizes(
+    Nx: number | null | undefined,
+    Ny: number | null | undefined,
+    Nz: number | null | undefined,
+    valuedim: 1 | 3 = 3,
+): SingleFrameOvfSizeEstimate {
+    if (
+        !isPositiveInteger(Nx) ||
+        !isPositiveInteger(Ny) ||
+        !isPositiveInteger(Nz)
+    ) {
+        return Object.freeze({
+            valid: false,
+            totalCells: 0,
+            ovf2BinaryBytes: 0,
+            ovf1BinaryBytes: 0,
+            ovf2TextBytes: 0,
+            ovf2BinaryFormatted: '--',
+            ovf1BinaryFormatted: '--',
+            ovf2TextFormatted: '--',
+        });
+    }
+    const totalCells = Nx * Ny * Nz;
+    if (!Number.isSafeInteger(totalCells) || totalCells <= 0) {
+        return Object.freeze({
+            valid: false,
+            totalCells: 0,
+            ovf2BinaryBytes: 0,
+            ovf1BinaryBytes: 0,
+            ovf2TextBytes: 0,
+            ovf2BinaryFormatted: '--',
+            ovf1BinaryFormatted: '--',
+            ovf2TextFormatted: '--',
+        });
+    }
+    const binaryPayload = 4 * valuedim * totalCells;
+    const textPayload = 12 * valuedim * totalCells;
+    const ovf2BinaryBytes = 644 + binaryPayload;
+    const ovf1BinaryBytes = 684 + binaryPayload;
+    const ovf2TextBytes = 620 + textPayload;
+    return Object.freeze({
+        valid: true,
+        totalCells,
+        ovf2BinaryBytes,
+        ovf1BinaryBytes,
+        ovf2TextBytes,
+        ovf2BinaryFormatted: formatByteCount(ovf2BinaryBytes),
+        ovf1BinaryFormatted: formatByteCount(ovf1BinaryBytes),
+        ovf2TextFormatted: formatByteCount(ovf2TextBytes),
     });
 }

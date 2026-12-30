@@ -3,7 +3,7 @@
  *
  * Implements Section 3.4 & 4.2:
  * - Clearly framed modal (`border border-foreground`) with `Escape` dismissal and focus restoration.
- * - Separate **Featured Presets (12)** (`精选代表`) and **Full Literature Catalog (33)** (`完整文献目录`)
+ * - Separate **Featured Presets (6)** (`精选代表`) and **Full Literature Catalog (33)** (`完整文献目录`)
  *   tabs backed by the core catalog split:
  *   - Opening the modal loads ONLY `loadFeaturedMaterialsCatalogAsync()` (`materialsExplorerFeatured.ts`),
  *     making modal startup instantaneous with zero eager fetch of the full 33-preset catalog chunk.
@@ -159,10 +159,16 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
     const [fullError, setFullError] = useState<string | null>(null);
     const [retrySeq, setRetrySeq] = useState(0);
 
-    // 1. On modal open: fetch ONLY the lightweight 12-preset featured module (0 ms if already cached)
+    // 1. On modal open: fetch ONLY the lightweight curated featured module (0 ms if already cached)
     useEffect(() => {
         if (!open) return;
-        closeBtnRef.current?.focus({ preventScroll: true });
+        const isCoarseTouch =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+        if (!isCoarseTouch) {
+            closeBtnRef.current?.focus({ preventScroll: true });
+        }
         if (featuredSnap !== null) {
             return;
         }
@@ -276,6 +282,7 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
 
     if (!open) return null;
 
+    const featuredCount = featuredSnap?.featuredPresetList.length ?? 6;
     const totalCount = featuredSnap?.totalCatalogPresetCount ?? 33;
 
     return (
@@ -293,7 +300,7 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                 }
             }}
             style={{ backgroundColor: 'rgba(0, 0, 0, 0.52)' }}
-            class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto"
+            class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto overflow-x-hidden"
         >
             <div class="w-full max-w-4xl border border-foreground rounded bg-background divide-y divide-border overflow-hidden my-auto min-w-0">
                 {/* Modal Header */}
@@ -321,12 +328,12 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                 </div>
 
                 {/* Primary Tabs (Featured vs Full Literature Catalog) + Search + Mesh Toggle */}
-                <div class="px-3.5 py-2.5 space-y-2.5 bg-background text-xs">
-                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="px-3.5 py-2.5 space-y-2.5 bg-background text-xs min-w-0">
+                    <div class="flex items-center justify-between gap-2 flex-wrap min-w-0">
                         <div
                             role="tablist"
                             aria-label="Preset catalog views"
-                            class="inline-flex items-stretch h-8 border border-border rounded overflow-hidden bg-background"
+                            class="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-stretch min-h-8 border border-border rounded overflow-hidden bg-background min-w-0"
                         >
                             <button
                                 type="button"
@@ -340,14 +347,27 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                                 onClick={() => {
                                     setActiveCatalogTab('featured');
                                     setSearchText('');
+                                    if (
+                                        regimeFilter !== 'all' &&
+                                        regimeList.some(
+                                            (r) =>
+                                                r.regimeId === regimeFilter &&
+                                                r.featuredPresetIds.length === 0,
+                                        )
+                                    ) {
+                                        setRegimeFilter('all');
+                                    }
                                 }}
-                                class={`cf-seg-btn px-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
+                                class={`cf-seg-btn px-2 sm:px-3 py-1 text-center justify-center truncate cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
                                     activeCatalogTab === 'featured' && !searchText.trim()
                                         ? 'bg-accent text-background'
                                         : 'bg-background text-foreground hover:text-accent'
                                 }`}
                             >
-                                <Bi en="Featured Presets (12)" zh="精选代表 (12)" />
+                                <Bi
+                                    en={`Featured Presets (${featuredCount})`}
+                                    zh={`精选代表 (${featuredCount})`}
+                                />
                             </button>
                             <button
                                 type="button"
@@ -355,7 +375,7 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                                 data-catalog-tab="full"
                                 aria-selected={needsFullCatalog ? 'true' : 'false'}
                                 onClick={() => setActiveCatalogTab('full')}
-                                class={`cf-seg-btn px-3 border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
+                                class={`cf-seg-btn px-2 sm:px-3 py-1 text-center justify-center truncate border-l border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
                                     needsFullCatalog
                                         ? 'bg-accent text-background'
                                         : 'bg-background text-foreground hover:text-accent'
@@ -368,7 +388,7 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                             </button>
                         </div>
 
-                        <div class="flex items-center gap-2 flex-wrap">
+                        <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto min-w-0">
                             <input
                                 type="text"
                                 data-catalog-search
@@ -383,8 +403,11 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                                     ),
                                     locale,
                                 )}
-                                aria-label="Search literature presets"
-                                class="w-48 sm:w-56 h-8 rounded border border-border bg-background px-2.5 text-xs text-foreground focus:border-accent focus:outline-none"
+                                aria-label={pickBilingual(
+                                    biCopy('Search literature presets', '搜索文献材料预设'),
+                                    locale,
+                                )}
+                                class="flex-1 min-w-0 sm:flex-none sm:w-56 h-8 rounded border border-border bg-background px-2.5 text-xs text-foreground focus:border-accent focus:outline-none"
                             />
                             <button
                                 type="button"
@@ -422,7 +445,15 @@ export function FinalMaterialsModal(props: FinalMaterialsModalProps): JSX.Elemen
                                 <button
                                     key={reg.regimeId}
                                     type="button"
-                                    onClick={() => setRegimeFilter(reg.regimeId)}
+                                    onClick={() => {
+                                        setRegimeFilter(reg.regimeId);
+                                        if (
+                                            activeCatalogTab === 'featured' &&
+                                            reg.featuredPresetIds.length === 0
+                                        ) {
+                                            setActiveCatalogTab('full');
+                                        }
+                                    }}
                                     class={`cf-btn rounded border px-2 py-0.5 text-[11.5px] cursor-pointer ${
                                         regimeFilter === reg.regimeId
                                             ? 'border-foreground font-semibold text-foreground bg-surface'

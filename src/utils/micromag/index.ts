@@ -49,6 +49,8 @@ export type {
     DynamicsInput,
     DynamicsOutput,
     EasyAxisRegime,
+    ExchangeCflInput,
+    ExchangeCflOutput,
     ExchangeUnit,
     FftWindowInput,
     FftWindowOutput,
@@ -57,6 +59,7 @@ export type {
     GammaConfig,
     GammaMode,
     HoneycombLengthMode,
+    LatticeLengthMode,
     LatticeType,
     LocalDefectInput,
     LocalDefectOutput,
@@ -65,15 +68,24 @@ export type {
     MaterialPresetId,
     MeshDiagnosticsInput,
     MeshDiagnosticsOutput,
+    MtjSlonczewskiInput,
+    MtjSlonczewskiOutput,
     Mx3CodegenInput,
     Mx3CodegenOutput,
     Mx3SotMode,
+    OrbitalTorqueInput,
+    OrbitalTorqueOutput,
     PeriodicSpiralWinding,
     PrismDimensions,
     QuantityResult,
     QuantityStatus,
     ResolutionGrade,
+    RetentionStabilityRegime,
     SevenSmoothCheck,
+    SingleDomainStabilityInput,
+    SingleDomainStabilityOutput,
+    SkyrmionThieleInput,
+    SkyrmionThieleOutput,
     SotInput,
     SotOutput,
     SpintronicsConflictCheck,
@@ -119,10 +131,17 @@ export {
     resolveEffectiveDmiMagnitude,
 } from './core.ts';
 
-export { computeDynamics, computeFftWindowDiagnostics } from './dynamics.ts';
+export {
+    computeDynamics,
+    computeExchangeCflAdvisory,
+    computeFftWindowDiagnostics,
+} from './dynamics.ts';
 
 export {
     checkSpintronicsRegisterConflict,
+    computeMtjSlonczewski,
+    computeOrbitalTorque,
+    computeSkyrmionThieleDynamics,
     computeSot,
     computeZhangLi,
 } from './spintronics.ts';
@@ -131,6 +150,7 @@ export {
     MUMAX3_THERMAL_SOLVER_NOTE,
     computeCallenCallenScaling,
     computeLocalDefectModulation,
+    computeSingleDomainThermalStability,
     computeSurfaceAnisotropy,
     computeThermalFluctuations,
 } from './thermal.ts';
@@ -263,6 +283,7 @@ export {
     analyzeMx3Diagnostics,
     analyzeMx3Script,
     computeGuidedMeshAdvisor,
+    formatMx3CellStep,
 } from './diagnostics.ts';
 
 export type {
@@ -309,6 +330,7 @@ export type {
     TopologyAnsatzInput,
     TopologyEvaluationInput,
     TopologyEvaluationOutput,
+    TopologyGeometryMode,
     TopologyGridConfig,
     TopologyMx3Hint,
     TopologyPolarity,

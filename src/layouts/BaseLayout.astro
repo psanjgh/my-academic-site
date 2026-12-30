@@ -22,7 +22,9 @@ const themeVars = themeToCSSVars(themeLight, themeDark);
 
 interface Props {
     title: string;
+    titleZh?: string;
     description?: string;
+    descriptionZh?: string;
     ogImage?: string;
     ogType?: "website" | "article";
     robots?: "index, follow" | "noindex, nofollow";
@@ -33,7 +35,9 @@ interface Props {
 
 const {
     title,
+    titleZh,
     description = SITE.desc,
+    descriptionZh,
     ogImage = SITE.ogImage,
     ogType = "website",
     robots = "index, follow",
@@ -47,7 +51,11 @@ const faviconHref = resolveFaviconHref(SITE.favicon);
 const ogImageUrl = new URL(ogImage, Astro.site || SITE.website).toString();
 
 const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
-const pageTitle = title === SITE.title || title.includes(siteSuffix) ? title : `${title} | ${siteSuffix}`;
+const baseEnTitle = title === SITE.title || title.includes(siteSuffix) ? title : `${title} | ${siteSuffix}`;
+const baseZhTitle = titleZh ? `${titleZh} | ${siteSuffix}` : undefined;
+const pageTitle = baseEnTitle;
+const metaDescription = description;
+const hasBilingualMeta = Boolean(titleZh || descriptionZh);
 
 const jsonLd = structuredData ?? {
     "@context": "https://schema.org",
@@ -65,85 +73,14 @@ const jsonLd = structuredData ?? {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="light dark" />
-        <link rel="icon" type="image/svg+xml" href={faviconHref} />
-        <link rel="preload" as="font" type="font/woff2" href={interLatin400Woff2} crossorigin="anonymous" />
-        <meta name="generator" content={Astro.generator} />
-
-        <!-- Robots / Indexing -->
-        <meta name="robots" content={robots} />
-
-        <!-- Search Engine Verification -->
-        {
-            SITE.verification?.google && (
-                <meta name="google-site-verification" content={SITE.verification.google} />
-            )
-        }
-        {
-            SITE.verification?.bing && (
-                <meta name="msvalidate.01" content={SITE.verification.bing} />
-            )
-        }
-
-        {hasMath && <link rel="stylesheet" href={katexCssHref} />}
-
-        <!-- Canonical URL -->
-        <link rel="canonical" href={canonicalURL} />
-
-        <!-- General Meta Tags -->
-        <title>{pageTitle}</title>
-        <meta name="title" content={pageTitle} />
-        <meta name="description" content={description} />
-        <meta name="author" content={SITE.author} />
-
-        <!-- Open Graph / Facebook -->
-        <meta property="og:type" content={ogType} />
-        <meta property="og:url" content={canonicalURL} />
-        <meta property="og:title" content={pageTitle} />
-        <meta property="og:description" content={description} />
-        <meta property="og:image" content={ogImageUrl} />
-
-        <!-- Twitter -->
-        <meta property="twitter:card" content={twitterCard} />
-        <meta property="twitter:url" content={canonicalURL} />
-        <meta property="twitter:title" content={pageTitle} />
-        <meta property="twitter:description" content={description} />
-        <meta property="twitter:image" content={ogImageUrl} />
-
-        <!-- Structured Data (JSON-LD) -->
-        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
-
-        <ClientRouter />
-
-        {
-            ANALYTICS.ga4Id && (
-                <script is:inline define:vars={{
-                    ga4Id: ANALYTICS.ga4Id
-                }}>
-                    let analyticsLoaded = false;
-                    const loadAnalytics = () => {
-                        if (analyticsLoaded) return;
-                        analyticsLoaded = true;
-
-                        if (ga4Id) {
-                            const script1 = document.createElement('script');
-                            script1.src = 'https://www.googletagmanager.com/gtag/js?id=' + ga4Id;
-                            script1.async = true;
-                            document.head.appendChild(script1);
-
-                            window.dataLayer = window.dataLayer || [];
-                            window.gtag = function(){window.dataLayer.push(arguments);}
-                            window.gtag('js', new Date());
-                            window.gtag('config', ga4Id);
-                        }
-                    };
-
-                    ['scroll', 'click', 'mousemove', 'touchstart', 'keydown'].forEach(event => {
-                        window.addEventListener(event, loadAnalytics, { once: true, passive: true });
-                    });
-                    setTimeout(loadAnalytics, 5000);
-                </script>
-            )
-        }
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content={themeLight.background} data-theme-color="light" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content={themeDark.background} data-theme-color="dark" />
+        <title
+            data-title-en={baseZhTitle ? baseEnTitle : undefined}
+            data-title-zh={baseZhTitle}
+            data-desc-en={descriptionZh ? description : undefined}
+            data-desc-zh={descriptionZh}
+        >{pageTitle}</title>
         <script is:inline>
             function getTheme() {
                 try {
@@ -174,19 +111,79 @@ const jsonLd = structuredData ?? {
                 return "en";
             }
 
-            function applyThemeToDoc(doc, theme) {
+            function isManualThemeSaved() {
+                try {
+                    return (
+                        typeof localStorage !== "undefined" &&
+                        localStorage.getItem("theme-manual") === "true"
+                    );
+                } catch {
+                    return false;
+                }
+            }
+
+            function syncThemeColorMeta(doc, theme, isManual) {
+                const rootStyle = doc.documentElement.getAttribute("style") || "";
+                const lightMatch = rootStyle.match(/--lightBg:\s*([^;]+)/);
+                const darkMatch = rootStyle.match(/--darkBg:\s*([^;]+)/);
+                const lightBg = lightMatch && lightMatch[1] ? lightMatch[1].trim() : "";
+                const darkBg = darkMatch && darkMatch[1] ? darkMatch[1].trim() : "";
+                const forcedBg = theme === "dark" ? darkBg : lightBg;
+                doc.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+                    if (isManual) {
+                        if (forcedBg) m.setAttribute("content", forcedBg);
+                    } else {
+                        const slot = m.getAttribute("data-theme-color");
+                        const nativeBg = slot === "dark" ? darkBg : lightBg;
+                        if (nativeBg) m.setAttribute("content", nativeBg);
+                    }
+                });
+            }
+
+            function applyThemeToDoc(doc, theme, isManual) {
                 doc.documentElement.setAttribute("data-theme", theme);
                 doc.documentElement.style.colorScheme = theme;
+                syncThemeColorMeta(doc, theme, Boolean(isManual));
+            }
+
+            function syncDocTitle(doc, lang) {
+                const titleEl = doc.querySelector("title[data-title-zh], title[data-desc-zh]");
+                if (!titleEl) return;
+                const nextTitle =
+                    lang === "zh-CN"
+                        ? titleEl.getAttribute("data-title-zh")
+                        : titleEl.getAttribute("data-title-en");
+                if (nextTitle) {
+                    doc.title = nextTitle;
+                    doc.querySelectorAll('meta[name="title"], meta[property="og:title"], meta[name="twitter:title"]').forEach((m) => {
+                        m.setAttribute("content", nextTitle);
+                    });
+                }
+                const nextDesc =
+                    lang === "zh-CN"
+                        ? titleEl.getAttribute("data-desc-zh")
+                        : titleEl.getAttribute("data-desc-en");
+                if (nextDesc) {
+                    doc.querySelectorAll('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]').forEach((m) => {
+                        m.setAttribute("content", nextDesc);
+                    });
+                }
+                const ogLocale = doc.querySelector('meta[property="og:locale"]');
+                const ogAlt = doc.querySelector('meta[property="og:locale:alternate"]');
+                if (ogLocale) ogLocale.setAttribute("content", lang === "zh-CN" ? "zh_CN" : "en_US");
+                if (ogAlt) ogAlt.setAttribute("content", lang === "zh-CN" ? "en_US" : "zh_CN");
             }
 
             function applyPreferences(doc) {
+                const isManual = isManualThemeSaved();
                 const theme = getTheme();
                 const lang = getLocale();
-                applyThemeToDoc(doc, theme);
+                applyThemeToDoc(doc, theme, isManual);
                 doc.documentElement.setAttribute("lang", lang);
+                syncDocTitle(doc, lang);
                 try {
                     if (typeof localStorage !== "undefined") {
-                        if (localStorage.getItem("theme-manual") === "true") {
+                        if (isManual) {
                             localStorage.setItem("theme", theme);
                         } else {
                             localStorage.removeItem("theme");
@@ -211,7 +208,7 @@ const jsonLd = structuredData ?? {
                     } catch {}
                     if (!isManual) {
                         const theme = e.matches ? "dark" : "light";
-                        applyThemeToDoc(document, theme);
+                        applyThemeToDoc(document, theme, false);
                     }
                 };
                 if (typeof darkModeQuery.addEventListener === "function") {
@@ -220,13 +217,14 @@ const jsonLd = structuredData ?? {
             }
 
             function initControls() {
+                syncDocTitle(document, document.documentElement.getAttribute("lang") || getLocale());
                 const toggle = document.getElementById("theme-toggle");
                 if (toggle && !toggle.dataset.bound) {
                     toggle.dataset.bound = "true";
                     toggle.addEventListener("click", () => {
-                        const current = document.documentElement.getAttribute("data-theme");
+                        const current = document.documentElement.getAttribute("data-theme") || getTheme();
                         const next = current === "dark" ? "light" : "dark";
-                        applyThemeToDoc(document, next);
+                        applyThemeToDoc(document, next, true);
                         try {
                             localStorage.setItem("theme", next);
                             localStorage.setItem("theme-manual", "true");
@@ -241,13 +239,104 @@ const jsonLd = structuredData ?? {
                         const cur = document.documentElement.getAttribute("lang");
                         const next = cur === "zh-CN" ? "en" : "zh-CN";
                         document.documentElement.setAttribute("lang", next);
-                        localStorage.setItem("lang", next);
+                        syncDocTitle(document, next);
+                        try {
+                            localStorage.setItem("lang", next);
+                        } catch {}
                     });
                 }
             }
 
+            document.addEventListener("DOMContentLoaded", initControls);
+            document.addEventListener("astro:after-swap", initControls);
             document.addEventListener("astro:page-load", initControls);
         </script>
+        <link rel="icon" type="image/svg+xml" href={faviconHref} />
+        <link rel="preload" as="font" type="font/woff2" href={interLatin400Woff2} crossorigin="anonymous" />
+        <meta name="generator" content={Astro.generator} />
+
+        <!-- Robots / Indexing -->
+        <meta name="robots" content={robots} />
+
+        <!-- Search Engine Verification -->
+        {
+            SITE.verification?.google && (
+                <meta name="google-site-verification" content={SITE.verification.google} />
+            )
+        }
+        {
+            SITE.verification?.bing && (
+                <meta name="msvalidate.01" content={SITE.verification.bing} />
+            )
+        }
+
+        {hasMath && <link rel="stylesheet" href={katexCssHref} />}
+
+        <!-- Canonical URL -->
+        <link rel="canonical" href={canonicalURL} />
+
+        <!-- General Meta Tags -->
+        <meta name="title" content={pageTitle} />
+        <meta name="description" content={metaDescription} />
+        <meta name="author" content={SITE.author} />
+
+        <!-- Open Graph / Facebook -->
+        <meta property="og:type" content={ogType} />
+        <meta property="og:url" content={canonicalURL} />
+        {hasBilingualMeta && <meta property="og:site_name" content={SITE.title} />}
+        {hasBilingualMeta && <meta property="og:locale" content="en_US" />}
+        {hasBilingualMeta && <meta property="og:locale:alternate" content="zh_CN" />}
+        <meta property="og:title" content={pageTitle} />
+        <meta property="og:description" content={metaDescription} />
+        <meta property="og:image" content={ogImageUrl} />
+
+        <!-- Twitter -->
+        <meta property="twitter:card" content={twitterCard} />
+        <meta property="twitter:url" content={canonicalURL} />
+        <meta property="twitter:title" content={pageTitle} />
+        <meta property="twitter:description" content={metaDescription} />
+        <meta property="twitter:image" content={ogImageUrl} />
+
+        <!-- Structured Data (JSON-LD) -->
+        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
+
+        <ClientRouter />
+
+        {
+            ANALYTICS.ga4Id && (
+                <script is:inline define:vars={{
+                    ga4Id: ANALYTICS.ga4Id
+                }}>
+                    let analyticsLoaded = false;
+                    const loadAnalytics = () => {
+                        if (analyticsLoaded) return;
+                        analyticsLoaded = true;
+
+                        const host = window.location.hostname;
+                        if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+                            return;
+                        }
+
+                        if (ga4Id) {
+                            const script1 = document.createElement('script');
+                            script1.src = 'https://www.googletagmanager.com/gtag/js?id=' + ga4Id;
+                            script1.async = true;
+                            document.head.appendChild(script1);
+
+                            window.dataLayer = window.dataLayer || [];
+                            window.gtag = function(){window.dataLayer.push(arguments);}
+                            window.gtag('js', new Date());
+                            window.gtag('config', ga4Id);
+                        }
+                    };
+
+                    ['scroll', 'click', 'mousemove', 'touchstart', 'keydown'].forEach(event => {
+                        window.addEventListener(event, loadAnalytics, { once: true, passive: true });
+                    });
+                    setTimeout(loadAnalytics, 5000);
+                </script>
+            )
+        }
     </head>
     <body
         class="bg-background text-foreground transition-colors duration-300 min-h-screen"

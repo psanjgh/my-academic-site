@@ -11,10 +11,14 @@ import {
     isFiniteNumber,
     isNonNegativeFinite,
     isPositiveFinite,
+    isPositiveInteger,
     naResult,
+    normalizeZero,
     okResult,
     type DynamicsInput,
     type DynamicsOutput,
+    type ExchangeCflInput,
+    type ExchangeCflOutput,
     type FftWindowInput,
     type FftWindowOutput,
     type QuantityResult,
@@ -671,5 +675,122 @@ export function computeFftWindowDiagnostics(input: FftWindowInput): FftWindowOut
         linearRegimeWarning,
         sincTruncationWarning,
         warnings,
+    };
+}
+
+/**
+ * Computes the explicit finite-difference exchange spin-wave CFL timestep ceiling
+ * dt_CFL = 2 * sqrt(1 + alpha^2) / (gammaLL * B_ex_max) (where B_ex_max sums 8 * A_ex / (M_s * d_i^2)
+ * over active grid axes with N_i > 1), conservative fixed-step Heun upper bound 0.5 * dt_CFL,
+ * and uniform Larmor precession period T_L = 2 * pi / (gammaLL * |B_eff|).
+ */
+export function computeExchangeCflAdvisory(input: ExchangeCflInput): ExchangeCflOutput {
+    const buildInvalid = (reason: string): ExchangeCflOutput => {
+        const err = invalidResult(reason);
+        return {
+            valid: false,
+            d_min_active: err,
+            B_ex_max: err,
+            f_ex_max: err,
+            dt_CFL: err,
+            dt_Heun_safe: err,
+            T_Larmor: err,
+            fixDtExceedsCfl: false,
+        };
+    };
+
+    const alpha = input.alpha ?? 0;
+    if (
+        !isPositiveFinite(input.M_s) ||
+        !isPositiveFinite(input.A_ex) ||
+        !isPositiveFinite(input.dx) ||
+        !isPositiveFinite(input.dy) ||
+        !isPositiveFinite(input.dz) ||
+        !isNonNegativeFinite(alpha) ||
+        (input.Nx !== undefined && !isPositiveInteger(input.Nx)) ||
+        (input.Ny !== undefined && !isPositiveInteger(input.Ny)) ||
+        (input.Nz !== undefined && !isPositiveInteger(input.Nz)) ||
+        (input.B_eff !== undefined && !isFiniteNumber(input.B_eff)) ||
+        (input.fixDt !== undefined && !isPositiveFinite(input.fixDt))
+    ) {
+        return buildInvalid(
+            'M_s > 0, A_ex > 0, dx/dy/dz > 0, alpha >= 0, positive integer Nx/Ny/Nz (if provided), and fixDt > 0 (if provided) are required',
+        );
+    }
+
+    const gammaRes = resolveGammaLL(input.gamma);
+    if (gammaRes.status !== 'ok' || gammaRes.value === null) {
+        return buildInvalid(gammaRes.reason ?? 'Invalid gyromagnetic ratio configuration');
+    }
+    const gammaLL = gammaRes.value;
+
+    const nx = input.Nx ?? 2;
+    const ny = input.Ny ?? 2;
+    const nz = input.Nz ?? 2;
+
+    const activeSteps: number[] = [];
+    if (nx > 1) activeSteps.push(input.dx);
+    if (ny > 1) activeSteps.push(input.dy);
+    if (nz > 1) activeSteps.push(input.dz);
+
+    let T_Larmor: QuantityResult;
+    if (input.B_eff === undefined || input.B_eff === 0) {
+        T_Larmor = naResult('Net effective field |B_eff| === 0 (or B_eff not provided)');
+    } else {
+        const absBeff = Math.abs(input.B_eff);
+        const omegaL = gammaLL * absBeff;
+        const tL = Number.isFinite(omegaL) ? (2 * Math.PI) / omegaL : (2 * Math.PI) / absBeff / gammaLL;
+        if (!isPositiveFinite(tL)) {
+            return buildInvalid('Larmor period T_Larmor overflowed or underflowed IEEE-754 double precision');
+        }
+        T_Larmor = okResult(normalizeZero(tL));
+    }
+
+    if (activeSteps.length === 0) {
+        const dRef = Math.min(input.dx, input.dy);
+        const na = naResult('Single-cell 1x1x1 macrospin grid has no inter-cell exchange stencil');
+        return {
+            valid: true,
+            d_min_active: okResult(normalizeZero(dRef)),
+            B_ex_max: na,
+            f_ex_max: na,
+            dt_CFL: na,
+            dt_Heun_safe: na,
+            T_Larmor,
+            fixDtExceedsCfl: false,
+        };
+    }
+
+    const dMin = Math.min(...activeSteps);
+    let invDSqSum = 0;
+    for (const d of activeSteps) {
+        invDSqSum += 4 / (d * d);
+    }
+    const bExMax = ((2 * input.A_ex) / input.M_s) * invDSqSum;
+    const dampScale = Math.hypot(1, alpha);
+    const fExMax = (gammaLL * bExMax) / (2 * Math.PI * dampScale);
+    const dtCfl = (2 * dampScale) / (gammaLL * bExMax);
+    const dtHeunSafe = 0.5 * dtCfl;
+
+    if (
+        !isPositiveFinite(bExMax) ||
+        !isPositiveFinite(fExMax) ||
+        !isPositiveFinite(dtCfl) ||
+        !isPositiveFinite(dtHeunSafe)
+    ) {
+        return buildInvalid('Exchange CFL stiffness field or timestep ceiling overflowed IEEE-754 double precision');
+    }
+
+    const fixDtExceedsCfl = input.fixDt !== undefined && input.fixDt > dtCfl;
+
+    return {
+        valid: true,
+        d_min_active: okResult(normalizeZero(dMin)),
+        B_ex_max: okResult(normalizeZero(bExMax)),
+        f_ex_max: okResult(normalizeZero(fExMax)),
+        dt_CFL: okResult(normalizeZero(dtCfl)),
+        dt_Heun_safe: okResult(normalizeZero(dtHeunSafe)),
+        T_Larmor,
+        fixDtExceedsCfl,
     };
 }

@@ -55,9 +55,12 @@ export const FIELD_TO_SI: Readonly<Record<FieldUnit, number>> = {
 
 /** Multiplier mapping 1 unit -> SI current density [A/m^2]. (1 MA/cm^2 = 1e10 A/m^2). */
 export const CURRENT_DENSITY_TO_SI: Readonly<Record<CurrentDensityUnit, number>> = {
-    'A/m^2': 1,
     'A/cm^2': 1e4,
+    'kA/cm^2': 1e7,
+    'GA/m^2': 1e9,
     'MA/cm^2': 1e10,
+    'TA/m^2': 1e12,
+    'A/m^2': 1,
 };
 
 function convertWithTable<U extends string>(

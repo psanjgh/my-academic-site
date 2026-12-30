@@ -6,7 +6,7 @@
  */
 
 import type { JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import { downloadBlobSafe } from '../../../utils/calculator/exporters.ts';
 import {
@@ -19,17 +19,23 @@ import type {
     BilingualCopy,
     CalculatorFieldKey,
 } from '../../../utils/calculator/types.ts';
+import {
+    estimateSingleFrameOvfSizes,
+    formatByteCount,
+} from '../../../utils/calculator/units.ts';
 import type {
     Mx3DiagnosticSeverity,
     Mx3DiagnosticsReport,
 } from '../../../utils/micromag/diagnostics.ts';
 import type { DemagMode } from '../../../utils/micromag/types.ts';
 import {
+    BTN_JUMP,
     BTN_PRIMARY,
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
     FinalPill,
+    StandaloneInfoPopover,
     ZeroAssumptionGateBanner,
 } from './FinalPrimitives.tsx';
 import { RichBiProse } from './MathTokens.tsx';
@@ -44,6 +50,7 @@ export interface SubLabMx3AuditProps {
     readonly disclosureMode: FinalDisclosureMode;
     readonly importedMx3State: Mx3ImportedState | null;
     readonly onJumpToField?: (fieldKey: CalculatorFieldKey) => void;
+    readonly onNavigateExports?: () => void;
 }
 
 const SEVERITY_LABEL: Readonly<Record<Mx3DiagnosticSeverity, BilingualCopy>> = Object.freeze({
@@ -80,9 +87,10 @@ Run(1e-9)
 type Mx3EditorSourceMode = 'live' | 'imported' | 'demo' | 'manual';
 
 export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
-    const { store, disclosureMode, importedMx3State, onJumpToField } = props;
+    const { store, disclosureMode, importedMx3State, onJumpToField, onNavigateExports } = props;
     const isAdvanced = disclosureMode === 'advanced';
     const locale = localeSignal.value;
+    const mx3FileInputRef = useRef<HTMLInputElement | null>(null);
 
     const [sourceMode, setSourceMode] = useState<Mx3EditorSourceMode>(() =>
         importedMx3State && importedMx3State.script.trim().length > 0 ? 'imported' : 'live',
@@ -95,6 +103,9 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
     const [auditBusy, setAuditBusy] = useState(false);
     const [repairNotice, setRepairNotice] = useState<BilingualCopy | null>(null);
     const [syncedCountNotice, setSyncedCountNotice] = useState<number | null>(null);
+    const [softWrapLines, setSoftWrapLines] = useState(false);
+    const gutterRef = useRef<HTMLDivElement | null>(null);
+    const physicalLines = mx3Script.length > 0 ? mx3Script.split(/\r?\n/) : [''];
 
     useEffect(() => {
         if (importedMx3State && importedMx3State.script.trim().length > 0) {
@@ -111,11 +122,39 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
     const nx = store.fields.Nx.siValue.value;
     const ny = store.fields.Ny.siValue.value;
     const nz = store.fields.Nz.siValue.value;
+    const dx = store.fields.dx.siValue.value;
     const dy = store.fields.dy.siValue.value;
     const dz = store.fields.dz.siValue.value;
+    const pbcX = store.fields.PBC_x.siValue.value;
+    const pbcY = store.fields.PBC_y.siValue.value;
+    const pbcZ = store.fields.PBC_z.siValue.value;
     const alpha = store.fields.alpha.siValue.value;
+    const gFac = store.fields.g_factor.siValue.value;
+    const gammaMode = store.gammaMode.value;
+    const dmiMode = store.dmiSignConvention.value;
+    const enStaticBext = store.enableStaticBext.value;
+    const bExt = store.fields.B_ext.siValue.value;
+    const thetaB = store.fields.theta_B_deg.siValue.value;
+    const phiB = store.fields.phi_B_deg.siValue.value;
+    const jCurr = store.fields.J.siValue.value;
+    const thetaSh = store.fields.theta_SH.siValue.value;
+    const etaFl = store.fields.eta_FL.siValue.value;
+    const tFm = store.fields.t_FM.siValue.value;
+    const pol = store.fields.Pol.siValue.value;
+    const xi = store.fields.xi.siValue.value;
     const enSot = store.enableSot.value;
+    const enMtj = store.enableMtj.value;
+    const mtjLam = store.mtjLambda.value;
+    const mtjEps = store.mtjEpsilonPrime.value;
+    const mtjPos = store.mtjFixedLayerPos.value;
+    const mtjVec = store.mtjFixedLayerVec.value;
     const enZl = store.enableZhangLi.value;
+    const enOt = store.enableOt.value;
+    const otTheta = store.otThetaOh.value;
+    const otTint = store.otTint.value;
+    const otLs = store.otEtaLs.value;
+    const otFl = store.otEtaFl.value;
+    const otVec = store.otPvec.value;
     const storeDemag = store.demagMode.value;
 
     useEffect(() => {
@@ -162,11 +201,39 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
         nx,
         ny,
         nz,
+        dx,
         dy,
         dz,
+        pbcX,
+        pbcY,
+        pbcZ,
         alpha,
+        gFac,
+        gammaMode,
+        dmiMode,
+        enStaticBext,
+        bExt,
+        thetaB,
+        phiB,
+        jCurr,
+        thetaSh,
+        etaFl,
+        tFm,
+        pol,
+        xi,
         enSot,
+        enMtj,
+        mtjLam,
+        mtjEps,
+        mtjPos,
+        mtjVec,
         enZl,
+        enOt,
+        otTheta,
+        otTint,
+        otLs,
+        otFl,
+        otVec,
         storeDemag,
     ]);
 
@@ -237,11 +304,17 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
 
     const editorPlaceholder = pickBilingual(
         biCopy(
-            '// Complete the physics convention prompt to audit the live preset .mx3 script, paste any custom .mx3 script here, or select "Load Audit Demo".',
-            '// 请先完成零假设物理约定确认以自动审计当前预设生成的 .mx3 脚本，也可直接在此粘贴任意 .mx3 脚本或点击“载入含缺陷示例”。',
+            '// Paste or drop an existing .mx3 script here to audit discretization, thermal solvers, and spin-torque registers, or click "Load Audit Demo" / "Open .mx3 File".',
+            '// 在此粘贴或拖入已有 .mx3 脚本以诊断网格离散、有限温度求解器与自旋力矩寄存器，也可点击“打开本地 .mx3”或“载入含缺陷示例”。',
         ),
         locale,
     );
+
+    const extractedGrid = auditReport?.parseResult.extracted.grid ?? null;
+    const rawAuditedOvfSizes = extractedGrid
+        ? estimateSingleFrameOvfSizes(extractedGrid.Nx, extractedGrid.Ny, extractedGrid.Nz)
+        : null;
+    const auditedOvfSizes = rawAuditedOvfSizes?.valid ? rawAuditedOvfSizes : null;
 
     return (
         <section
@@ -254,32 +327,62 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                 <div>
                     <h2 class="cf-section-title m-0 text-foreground">
                         <Bi
-                            en="Local MuMax3 (.mx3) Static Audit & One-Click Guided Mesh Repair"
-                            zh="本地 MuMax3 (.mx3) 静态语法解析、19 类物理诊断与一键网格修复"
+                            en="Existing MuMax3 (.mx3) Script Static Audit & One-Click Guided Mesh Repair"
+                            zh="已有 MuMax3 (.mx3) 脚本静态语法诊断与一键 7-Smooth 网格修复"
                         />
                     </h2>
                     <div class="cf-sublabel text-text-muted">
                         <Bi
-                            en="100% browser-local static syntax & physics audit (zero code execution). Syncs live calculator scripts or audits pasted/dropped .mx3 files."
-                            zh="纯浏览器本地静态语法与物理审计（零动态执行），自动同步当前计算器脚本或审计粘贴/拖入的本地 .mx3 文件。"
+                            en="100% browser-local static syntax & physics audit (zero code execution) for pasted or local .mx3 scripts."
+                            zh="纯浏览器本地静态语法与物理审计（零动态执行），专用于诊断和原地修复您本地或粘贴的 .mx3 脚本。"
                         />
                     </div>
                 </div>
 
                 <div class="flex items-center gap-1.5 flex-wrap">
+                    <input
+                        ref={mx3FileInputRef}
+                        type="file"
+                        accept=".mx3,.txt"
+                        onChange={(e) => {
+                            const fObj = (e.currentTarget as HTMLInputElement).files?.[0];
+                            if (fObj) {
+                                void fObj.text().then((txt) => {
+                                    setSourceMode('imported');
+                                    setMx3Script(txt);
+                                    void handleAnalyzeMx3(txt);
+                                });
+                            }
+                            (e.currentTarget as HTMLInputElement).value = '';
+                        }}
+                        class="hidden"
+                    />
                     <button
                         type="button"
                         data-action="pull-live-mx3"
+                        aria-pressed={sourceMode === 'live' ? 'true' : 'false'}
                         onClick={() => {
                             void handleLoadLiveMx3();
                         }}
                         class={sourceMode === 'live' ? BTN_SMALL_PRIMARY : BTN_SMALL}
                     >
-                        <Bi en="Live Calculator .mx3" zh="当前计算器 .mx3" />
+                        <Bi
+                            en="Audit Current Core Calculator Parameters"
+                            zh="审计当前主计算器参数"
+                        />
+                    </button>
+                    <button
+                        type="button"
+                        data-action="open-local-mx3"
+                        onClick={() => mx3FileInputRef.current?.click()}
+                        class={BTN_SMALL}
+                    >
+                        <Bi en="Open .mx3 File" zh="打开本地 .mx3" />
                     </button>
                     <button
                         type="button"
                         data-action="load-mx3-demo"
+                        aria-pressed={sourceMode === 'demo' ? 'true' : 'false'}
                         onClick={handleLoadFaultyDemo}
                         class={sourceMode === 'demo' ? BTN_SMALL_PRIMARY : BTN_SMALL}
                     >
@@ -289,6 +392,31 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
             </div>
 
             <div class="p-3.5 space-y-3.5 min-w-0">
+                {/* Clean Role-Separation Cross-Link to Tab 5 Commented .mx3 Template & Paper Tables */}
+                {onNavigateExports ? (
+                    <div
+                        data-mx3-role-crosslink="to-exports"
+                        class="border border-border rounded bg-surface px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs"
+                    >
+                        <span class="cf-sublabel text-text-muted">
+                            <Bi
+                                en="Need to generate a rich self-documenting .mx3 template, LaTeX booktabs table, or JSON snapshot from the current calculator?"
+                                zh="若需从当前主计算器参数生成带完整单位与弛豫工作流注释的 .mx3 模板、LaTeX 论文表格或 JSON 存档："
+                            />
+                        </span>
+                        <button
+                            type="button"
+                            data-action="jump-mx3-audit-to-exports"
+                            onClick={onNavigateExports}
+                            class={BTN_JUMP}
+                        >
+                            <Bi
+                                en="Export Commented .mx3 & Tables →"
+                                zh="前往导出带注释 .mx3 模板与表格 →"
+                            />
+                        </button>
+                    </div>
+                ) : null}
                 {sourceMode === 'live' ? (
                     <ZeroAssumptionGateBanner
                         store={store}
@@ -351,7 +479,27 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                     }
                                     class={BTN_SMALL}
                                 >
-                                    <Bi en="Download .mx3" zh="下载 .mx3" />
+                                    <Bi en="Save Repaired .mx3" zh="保存修复后 .mx3" />
+                                </button>
+                                <button
+                                    type="button"
+                                    data-action="toggle-mx3-soft-wrap"
+                                    aria-pressed={softWrapLines ? 'true' : 'false'}
+                                    onClick={() => setSoftWrapLines(!softWrapLines)}
+                                    class={softWrapLines ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                                >
+                                    <Bi
+                                        en={
+                                            softWrapLines
+                                                ? 'Soft Wrap: On (Inspect)'
+                                                : 'Soft Wrap: Off (Edit)'
+                                        }
+                                        zh={
+                                            softWrapLines
+                                                ? '自动换行: 开 (检视)'
+                                                : '自动换行: 关 (编辑)'
+                                        }
+                                    />
                                 </button>
                                 <button
                                     type="button"
@@ -370,18 +518,88 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                             </div>
                         </div>
 
-                        <textarea
-                            rows={13}
-                            value={mx3Script}
-                            placeholder={editorPlaceholder}
-                            onInput={(e) => {
-                                setSourceMode('manual');
-                                setMx3Script((e.currentTarget as HTMLTextAreaElement).value);
-                            }}
-                            spellcheck={false}
-                            aria-label="MuMax3 script source editor"
-                            class="cf-code w-full min-w-0 border border-border rounded bg-background p-2.5 text-foreground focus:border-accent focus:outline-none"
-                        />
+                        {!softWrapLines ? (
+                            <div
+                                data-mx3-editor-mode="nowrap-numbered"
+                                class="cf-mx3-editor-shell h-[310px]"
+                            >
+                                <div
+                                    ref={gutterRef}
+                                    data-mx3-line-gutter
+                                    aria-hidden="true"
+                                    class="cf-mx3-gutter h-full"
+                                >
+                                    {physicalLines.map((_, idx) => (
+                                        <div key={idx}>{idx + 1}</div>
+                                    ))}
+                                    <div class="h-5" aria-hidden="true" />
+                                </div>
+                                <textarea
+                                    rows={13}
+                                    wrap="off"
+                                    value={mx3Script}
+                                    placeholder={editorPlaceholder}
+                                    onScroll={(e) => {
+                                        if (gutterRef.current) {
+                                            gutterRef.current.scrollTop = (
+                                                e.currentTarget as HTMLTextAreaElement
+                                            ).scrollTop;
+                                        }
+                                    }}
+                                    onInput={(e) => {
+                                        setSourceMode('manual');
+                                        setMx3Script((e.currentTarget as HTMLTextAreaElement).value);
+                                    }}
+                                    spellcheck={false}
+                                    aria-label="MuMax3 script source editor"
+                                    class="cf-code cf-mx3-nowrap-textarea h-full text-foreground focus:outline-none"
+                                />
+                            </div>
+                        ) : (
+                            <div
+                                data-mx3-editor-mode="softwrap-numbered"
+                                class="border border-border rounded bg-background overflow-hidden min-w-0 max-w-full"
+                            >
+                                <div class="px-2.5 py-1 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-muted">
+                                    <span>
+                                        <Bi
+                                            en={`Soft-wrap line inspector (${physicalLines.length} real \\n lines; wrapped continuations carry no line number)`}
+                                            zh={`自动换行分行检视（共 ${physicalLines.length} 个真实 \\n 物理行；折行续行不标行号）`}
+                                        />
+                                    </span>
+                                    <button
+                                        type="button"
+                                        data-action="mx3-return-edit"
+                                        onClick={() => setSoftWrapLines(false)}
+                                        class="text-accent underline cursor-pointer"
+                                    >
+                                        <Bi en="Edit Source →" zh="返回源码编辑 →" />
+                                    </button>
+                                </div>
+                                <div
+                                    data-mx3-wrapped-lines
+                                    class="max-h-[280px] overflow-y-auto divide-y divide-border/40"
+                                >
+                                    {physicalLines.map((lineText, idx) => (
+                                        <div
+                                            key={idx}
+                                            data-mx3-physical-line={idx + 1}
+                                            class="grid grid-cols-[2.75rem_minmax(0,1fr)] items-stretch"
+                                        >
+                                            <span
+                                                aria-hidden="true"
+                                                class="cf-code select-none bg-surface border-r border-border px-1.5 py-0.5 text-right text-text-muted text-[12.5px] leading-[1.55]"
+                                            >
+                                                {idx + 1}
+                                            </span>
+                                            <code class="cf-code block px-2.5 py-0.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-foreground text-[12.5px] leading-[1.55] min-w-0">
+                                                {lineText.length > 0 ? lineText : ' '}
+                                            </code>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
                         {repairNotice ? (
                             <div class="border border-accent rounded p-2 text-xs text-accent">
@@ -462,6 +680,34 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                     </div>
                                 </div>
 
+                                {auditedOvfSizes ? (
+                                    <div
+                                        data-audit-ovf-size
+                                        class="border border-border rounded bg-surface px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap text-[11.5px] cf-tabular"
+                                    >
+                                        <span class="inline-flex items-center gap-1 text-text-muted">
+                                            <Bi
+                                                en="Audited Script 1-Frame OVF Size:"
+                                                zh="该脚本单帧 OVF 体积:"
+                                            />
+                                            <StandaloneInfoPopover
+                                                infoId="ovf_size"
+                                                symbolForAria="Audited script OVF file size"
+                                            />
+                                        </span>
+                                        <span class="text-foreground">
+                                            <code class="cf-code">OVF2_BINARY</code>{' '}
+                                            <strong>
+                                                {formatByteCount(auditedOvfSizes.ovf2BinaryBytes)}
+                                            </strong>{' '}
+                                            · <code class="cf-code">OVF1_BINARY</code>{' '}
+                                            {formatByteCount(auditedOvfSizes.ovf1BinaryBytes)} ·{' '}
+                                            <code class="cf-code">OVF2_TEXT</code> ~
+                                            {formatByteCount(auditedOvfSizes.ovf2TextBytes)}
+                                        </span>
+                                    </div>
+                                ) : null}
+
                                 {auditReport.guidedMeshAdvisor?.triggered &&
                                 auditReport.guidedMeshAdvisor.suggestion ? (
                                     <div class="border border-foreground rounded p-3 space-y-2 text-xs">
@@ -506,9 +752,14 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                                 </button>
                                             </div>
                                         </div>
-                                        <pre class="cf-code m-0 p-2 border border-border rounded bg-surface overflow-x-auto">
-                                            {auditReport.guidedMeshAdvisor.suggestion.mx3Snippet}
-                                        </pre>
+                                        <div class="w-full max-w-full min-w-0 overflow-hidden">
+                                            <pre class="cf-code m-0 p-2 w-full max-w-full min-w-0 border border-border rounded bg-surface overflow-x-auto">
+                                                {
+                                                    auditReport.guidedMeshAdvisor.suggestion
+                                                        .mx3Snippet
+                                                }
+                                            </pre>
+                                        </div>
                                     </div>
                                 ) : null}
 

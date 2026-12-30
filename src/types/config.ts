@@ -29,6 +29,7 @@ export interface NavLink {
     href: string;
     label: string;
     isActive: boolean;
+    kind?: "academic" | "tool";
 }
 
 export interface SocialLink {

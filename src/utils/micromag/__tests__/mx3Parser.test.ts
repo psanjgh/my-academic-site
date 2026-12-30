@@ -15,6 +15,7 @@ import {
     parseMx3Script,
 } from '../mx3Parser.ts';
 import { solveSkyrmionVariational } from '../skyrmionVariational.ts';
+import { computeOrbitalTorque } from '../spintronics.ts';
 import { buildTopologyMx3Hint } from '../topology.ts';
 
 /**
@@ -1787,5 +1788,106 @@ describe('Adversarial Security, Prototype-Collision, Deep-Nesting & Stage 1 Mult
         for (const d of extShapeRep.diagnostics) {
             assert.equal(/(上方|下方|左侧|右侧)/.test(d.remediationZh), false);
         }
+    });
+
+    it('enforces upstream engine/{temperature,heun,rk23,rk4,rk45dp,rk56,euler,backwardeuler}.go thermal solver severities and round-trips rich commented .mx3 & Orbital Torque snippets', () => {
+        const baseThermal = 'SetGridsize(64, 64, 1)\nSetCellsize(2e-9, 2e-9, 1e-9)\nMsat = 600e3\nAex = 12e-12\nalpha = 0.05\nTemp = 300\n';
+
+        // 1. SetSolver(1) (Euler) violates Stratonovich thermal drift (error), and SetSolver(-1) (BackwardEuler) without FixDt > 0 aborts fatally (exactly 1 error, no duplicate)
+        const eulerThermal = analyzeMx3Script(`${baseThermal}FixDt = 1e-14\nSetSolver(1)`);
+        assert.equal(
+            eulerThermal.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_INCOMPATIBLE_SOLVER' && d.severity === 'error',
+            ),
+            true,
+        );
+
+        const backwardEulerNoFixDt = analyzeMx3Script(`${baseThermal}SetSolver(-1)`);
+        assert.equal(backwardEulerNoFixDt.counts.error, 1);
+        assert.equal(
+            backwardEulerNoFixDt.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_MISSING_FIXDT' && d.severity === 'error',
+            ),
+            true,
+        );
+
+        // Upstream engine/rk4.go:19-77 is adaptive on Dt_si when FixDt == 0 (does NOT abort), emitting warnings rather than a false fatal error
+        const rk4NoFixDt = analyzeMx3Script(`${baseThermal}SetSolver(4)`);
+        assert.equal(rk4NoFixDt.counts.error, 0);
+        assert.equal(
+            rk4NoFixDt.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_INCOMPATIBLE_SOLVER' && d.severity === 'warning',
+            ),
+            true,
+        );
+
+        // 2. SetSolver(6) (RK56, Leliaert 2017 adaptive thermal solver) is supported with or without FixDt (severity: 'info', 0 errors, 0 contradictory FixDt warnings)
+        const rk56Adaptive = analyzeMx3Script(`${baseThermal}SetSolver(6)`);
+        assert.equal(rk56Adaptive.counts.error, 0);
+        assert.equal(rk56Adaptive.counts.warning, 0);
+        assert.equal(
+            rk56Adaptive.diagnostics.some((d) => d.code === 'MX3_THERMAL_MISSING_FIXDT'),
+            false,
+        );
+        assert.equal(
+            rk56Adaptive.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_INCOMPATIBLE_SOLVER' && d.severity === 'info',
+            ),
+            true,
+        );
+
+        const rk56Thermal = analyzeMx3Script(`${baseThermal}FixDt = 1e-14\nSetSolver(6)`);
+        assert.equal(rk56Thermal.counts.error, 0);
+        assert.equal(
+            rk56Thermal.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_INCOMPATIBLE_SOLVER' && d.severity === 'info',
+            ),
+            true,
+        );
+
+        // 3. SetSolver(5) (Dormand-Prince RK45) at Temp > 0 is supported upstream with caution (severity: 'warning', 0 errors)
+        const rk45Thermal = analyzeMx3Script(`${baseThermal}FixDt = 1e-14\nSetSolver(5)`);
+        assert.equal(rk45Thermal.counts.error, 0);
+        assert.equal(
+            rk45Thermal.diagnostics.some(
+                (d) => d.code === 'MX3_THERMAL_INCOMPATIBLE_SOLVER' && d.severity === 'warning',
+            ),
+            true,
+        );
+
+        // 4. Classic fixed-step FixDt > 0 + SetSolver(2) (Heun) produces 0 thermal diagnostics
+        const heunFixed = analyzeMx3Script(`${baseThermal}FixDt = 1e-14\nSetSolver(2)`);
+        assert.equal(heunFixed.counts.error, 0);
+        assert.equal(
+            heunFixed.diagnostics.some((d) => d.code.startsWith('MX3_THERMAL_')),
+            false,
+        );
+
+        // 5. Rich commented .mx3 template + Orbital Torque AddFieldTerm snippet round-trip with 0 errors
+        const richScript = generateMx3Script({
+            grid: { Nx: 64, Ny: 64, Nz: 1, dx: 2e-9, dy: 2e-9, dz: 1e-9 },
+            material: {
+                M_s: 600e3,
+                A_ex: 12e-12,
+                K_u1: 500e3,
+                D_ind: 2.5e-3,
+                alpha: 0.04,
+                B_ext: [0.01, 0, 0.05],
+            },
+        });
+        const ot = computeOrbitalTorque({
+            M_s: 600e3,
+            t_FM: 1e-9,
+            J: 5e10,
+            theta_OH: 0.35,
+            T_int: 0.5,
+            eta_LS: 0.45,
+            eta_FL_OT: 0.15,
+        });
+        const combinedRep = analyzeMx3Script(`${richScript.script}\n${ot.mx3CustomFieldSnippet}`);
+        assertNoNonFiniteAnywhere(combinedRep);
+        assert.equal(combinedRep.counts.error, 0);
+        assert.equal(combinedRep.parseResult.extracted.hasCustomFieldTerm, true);
+        assert.deepEqual(combinedRep.parseResult.extracted.B_ext?.value, [0.01, 0, 0.05]);
     });
 });

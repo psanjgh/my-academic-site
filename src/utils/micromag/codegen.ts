@@ -9,7 +9,12 @@
 import { MU_0, resolveGammaLL } from './constants.ts';
 import { computeAharoniPrism } from './demag.ts';
 import { computeFftWindowDiagnostics } from './dynamics.ts';
-import { checkSpintronicsRegisterConflict, computeSot } from './spintronics.ts';
+import {
+    checkSpintronicsRegisterConflict,
+    computeMtjSlonczewski,
+    computeOrbitalTorque,
+    computeSot,
+} from './spintronics.ts';
 import {
     isFiniteNumber,
     isNonNegativeFinite,
@@ -21,6 +26,37 @@ import {
     type Mx3CodegenOutput,
     type Vector3Tuple,
 } from './types.ts';
+
+function countSigDigits12(x: number): number {
+    const abs = Math.abs(normalizeZero(x));
+    if (abs === 0 || !Number.isFinite(abs)) {
+        return 1;
+    }
+    const expStr = Number(abs.toPrecision(12)).toExponential();
+    const mantissa = (expStr.split('e')[0] ?? '').replace('.', '');
+    return mantissa.replace(/0+$/, '').length || 1;
+}
+
+function fmtCellStep(stepM: number, axisCells: number): string {
+    const clean = normalizeZero(stepM);
+    if (clean === 0) {
+        return '0';
+    }
+    if (countSigDigits12(clean) <= 6) {
+        return Number(clean.toPrecision(6)).toString();
+    }
+    if (Number.isSafeInteger(axisCells) && axisCells > 1) {
+        const boxLen = normalizeZero(clean * axisCells);
+        if (isPositiveFinite(boxLen) && countSigDigits12(boxLen) <= 6) {
+            const boxNm = Number((boxLen * 1e9).toPrecision(6));
+            if (boxNm >= 0.01 && boxNm < 1e6 && countSigDigits12(boxNm) <= 6) {
+                return `${boxNm.toString()}e-9 / ${axisCells}`;
+            }
+            return `${Number(boxLen.toPrecision(6)).toString()} / ${axisCells}`;
+        }
+    }
+    return Number(clean.toPrecision(6)).toString();
+}
 
 function fmt(x: number): string {
     const clean = normalizeZero(x);
@@ -75,17 +111,23 @@ function buildSotSlonczewskiLines(params: {
     if (params.emitDisableZhangLi) {
         lines.push('DisableZhangLiTorque = true');
     }
-    lines.push('Lambda = 1');
-    lines.push(`Pol = ${fmt(params.pol)}`);
-    lines.push(`EpsilonPrime = ${fmt(params.epsPrime)}`);
-    lines.push(`FreeLayerThickness = ${fmt(params.t_FM)}`);
+    lines.push('Lambda = 1 // Symmetric Slonczewski torque prefactor');
+    lines.push(`Pol = ${fmt(params.pol)} // Mapped from spin Hall angle theta_SH`);
+    lines.push(`EpsilonPrime = ${fmt(params.epsPrime)} // Field-like SOT term 0.5 * theta_SH * eta_FL`);
+    lines.push(`FreeLayerThickness = ${fmt(params.t_FM)} // Unit: m`);
     lines.push(
         `FixedLayerPosition = ${params.pos === 'BOTTOM' ? 'FIXEDLAYER_BOTTOM' : 'FIXEDLAYER_TOP'}`,
     );
     lines.push(
-        `FixedLayer = vector(${fmt(params.pHat[0])}, ${fmt(params.pHat[1])}, ${fmt(params.pHat[2])})`,
+        `FixedLayer = vector(${fmt(params.pHat[0])}, ${fmt(params.pHat[1])}, ${fmt(params.pHat[2])}) // Unit spin-polarization direction`,
     );
-    lines.push(`J = vector(0, 0, ${fmt(params.J)})`);
+    if (params.pol === 0 && params.J !== 0) {
+        lines.push(
+            `J = vector(0, 0, 0) // Guarded from ${fmt(params.J)} A/m^2: MuMax3 engine/torque.go asserts Pol != 0 when J != 0`,
+        );
+    } else {
+        lines.push(`J = vector(0, 0, ${fmt(params.J)}) // Unit: A/m^2`);
+    }
     return lines;
 }
 
@@ -93,15 +135,22 @@ function buildSotCustomFieldLines(params: {
     bDL: number;
     bFL: number;
     pHat: Vector3Tuple;
+    emitRemoveCustomFields?: boolean;
 }): string[] {
-    return [
+    const lines: string[] = [
         '// --- Interfacial SOT (Decoupled Custom AddFieldTerm Mode) ---',
         '// Polarity: B_SOT = B_DL*(m x p_SOT) + B_FL*p_SOT => dm/dt_DL ~ +gammaLL/(1+alpha^2)*(B_DL + alpha*B_FL)*[m x (p_SOT x m)] (matches FIXEDLAYER_TOP)',
-        `p_SOT := ConstVector(${fmt(params.pHat[0])}, ${fmt(params.pHat[1])}, ${fmt(params.pHat[2])})`,
-        `B_SOT_DL := Mul(Const(${fmt(params.bDL)}), Cross(m, p_SOT))`,
-        `B_SOT_FL := Mul(Const(${fmt(params.bFL)}), p_SOT)`,
-        'AddFieldTerm(Add(B_SOT_DL, B_SOT_FL))',
     ];
+    if (params.emitRemoveCustomFields) {
+        lines.push('RemoveCustomFields()');
+    }
+    lines.push(
+        `p_SOT := ConstVector(${fmt(params.pHat[0])}, ${fmt(params.pHat[1])}, ${fmt(params.pHat[2])}) // Unit spin-polarization vector`,
+        `B_SOT_DL := Mul(Const(${fmt(params.bDL)}), Cross(m, p_SOT)) // Unit: T`,
+        `B_SOT_FL := Mul(Const(${fmt(params.bFL)}), p_SOT) // Unit: T`,
+        'AddFieldTerm(Add(B_SOT_DL, B_SOT_FL))',
+    );
+    return lines;
 }
 
 function buildTangentFrame(m: Vector3Tuple): { e1: Vector3Tuple; e2: Vector3Tuple } | null {
@@ -465,18 +514,73 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
         };
     }
 
+    if (
+        material.B_ext !== undefined &&
+        (!isFiniteNumber(material.B_ext[0]) ||
+            !isFiniteNumber(material.B_ext[1]) ||
+            !isFiniteNumber(material.B_ext[2]))
+    ) {
+        return {
+            valid: false,
+            script: '',
+            blocks: { header: '' },
+            warnings: ['External bias field B_ext components must be finite numbers in Tesla'],
+        };
+    }
+
     const warnings: string[] = [];
+
+    // Pre-validate optional Orbital Torque (OT) so uniform field-like B_OT_FL can be folded once
+    // into B_ext without ever emitting a duplicate B_OT_FL := Mul(..., p_OT) custom-field term.
+    let otPrecalc: ReturnType<typeof computeOrbitalTorque> | null = null;
+    let bOtFlVec: Vector3Tuple = [0, 0, 0];
+    if (input.ot !== undefined) {
+        otPrecalc = computeOrbitalTorque({
+            M_s: material.M_s,
+            t_FM: input.ot.t_FM,
+            J: input.ot.J,
+            theta_OH: input.ot.theta_OH,
+            T_int: input.ot.T_int,
+            eta_LS: input.ot.eta_LS,
+            eta_FL_OT: input.ot.eta_FL_OT,
+            theta_SH: input.sot?.theta_SH,
+            p_vec: input.ot.p_vec,
+        });
+        if (
+            !otPrecalc.valid ||
+            otPrecalc.xi_OT.value === null ||
+            otPrecalc.B_DL_OT.value === null ||
+            otPrecalc.B_FL_OT.value === null ||
+            otPrecalc.p_hat === null
+        ) {
+            return {
+                valid: false,
+                script: '',
+                blocks: { header: '' },
+                warnings: otPrecalc.warnings,
+            };
+        }
+        warnings.push(...otPrecalc.warnings);
+        bOtFlVec = [
+            normalizeZero(otPrecalc.B_FL_OT.value * otPrecalc.p_hat[0]),
+            normalizeZero(otPrecalc.B_FL_OT.value * otPrecalc.p_hat[1]),
+            normalizeZero(otPrecalc.B_FL_OT.value * otPrecalc.p_hat[2]),
+        ];
+    }
+
     const headerLines: string[] = [
         '// --- MuMax3 Core Geometry & Material Setup (SI Units) ---',
-        `SetGridsize(${grid.Nx}, ${grid.Ny}, ${grid.Nz})`,
-        `SetCellsize(${fmt(grid.dx)}, ${fmt(grid.dy)}, ${fmt(grid.dz)})`,
+        `SetGridsize(${grid.Nx}, ${grid.Ny}, ${grid.Nz}) // Finite-difference cell counts (Nx, Ny, Nz)`,
+        `SetCellsize(${fmtCellStep(grid.dx, grid.Nx)}, ${fmtCellStep(grid.dy, grid.Ny)}, ${fmtCellStep(grid.dz, grid.Nz)}) // Unit: m`,
     ];
 
     if (pbcX > 0 || pbcY > 0 || pbcZ > 0) {
-        headerLines.push(`SetPBC(${pbcX}, ${pbcY}, ${pbcZ})`);
+        headerLines.push(
+            `SetPBC(${pbcX}, ${pbcY}, ${pbcZ}) // Periodic demag image repeats per side (0 = open BC)`,
+        );
     }
     if (edgeSmooth > 0) {
-        headerLines.push(`EdgeSmooth = ${edgeSmooth}`);
+        headerLines.push(`EdgeSmooth = ${edgeSmooth} // Geometry sub-sampling count per axis`);
     }
 
     if (material.gamma !== undefined && material.gamma.mode !== 'mumax3') {
@@ -489,21 +593,45 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
                 warnings: [gammaRes.reason ?? 'Invalid gamma configuration'],
             };
         }
-        headerLines.push(`GammaLL = ${fmt(gammaRes.value)}`);
+        headerLines.push(`GammaLL = ${fmt(gammaRes.value)} // Unit: rad/(s*T)`);
     }
 
-    headerLines.push(`Msat = ${fmt(material.M_s)}`);
-    headerLines.push(`Aex = ${fmt(material.A_ex)}`);
-    headerLines.push(`Ku1 = ${fmt(material.K_u1)}`);
-    headerLines.push(`AnisU = vector(${fmt(anisHat[0])}, ${fmt(anisHat[1])}, ${fmt(anisHat[2])})`);
+    headerLines.push(`Msat = ${fmt(material.M_s)} // Unit: A/m`);
+    headerLines.push(`Aex = ${fmt(material.A_ex)} // Unit: J/m`);
+    headerLines.push(`Ku1 = ${fmt(material.K_u1)} // Unit: J/m^3`);
+    headerLines.push(
+        `AnisU = vector(${fmt(anisHat[0])}, ${fmt(anisHat[1])}, ${fmt(anisHat[2])}) // Unit vector: uniaxial easy-axis direction`,
+    );
 
     if (dInd !== 0) {
-        headerLines.push(`Dind = ${fmt(dInd)}`);
+        headerLines.push(
+            `Dind = ${fmt(dInd)} // Unit: J/m^2 (interfacial DMI; Dind > 0 favors outward Neel for -z core)`,
+        );
     }
     if (dBulk !== 0) {
-        headerLines.push(`Dbulk = ${fmt(dBulk)}`);
+        headerLines.push(`Dbulk = ${fmt(dBulk)} // Unit: J/m^2 (bulk chiral DMI)`);
     }
-    headerLines.push(`alpha = ${fmt(material.alpha)}`);
+    headerLines.push(`alpha = ${fmt(material.alpha)} // Dimensionless Gilbert damping`);
+
+    const baseBext: Vector3Tuple = material.B_ext ?? [0, 0, 0];
+    const netStaticBext: Vector3Tuple = [
+        normalizeZero(baseBext[0] + bOtFlVec[0]),
+        normalizeZero(baseBext[1] + bOtFlVec[1]),
+        normalizeZero(baseBext[2] + bOtFlVec[2]),
+    ];
+    const hasOtFl = bOtFlVec[0] !== 0 || bOtFlVec[1] !== 0 || bOtFlVec[2] !== 0;
+
+    if (
+        input.fmr === undefined &&
+        (netStaticBext[0] !== 0 || netStaticBext[1] !== 0 || netStaticBext[2] !== 0)
+    ) {
+        const bExtComment = hasOtFl
+            ? '// Unit: T (folds uniform field-like OT B_OT_FL once; zero custom-field double-counting)'
+            : '// Unit: T';
+        headerLines.push(
+            `B_ext = vector(${fmt(netStaticBext[0])}, ${fmt(netStaticBext[1])}, ${fmt(netStaticBext[2])}) ${bExtComment}`,
+        );
+    }
 
     if (input.thermal !== undefined) {
         if (!isNonNegativeFinite(input.thermal.Temp)) {
@@ -537,13 +665,15 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
             };
         }
         if (input.thermal.Temp > 0) {
-            headerLines.push(`Temp = ${fmt(input.thermal.Temp)}`);
+            headerLines.push(`Temp = ${fmt(input.thermal.Temp)} // Unit: K`);
             if (input.thermal.thermSeed !== undefined) {
-                headerLines.push(`ThermSeed(${input.thermal.thermSeed})`);
+                headerLines.push(`ThermSeed(${input.thermal.thermSeed}) // Integer RNG seed`);
             }
-            headerLines.push('SetSolver(2) // Heun solver required for stochastic thermal noise');
+            headerLines.push(
+                'SetSolver(2) // Classic Heun stochastic solver (SetSolver(6) RK56 also supported for adaptive thermal runs)',
+            );
             if (input.thermal.fixDt !== undefined) {
-                headerLines.push(`FixDt = ${fmt(input.thermal.fixDt)}`);
+                headerLines.push(`FixDt = ${fmt(input.thermal.fixDt)} // Unit: s`);
             } else {
                 warnings.push(
                     'Temp > 0 specified without FixDt: set an explicit FixDt > 0 in MuMax3 for stochastic Langevin integration.',
@@ -559,7 +689,9 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
     // Optional SOT block
     const usesNativeSlon =
         input.sot !== undefined && (input.sot.mode === 'slonczewski' || input.sot.mode === 'both');
+    const hasMtj = input.mtj !== undefined;
     const hasZhangLi = input.zhangLi !== undefined;
+    let emittedRemoveCustomFields = false;
 
     if (input.sot !== undefined) {
         const pos = input.sot.fixedLayerPosition ?? 'TOP';
@@ -607,6 +739,11 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
         }
 
         warnings.push(...sotCalc.warnings);
+        if (hasMtj && input.sot.mode === 'slonczewski') {
+            warnings.push(
+                'MuMax3 shared Slonczewski register conflict: interfacial SOT (Lambda = 1) and perpendicular MTJ STT (Lambda != 1) cannot both use native Slonczewski registers simultaneously; switch SOT to custom-field mode.',
+            );
+        }
         const signedBDL = sotCalc.B_DL.value;
         const signedBFL = sotCalc.B_FL.value;
 
@@ -616,6 +753,11 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
                     'MuMax3 FIXEDLAYER_BOTTOM polarity note: cuda/slonczewski2.cu negates J_z relative to FIXEDLAYER_TOP, flipping the damping-like torque to -B_DL * [m x (p x m)] (opposite to custom AddFieldTerm B_SOT_DL = B_DL * (m x p_hat)).',
                 );
             }
+            if (sotCalc.slonczewskiMapping.Pol.value === 0 && input.sot.J !== 0) {
+                warnings.push(
+                    'MuMax3 engine/torque.go panics if J != 0 while Pol == 0 ("spin polarization should not be 0"); emitted J = vector(0, 0, 0) because native Slonczewski SOT vanishes at theta_SH = 0.',
+                );
+            }
             const sotLines = buildSotSlonczewskiLines({
                 pol: sotCalc.slonczewskiMapping.Pol.value,
                 epsPrime: sotCalc.slonczewskiMapping.EpsilonPrime.value,
@@ -623,7 +765,7 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
                 pHat: sotCalc.p_hat,
                 J: input.sot.J,
                 pos,
-                emitDisableZhangLi: !hasZhangLi,
+                emitDisableZhangLi: !hasZhangLi && !hasMtj,
             });
             blocks.sot = sotLines.join('\n');
             sectionBlocks.push(blocks.sot);
@@ -633,10 +775,15 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
                     'SOT custom-field mode ignores fixedLayerPosition = BOTTOM (which only affects native Slonczewski via J_z negation in cuda/slonczewski2.cu); AddFieldTerm uses canonical B_SOT_DL = B_DL * (m x p_hat) matching FIXEDLAYER_TOP.',
                 );
             }
+            const emitRemove = otPrecalc !== null && !emittedRemoveCustomFields;
+            if (emitRemove) {
+                emittedRemoveCustomFields = true;
+            }
             const sotLines = buildSotCustomFieldLines({
                 bDL: signedBDL,
                 bFL: signedBFL,
                 pHat: sotCalc.p_hat,
+                emitRemoveCustomFields: emitRemove,
             });
             blocks.sot = sotLines.join('\n');
             sectionBlocks.push(blocks.sot);
@@ -646,10 +793,15 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
                     'SOT dual-mode polarity alignment: cuda/slonczewski2.cu negates J_z when FixedLayerPosition == FIXEDLAYER_BOTTOM; the commented alternative Slonczewski block sets J_z = -J to match the active AddFieldTerm torque polarity (+B_DL * [m x (p x m)]).',
                 );
             }
+            const emitRemove = otPrecalc !== null && !emittedRemoveCustomFields;
+            if (emitRemove) {
+                emittedRemoveCustomFields = true;
+            }
             const activeCustom = buildSotCustomFieldLines({
                 bDL: signedBDL,
                 bFL: signedBFL,
                 pHat: sotCalc.p_hat,
+                emitRemoveCustomFields: emitRemove,
             });
             const altJ = pos === 'BOTTOM' ? normalizeZero(-input.sot.J) : input.sot.J;
             const altHeader =
@@ -669,6 +821,90 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
             blocks.sot = [...activeCustom, '', ...altSlon].join('\n');
             sectionBlocks.push(blocks.sot);
         }
+    }
+
+    // Optional Perpendicular MTJ Slonczewski STT block (Lambda != 1)
+    if (input.mtj !== undefined) {
+        const mtjPos = input.mtj.fixedLayerPosition ?? 'TOP';
+        const mtjCalc = computeMtjSlonczewski({
+            M_s: material.M_s,
+            t_FM: input.mtj.t_FM,
+            J_z: input.mtj.J_z,
+            Pol: input.mtj.Pol,
+            Lambda: input.mtj.Lambda,
+            EpsilonPrime: input.mtj.EpsilonPrime,
+            p_vec: input.mtj.p_vec,
+            fixedLayerPosition: mtjPos,
+            alpha: material.alpha,
+        });
+        if (!mtjCalc.valid || mtjCalc.p_hat === null) {
+            return {
+                valid: false,
+                script: '',
+                blocks,
+                warnings: mtjCalc.warnings,
+            };
+        }
+        warnings.push(...mtjCalc.warnings);
+        if (hasZhangLi) {
+            const mtjZlConflict = checkSpintronicsRegisterConflict({
+                enableSlonczewski: true,
+                enableZhangLi: true,
+                disableSlonczewskiTorque: false,
+                disableZhangLiTorque: false,
+            });
+            if (
+                mtjZlConflict.hasConflict &&
+                mtjZlConflict.warning &&
+                !warnings.includes(mtjZlConflict.warning)
+            ) {
+                warnings.push(mtjZlConflict.warning);
+            }
+        }
+        const mtjLines: string[] = [
+            '// --- Perpendicular MTJ Slonczewski STT (MuMax3 Native Asymmetric Mode) ---',
+        ];
+        if (!hasZhangLi) {
+            mtjLines.push('DisableZhangLiTorque = true');
+        }
+        const mtjZeroPolNonZeroJ = input.mtj.Pol === 0 && input.mtj.J_z !== 0;
+        mtjLines.push(
+            `Lambda = ${fmt(input.mtj.Lambda)} // Slonczewski angular asymmetry parameter`,
+            `Pol = ${fmt(input.mtj.Pol)} // Tunnel spin polarization P`,
+            `EpsilonPrime = ${fmt(input.mtj.EpsilonPrime ?? 0)} // Secondary field-like Slonczewski parameter`,
+            `FreeLayerThickness = ${fmt(input.mtj.t_FM)} // Unit: m`,
+            `FixedLayerPosition = ${mtjPos === 'BOTTOM' ? 'FIXEDLAYER_BOTTOM' : 'FIXEDLAYER_TOP'}`,
+            `FixedLayer = vector(${fmt(mtjCalc.p_hat[0])}, ${fmt(mtjCalc.p_hat[1])}, ${fmt(mtjCalc.p_hat[2])}) // Unit reference-layer direction`,
+            mtjZeroPolNonZeroJ
+                ? `J = vector(0, 0, 0) // Guarded from J_z = ${fmt(input.mtj.J_z)} A/m^2: MuMax3 engine/torque.go asserts Pol != 0 when J != 0`
+                : `J = vector(0, 0, ${fmt(input.mtj.J_z)}) // Perpendicular tunnel current density, Unit: A/m^2`,
+        );
+        blocks.mtj = mtjLines.join('\n');
+        sectionBlocks.push(blocks.mtj);
+    }
+
+    // Optional Orbital Torque (OT) block (strictly free of B_OT_FL := Mul(..., p_OT) double-counting)
+    if (otPrecalc !== null && input.ot !== undefined && otPrecalc.p_hat !== null) {
+        const bDlOtVal = otPrecalc.B_DL_OT.value!;
+        const bDlVec: Vector3Tuple = [
+            normalizeZero(bDlOtVal * otPrecalc.p_hat[0]),
+            normalizeZero(bDlOtVal * otPrecalc.p_hat[1]),
+            normalizeZero(bDlOtVal * otPrecalc.p_hat[2]),
+        ];
+        const otLines: string[] = [
+            '// --- Orbital Torque (OT via Decoupled Custom AddFieldTerm; Experimental) ---',
+            `// xi_OT = theta_OH * T_int * eta_LS = ${fmt(otPrecalc.xi_OT.value!)}, J = ${fmt(input.ot.J)} A/m^2, t_FM = ${fmt(input.ot.t_FM)} m`,
+            '// Uniform field-like B_OT_FL is folded once into B_ext without adding a duplicate field-like custom term.',
+        ];
+        if (!emittedRemoveCustomFields) {
+            otLines.push('RemoveCustomFields()');
+            emittedRemoveCustomFields = true;
+        }
+        otLines.push(
+            `AddFieldTerm(Cross(m, ConstVector(${fmt(bDlVec[0])}, ${fmt(bDlVec[1])}, ${fmt(bDlVec[2])}))) // B_OT_DL = B_DL_OT * (m x p_hat), Unit: T`,
+        );
+        blocks.ot = otLines.join('\n');
+        sectionBlocks.push(blocks.ot);
     }
 
     // Optional Bulk Zhang-Li block
@@ -691,9 +927,9 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
         }
 
         const conflict = checkSpintronicsRegisterConflict({
-            enableSlonczewski: input.sot?.mode === 'slonczewski',
+            enableSlonczewski: input.sot?.mode === 'slonczewski' || hasMtj,
             enableZhangLi: true,
-            disableSlonczewskiTorque: input.sot?.mode !== 'slonczewski',
+            disableSlonczewskiTorque: input.sot?.mode !== 'slonczewski' && !hasMtj,
             disableZhangLiTorque: false,
         });
         if (conflict.hasConflict && conflict.warning && !warnings.includes(conflict.warning)) {
@@ -701,16 +937,27 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
         }
 
         const zlLines: string[] = ['// --- Bulk Intralayer Zhang-Li STT ---'];
-        if (input.sot?.mode !== 'slonczewski') {
+        if (input.sot?.mode !== 'slonczewski' && !hasMtj) {
             zlLines.push('DisableSlonczewskiTorque = true');
         } else {
             zlLines.push(
                 '// WARNING: Overwrites global Pol and J set in Native Slonczewski block above; use SOT custom-field mode to combine SOT + Zhang-Li',
             );
         }
-        zlLines.push(`Pol = ${fmt(Pol)}`);
-        zlLines.push(`xi = ${fmt(xi)}`);
-        zlLines.push(`J = vector(${fmt(J_vec[0])}, ${fmt(J_vec[1])}, ${fmt(J_vec[2])})`);
+        const zlHasNonZeroJ = J_vec[0] !== 0 || J_vec[1] !== 0 || J_vec[2] !== 0;
+        const zlZeroPolNonZeroJ = Pol === 0 && zlHasNonZeroJ;
+        if (zlZeroPolNonZeroJ) {
+            warnings.push(
+                'MuMax3 engine/torque.go panics if J != 0 while Pol == 0 ("spin polarization should not be 0"); emitted J = vector(0, 0, 0) because Zhang-Li STT vanishes at Pol = 0.',
+            );
+        }
+        zlLines.push(`Pol = ${fmt(Pol)} // Dimensionless carrier spin polarization`);
+        zlLines.push(`xi = ${fmt(xi)} // Dimensionless non-adiabaticity parameter`);
+        zlLines.push(
+            zlZeroPolNonZeroJ
+                ? `J = vector(0, 0, 0) // Guarded from (${fmt(J_vec[0])}, ${fmt(J_vec[1])}, ${fmt(J_vec[2])}) A/m^2: MuMax3 engine/torque.go asserts Pol != 0 when J != 0`
+                : `J = vector(${fmt(J_vec[0])}, ${fmt(J_vec[1])}, ${fmt(J_vec[2])}) // Unit: A/m^2`,
+        );
         blocks.zhangLi = zlLines.join('\n');
         sectionBlocks.push(blocks.zhangLi);
     }
@@ -832,21 +1079,40 @@ export function generateMx3Script(input: Mx3CodegenInput): Mx3CodegenOutput {
             return `${fmt(b0)} ${op} ${magTerm}`;
         };
 
-        const bxExpr = compExpr(B_static[0], rfHat[0]);
-        const byExpr = compExpr(B_static[1], rfHat[1]);
-        const bzExpr = compExpr(B_static[2], rfHat[2]);
+        const effBStatic: Vector3Tuple = [
+            normalizeZero(B_static[0] + bOtFlVec[0]),
+            normalizeZero(B_static[1] + bOtFlVec[1]),
+            normalizeZero(B_static[2] + bOtFlVec[2]),
+        ];
+        const bxExpr = compExpr(effBStatic[0], rfHat[0]);
+        const byExpr = compExpr(effBStatic[1], rfHat[1]);
+        const bzExpr = compExpr(effBStatic[2], rfHat[2]);
 
         const fmrLines: string[] = [
             '// --- Broadband FMR Sinc-Pulse Excitation ---',
-            `B_rf := ${fmt(B_rf)}`,
-            `f_max := ${fmt(f_max)}`,
-            `t_0 := ${fmt(t_0)}`,
-            `B_ext = vector(${bxExpr}, ${byExpr}, ${bzExpr})`,
-            `TableAutoSave(${fmt(dt_sample)})`,
-            `Run(${fmt(T_total)})`,
+            `B_rf := ${fmt(B_rf)} // Unit: T`,
+            `f_max := ${fmt(f_max)} // Unit: Hz`,
+            `t_0 := ${fmt(t_0)} // Unit: s`,
+            `B_ext = vector(${bxExpr}, ${byExpr}, ${bzExpr}) // Unit: T`,
+            `TableAutoSave(${fmt(dt_sample)}) // Unit: s`,
+            `Run(${fmt(T_total)}) // Unit: s`,
         ];
         blocks.fmr = fmrLines.join('\n');
         sectionBlocks.push(blocks.fmr);
+    } else {
+        const workflowLines: string[] = [
+            '// --- Optional Output, Relaxation & Time-Evolution Workflow (Uncomment as Needed) ---',
+            '// OutputFormat = OVF2_BINARY // Compact 32-bit binary OVF 2.0 (or OVF1_BINARY / OVF2_TEXT)',
+            '// m = Uniform(0, 0, 1) // Or: m = RandomMag() / m = NeelSkyrmion(1, -1)',
+            '// Static equilibrium: uncomment ONE solver below (do NOT run both back-to-back unless refining):',
+            '// relax() // Pick ONE: torque-driven LLG energy descent (safer from high-energy / random initial states)',
+            '// minimize() // Pick ONE: fast conjugate-gradient energy minimizer (best near smooth local equilibria / field sweeps)',
+            '// TableAdd(E_total)',
+            '// TableAutoSave(1e-11) // Save scalar table every 10 ps (Unit: s)',
+            '// AutoSave(m, 1e-10) // Save magnetization OVF snapshot every 100 ps (Unit: s)',
+            '// run(10e-9) // Set run time to 10 ns, adjust as needed (Unit: s)',
+        ];
+        sectionBlocks.push(workflowLines.join('\n'));
     }
 
     return {

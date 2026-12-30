@@ -20,6 +20,9 @@ import {
     type LocalDefectInput,
     type LocalDefectOutput,
     type QuantityResult,
+    type RetentionStabilityRegime,
+    type SingleDomainStabilityInput,
+    type SingleDomainStabilityOutput,
     type SurfaceAnisotropyInput,
     type SurfaceAnisotropyOutput,
     type ThermalInput,
@@ -27,7 +30,7 @@ import {
 } from './types.ts';
 
 export const MUMAX3_THERMAL_SOLVER_NOTE =
-    'Stochastic Langevin dynamics in MuMax3 requires a fixed time step (FixDt > 0) with SetSolver(2) (Heun) or fixed-step RK23; adaptive RK45 breaks white-noise variance scaling.';
+    'Classic stochastic Langevin benchmarks in MuMax3 use fixed-step Heun (FixDt > 0 with SetSolver(2)), while upstream MuMax3 also supports adaptive thermal stepping (FixDt = 0) via per-step noise caching and sqrt(dt_old / dt_new) rejection rescaling (SetSolver(6) 6-stage Fehlberg recommended by Leliaert et al., AIP Adv. 7, 125010 (2017)); SetSolver(1) Euler is invalid at Temp > 0.';
 
 const DBL_MIN_NORMAL = 2.2250738585072014e-308;
 
@@ -630,5 +633,174 @@ export function computeLocalDefectModulation(
         sigma_DW_loc,
         Delta_sigma_DW,
         d_crit_2dw,
+    };
+}
+
+const JULIAN_YEAR_SECONDS = 31_557_600; // 365.25 * 86,400 s
+const TEN_YEARS_SECONDS = 10 * JULIAN_YEAR_SECONDS;
+const FLOAT64_MAX_LN = 709.782712893384;
+
+/**
+ * Evaluates coherent single-domain macrospin thermal stability factor
+ * Delta = K_eff * V / (k_B * T) and Neel-Arrhenius retention lifetime
+ * tau = tau_0 * exp(Delta) (default tau_0 = 1 ns) against the 10-year non-volatile
+ * storage criterion (Delta ~ 40-60), cleanly guarding K_eff <= 0, T === 0 K, and
+ * astronomic exp(Delta) float64 overflow via exact log10(tau).
+ */
+export function computeSingleDomainThermalStability(
+    input: SingleDomainStabilityInput,
+): SingleDomainStabilityOutput {
+    const tau0 = input.tau_0 ?? 1e-9;
+    if (
+        !isFiniteNumber(input.K_eff) ||
+        !isPositiveFinite(input.V) ||
+        !isNonNegativeFinite(input.T) ||
+        !isPositiveFinite(tau0)
+    ) {
+        const reason = 'Finite K_eff, volume V > 0, temperature T >= 0 K, and attempt time tau_0 > 0 are required';
+        const err = invalidResult(reason);
+        return {
+            valid: false,
+            E_b_J: err,
+            E_b_eV: err,
+            Delta: err,
+            tau_s: err,
+            log10_tau_s: err,
+            log10_tau_years: err,
+            Delta_10yr_criterion: err,
+            regime: 'invalid',
+        };
+    }
+
+    const delta10yr = Math.max(0, Math.log(TEN_YEARS_SECONDS) - Math.log(tau0));
+    const Delta_10yr_criterion = okResult(normalizeZero(delta10yr));
+
+    if (input.K_eff <= 0) {
+        const na = naResult(
+            'K_eff <= 0 (no perpendicular uniaxial energy barrier; coherent OOP retention requires K_eff > 0)',
+        );
+        return {
+            valid: true,
+            E_b_J: na,
+            E_b_eV: na,
+            Delta: na,
+            tau_s: na,
+            log10_tau_s: na,
+            log10_tau_years: na,
+            Delta_10yr_criterion,
+            regime: 'unstable-keff',
+        };
+    }
+
+    const ebJ = input.K_eff * input.V;
+    const ebEv =
+        ebJ >= DBL_MIN_NORMAL ? ebJ / E_CHARGE : (input.K_eff / E_CHARGE) * input.V;
+    if (!Number.isFinite(ebJ) || !Number.isFinite(ebEv)) {
+        const reason = 'Macrospin energy barrier E_b = K_eff * V overflowed IEEE-754 double precision';
+        const err = invalidResult(reason);
+        return {
+            valid: false,
+            E_b_J: err,
+            E_b_eV: err,
+            Delta: err,
+            tau_s: err,
+            log10_tau_s: err,
+            log10_tau_years: err,
+            Delta_10yr_criterion: err,
+            regime: 'invalid',
+        };
+    }
+
+    if (input.T === 0) {
+        const naZeroT = naResult(
+            'T === 0 K (deterministic zero-temperature limit; thermal barrier ratio Delta = E_b / (k_B T) diverges as T -> 0+)',
+        );
+        return {
+            valid: true,
+            E_b_J: okResult(normalizeZero(ebJ)),
+            E_b_eV: okResult(normalizeZero(ebEv)),
+            Delta: naZeroT,
+            tau_s: naZeroT,
+            log10_tau_s: naZeroT,
+            log10_tau_years: naZeroT,
+            Delta_10yr_criterion,
+            regime: 'zero-temperature',
+        };
+    }
+
+    const eThJ = K_BOLTZMANN * input.T;
+    let deltaVal: number;
+    if (ebJ >= DBL_MIN_NORMAL && Number.isFinite(eThJ) && eThJ >= DBL_MIN_NORMAL) {
+        deltaVal = ebJ / eThJ;
+    } else {
+        const kOverT = input.K_eff / input.T;
+        const vOverKb = input.V / K_BOLTZMANN;
+        deltaVal =
+            Number.isFinite(kOverT) && Number.isFinite(vOverKb)
+                ? kOverT * vOverKb
+                : (input.K_eff / K_BOLTZMANN) * (input.V / input.T);
+    }
+
+    if (!Number.isFinite(deltaVal) || deltaVal < 0) {
+        const reason = 'Thermal stability factor Delta overflowed IEEE-754 double precision';
+        const err = invalidResult(reason);
+        return {
+            valid: false,
+            E_b_J: err,
+            E_b_eV: err,
+            Delta: err,
+            tau_s: err,
+            log10_tau_s: err,
+            log10_tau_years: err,
+            Delta_10yr_criterion: err,
+            regime: 'invalid',
+        };
+    }
+
+    const log10TauS = Math.log10(tau0) + deltaVal / Math.LN10;
+    const log10TauYears = log10TauS - Math.log10(JULIAN_YEAR_SECONDS);
+    if (!Number.isFinite(log10TauS) || !Number.isFinite(log10TauYears)) {
+        const reason = 'log10(tau) overflowed IEEE-754 double precision';
+        const err = invalidResult(reason);
+        return {
+            valid: false,
+            E_b_J: err,
+            E_b_eV: err,
+            Delta: err,
+            tau_s: err,
+            log10_tau_s: err,
+            log10_tau_years: err,
+            Delta_10yr_criterion: err,
+            regime: 'invalid',
+        };
+    }
+
+    const lnTauS = Math.log(tau0) + deltaVal;
+    const tau_s: QuantityResult =
+        lnTauS <= FLOAT64_MAX_LN
+            ? okResult(normalizeZero(Math.exp(lnTauS)))
+            : naResult(
+                  'Retention lifetime tau exceeds IEEE-754 float64 ceiling (> 1.8e308 s); refer to exact log10(tau)',
+              );
+
+    let regime: RetentionStabilityRegime;
+    if (deltaVal >= Math.max(40, delta10yr)) {
+        regime = 'non-volatile-10yr';
+    } else if (deltaVal >= 25) {
+        regime = 'intermediate-retention';
+    } else {
+        regime = 'superparamagnetic';
+    }
+
+    return {
+        valid: true,
+        E_b_J: okResult(normalizeZero(ebJ)),
+        E_b_eV: okResult(normalizeZero(ebEv)),
+        Delta: okResult(normalizeZero(deltaVal)),
+        tau_s,
+        log10_tau_s: okResult(normalizeZero(log10TauS)),
+        log10_tau_years: okResult(normalizeZero(log10TauYears)),
+        Delta_10yr_criterion,
+        regime,
     };
 }

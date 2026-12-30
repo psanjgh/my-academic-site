@@ -19,6 +19,7 @@ import { resolveGammaLL } from '../micromag/constants.ts';
 import { computeCoreStatics } from '../micromag/core.ts';
 import {
     isFiniteNumber,
+    isNonNegativeFinite,
     isPositiveFinite,
     isPositiveInteger,
     normalizeZero,
@@ -29,6 +30,7 @@ import {
     type GammaMode,
     type Mx3CodegenInput,
     type QuantityResult,
+    type Vector3Tuple,
 } from '../micromag/types.ts';
 import type {
     MaterialsExplorerDmiSignConvention,
@@ -45,7 +47,11 @@ import type {
     HelicityMode,
     SkyrmionInputSI,
 } from '../micromag/skyrmionVariational.ts';
-import type { TopologyAnsatzInput, TopologyWindingMode } from '../micromag/topology.ts';
+import type {
+    TopologyAnsatzInput,
+    TopologyGeometryMode,
+    TopologyWindingMode,
+} from '../micromag/topology.ts';
 import { biCopy } from './bi.ts';
 import type {
     CallenCallenPlotInput,
@@ -94,6 +100,7 @@ import {
 import {
     computeSnapshotComparison,
     createSnapshotManager,
+    type AbColumnParameters,
     type CalculatorPinnedSnapshot,
     type SnapshotComparisonReport,
     type SnapshotManager,
@@ -119,6 +126,7 @@ import {
     createNumericFieldController,
     formatDisplayNumber,
     syncFieldsAfterUnitSwitch,
+    type FieldMutationSource,
     type NumericFieldController,
     type SetSiValueOptions,
 } from './units.ts';
@@ -298,6 +306,7 @@ export const DEFAULT_CALCULATOR_FIELDS_SI: Readonly<Record<CalculatorFieldKey, n
         Ly: 256e-9,
         Lz: 0.4e-9,
         theta_B_deg: 0,
+        phi_B_deg: 0,
         Nx: 256,
         Ny: 256,
         Nz: 1,
@@ -394,18 +403,62 @@ export interface CreateCalculatorStoreOptions {
     readonly plotBuilders?: StoreSvgPlotBuilders | null;
 }
 
+const DEFAULT_BASELINE_CHECK_KEYS: readonly CalculatorFieldKey[] = Object.freeze([
+    'M_s',
+    'A_ex',
+    'K_u1',
+    'D_ind',
+    'D_bulk',
+    'K_s',
+    'D_s',
+    'alpha',
+    'g_factor',
+    't',
+    'Nx',
+    'Ny',
+    'Nz',
+    'dx',
+    'dy',
+    'dz',
+    'PBC_x',
+    'PBC_y',
+    'PBC_z',
+    'B_ext',
+    'theta_B_deg',
+    'phi_B_deg',
+]);
+
+export type DemagOverrideMode = 'auto' | 'thin-film' | 'aharoni-prism';
+export type ActiveDmiSymmetry = 'interfacial' | 'bulk';
+
 export interface CalculatorStore {
     // Global Modes & Conventions
     readonly unitSystem: ReadonlySignal<UnitSystemMode>;
     readonly dmiSignConvention: ReadonlySignal<DmiSignConventionMode>;
+    readonly activeDmiSymmetry: ReadonlySignal<ActiveDmiSymmetry>;
     readonly wideView: Signal<boolean>;
     readonly demagMode: Signal<DemagMode>;
+    readonly demagOverrideMode: ReadonlySignal<DemagOverrideMode>;
     readonly gammaMode: Signal<GammaMode>;
+    readonly enableStaticBext: Signal<boolean>;
+    readonly resolvedBextVector: ReadonlySignal<Vector3Tuple>;
     readonly enableSot: Signal<boolean>;
+    readonly enableMtj: Signal<boolean>;
+    readonly mtjLambda: Signal<number>;
+    readonly mtjEpsilonPrime: Signal<number>;
+    readonly mtjFixedLayerPos: Signal<'TOP' | 'BOTTOM'>;
+    readonly mtjFixedLayerVec: Signal<Vector3Tuple>;
     readonly enableZhangLi: Signal<boolean>;
+    readonly enableOt: Signal<boolean>;
+    readonly otThetaOh: Signal<number>;
+    readonly otTint: Signal<number>;
+    readonly otEtaLs: Signal<number>;
+    readonly otEtaFl: Signal<number>;
+    readonly otPvec: Signal<Vector3Tuple>;
     readonly skyrmionPolarity: Signal<CorePolarity>;
     readonly skyrmionHelicityMode: Signal<HelicityMode>;
     readonly skyrmionEnergyPlotUnit: Signal<SkyrmionEnergyPlotUnit>;
+    readonly topologyGeometryMode: Signal<TopologyGeometryMode>;
     readonly topologyPolarity: Signal<1 | -1>;
     readonly topologyWindingMode: Signal<TopologyWindingMode>;
     readonly topologyRadialWindingK: Signal<number>;
@@ -417,6 +470,7 @@ export interface CalculatorStore {
     readonly invalidDraftFields: ReadonlySignal<readonly CalculatorFieldKey[]>;
 
     // Materials Explorer Multi-Hop Provenance & Promotion Guards
+    readonly isDefaultBaseline: ReadonlySignal<boolean>;
     readonly singleSourcePresetId: ReadonlySignal<MaterialsExplorerPresetId | null>;
     readonly lastLoadedPreset: ReadonlySignal<MaterialsExplorerPreset | null>;
     readonly carriedOverFields: ReadonlySignal<readonly PartialPresetFieldKey[]>;
@@ -425,6 +479,7 @@ export interface CalculatorStore {
         Readonly<Partial<Record<PartialPresetFieldKey, ParameterProvenance>>>
     >;
     readonly mixedStateNotice: ReadonlySignal<PartialPresetMixedStateNotice | null>;
+    readonly dmiSignState: ReadonlySignal<MaterialsExplorerDmiSignConvention | null>;
     readonly confirmedZeroDmi: ReadonlySignal<boolean>;
     readonly confirmedZeroAlpha: ReadonlySignal<boolean>;
     readonly confirmedFallbackGamma: ReadonlySignal<'mumax3' | 'codata' | null>;
@@ -463,6 +518,8 @@ export interface CalculatorStore {
     setUnitSystem(mode: UnitSystemMode): void;
     toggleUnitSystem(): void;
     setDmiSignConvention(mode: DmiSignConventionMode): void;
+    setActiveDmiSymmetry(channel: ActiveDmiSymmetry): void;
+    setDemagOverrideMode(mode: DemagOverrideMode): void;
     resetFormToEmpty(options?: { readonly preserveMesh?: boolean }): void;
     resetToDefaultBaseline(): void;
     applyMaterialsPresetAsync(
@@ -501,6 +558,9 @@ export interface CalculatorStore {
     cancelSkyrmionSolve(): void;
     selectSkyrmionBranch(branchIndex: number): void;
     pinCurrentSnapshot(slot: SnapshotSlotId, customLabel?: string): CalculatorPinnedSnapshot;
+    loadSnapshotIntoForm(snapshot: CalculatorPinnedSnapshot): void;
+    loadAbParametersIntoForm(params: AbColumnParameters): void;
+    clearPresetAttributionForCustomImport(): void;
     toPermalinkPayload(): PermalinkPayload;
     encodePermalink(existingSearch?: string): string;
     applyPermalinkSearch(rawSearch: string): DecodedPermalinkResult;
@@ -520,13 +580,29 @@ export function createCalculatorStoreCore(
         options?.initialDmiConvention ?? 'mumax3-lifshitz',
     );
     const wideViewSig = options?.wideViewSignal ?? wideViewSignal;
-    const demagMode = signal<DemagMode>('thin-film');
+    const demagMode = signal<DemagMode>('aharoni-prism');
+    const demagOverrideModeSig = signal<DemagOverrideMode>('auto');
+    let autoEngageDemagOnPbcEdit = false;
+    const activeDmiSymmetrySig = signal<ActiveDmiSymmetry>('interfacial');
     const gammaMode = signal<GammaMode>('mumax3');
+    const enableStaticBext = signal<boolean>(false);
     const enableSot = signal<boolean>(false);
+    const enableMtj = signal<boolean>(false);
+    const mtjLambda = signal<number>(1.5);
+    const mtjEpsilonPrime = signal<number>(0);
+    const mtjFixedLayerPos = signal<'TOP' | 'BOTTOM'>('TOP');
+    const mtjFixedLayerVec = signal<Vector3Tuple>([0, 0, 1]);
     const enableZhangLi = signal<boolean>(false);
+    const enableOt = signal<boolean>(false);
+    const otThetaOh = signal<number>(0.35);
+    const otTint = signal<number>(0.5);
+    const otEtaLs = signal<number>(0.45);
+    const otEtaFl = signal<number>(0.15);
+    const otPvec = signal<Vector3Tuple>([0, -1, 0]);
     const skyrmionPolarity = signal<CorePolarity>(-1);
     const skyrmionHelicityMode = signal<HelicityMode>('neel');
     const skyrmionEnergyPlotUnit = signal<SkyrmionEnergyPlotUnit>('kBT300');
+    const topologyGeometryMode = signal<TopologyGeometryMode>('polar');
     const topologyPolarity = signal<1 | -1>(-1);
     const topologyWindingMode = signal<TopologyWindingMode>('multi-pi');
     const topologyRadialWindingK = signal<number>(1);
@@ -555,9 +631,94 @@ export function createCalculatorStoreCore(
 
     let suppressUserMutationTracking = false;
 
+    const syncAutoDemagFromMeshAndPbc = (): void => {
+        if (demagOverrideModeSig.value !== 'auto') {
+            return;
+        }
+        const px = fields.PBC_x.siValue.value ?? 0;
+        const py = fields.PBC_y.siValue.value ?? 0;
+        const pz = fields.PBC_z.siValue.value ?? 0;
+        if (px > 0 && py > 0 && pz === 0) {
+            demagMode.value = 'thin-film';
+            return;
+        }
+        const nx = fields.Nx.siValue.value;
+        const ny = fields.Ny.siValue.value;
+        const nz = fields.Nz.siValue.value;
+        const dx = fields.dx.siValue.value;
+        const dy = fields.dy.siValue.value;
+        const dz = fields.dz.siValue.value;
+        if (
+            nx !== null &&
+            ny !== null &&
+            nz !== null &&
+            dx !== null &&
+            dy !== null &&
+            dz !== null &&
+            isPositiveInteger(nx) &&
+            isPositiveInteger(ny) &&
+            isPositiveInteger(nz) &&
+            isPositiveFinite(dx) &&
+            isPositiveFinite(dy) &&
+            isPositiveFinite(dz)
+        ) {
+            const spanX = normalizeZero(nx * dx * (2 * Math.max(0, Math.trunc(px)) + 1));
+            const spanY = normalizeZero(ny * dy * (2 * Math.max(0, Math.trunc(py)) + 1));
+            const spanZ = normalizeZero(nz * dz * (2 * Math.max(0, Math.trunc(pz)) + 1));
+            const prevSuppress = suppressUserMutationTracking;
+            suppressUserMutationTracking = true;
+            try {
+                if (isPositiveFinite(spanX)) {
+                    fields.Lx.setSiValue(spanX, { displaySignificantDigits: 5 });
+                }
+                if (isPositiveFinite(spanY)) {
+                    fields.Ly.setSiValue(spanY, { displaySignificantDigits: 5 });
+                }
+                if (isPositiveFinite(spanZ)) {
+                    fields.Lz.setSiValue(spanZ, { displaySignificantDigits: 5 });
+                }
+            } finally {
+                suppressUserMutationTracking = prevSuppress;
+            }
+            demagMode.value = 'aharoni-prism';
+        }
+    };
+
+    const syncActiveDmiSymmetryFromValues = (): void => {
+        const dIndNow = fields.D_ind.siValue.value;
+        const dBulkNow = fields.D_bulk.siValue.value;
+        if (dIndNow !== null && dIndNow !== 0 && dBulkNow !== null && dBulkNow !== 0) {
+            // Enforce single-channel DMI mutual exclusion on external/snapshot/permalink/A-B loads
+            // so the hidden inactive DMI channel never remains non-zero behind the UI selector.
+            const keepBulk = presetDmiTypeSig.value === 'bulk' || activeDmiSymmetrySig.value === 'bulk';
+            const prevSuppress = suppressUserMutationTracking;
+            suppressUserMutationTracking = true;
+            try {
+                if (keepBulk) {
+                    fields.D_ind.setSiValue(0);
+                    activeDmiSymmetrySig.value = 'bulk';
+                } else {
+                    fields.D_bulk.setSiValue(0);
+                    activeDmiSymmetrySig.value = 'interfacial';
+                }
+            } finally {
+                suppressUserMutationTracking = prevSuppress;
+            }
+        } else if (dBulkNow !== null && dBulkNow !== 0 && (dIndNow === null || dIndNow === 0)) {
+            activeDmiSymmetrySig.value = 'bulk';
+        } else if (dIndNow !== null && dIndNow !== 0 && (dBulkNow === null || dBulkNow === 0)) {
+            activeDmiSymmetrySig.value = 'interfacial';
+        } else if (presetDmiTypeSig.value === 'bulk') {
+            activeDmiSymmetrySig.value = 'bulk';
+        } else {
+            activeDmiSymmetrySig.value = 'interfacial';
+        }
+    };
+
     const handleUserFieldMutation = (
         fieldKey: CalculatorFieldKey,
         nextSi: number | null,
+        source: FieldMutationSource,
     ): void => {
         if (suppressUserMutationTracking) {
             return;
@@ -573,6 +734,11 @@ export function createCalculatorStoreCore(
                     carriedOverFieldsSig.value = Object.freeze(
                         carriedOverFieldsSig.value.filter((k) => k !== explorerKey),
                     );
+                }
+                if (Object.prototype.hasOwnProperty.call(provenanceSig.value, explorerKey)) {
+                    const nextProv = { ...provenanceSig.value };
+                    delete nextProv[explorerKey];
+                    provenanceSig.value = Object.freeze(nextProv);
                 }
                 if (nextSi !== null && unmeasuredFieldsSig.value.includes(explorerKey)) {
                     unmeasuredFieldsSig.value = Object.freeze(
@@ -607,16 +773,67 @@ export function createCalculatorStoreCore(
                     confirmedFallbackGammaSig.value = null;
                 }
             }
+            if (fieldKey === 'D_ind' && nextSi !== null && nextSi !== 0) {
+                activeDmiSymmetrySig.value = 'interfacial';
+                if (
+                    source === 'input' &&
+                    fields.D_bulk.siValue.value !== null &&
+                    fields.D_bulk.siValue.value !== 0
+                ) {
+                    const prevSuppress = suppressUserMutationTracking;
+                    suppressUserMutationTracking = true;
+                    try {
+                        fields.D_bulk.setSiValue(0);
+                    } finally {
+                        suppressUserMutationTracking = prevSuppress;
+                    }
+                }
+            } else if (fieldKey === 'D_bulk' && nextSi !== null && nextSi !== 0) {
+                activeDmiSymmetrySig.value = 'bulk';
+                if (
+                    source === 'input' &&
+                    fields.D_ind.siValue.value !== null &&
+                    fields.D_ind.siValue.value !== 0
+                ) {
+                    const prevSuppress = suppressUserMutationTracking;
+                    suppressUserMutationTracking = true;
+                    try {
+                        fields.D_ind.setSiValue(0);
+                    } finally {
+                        suppressUserMutationTracking = prevSuppress;
+                    }
+                }
+            }
+            if (fieldKey === 'PBC_x' || fieldKey === 'PBC_y' || fieldKey === 'PBC_z') {
+                if (autoEngageDemagOnPbcEdit) {
+                    autoEngageDemagOnPbcEdit = false;
+                    demagOverrideModeSig.value = 'auto';
+                }
+                syncAutoDemagFromMeshAndPbc();
+            } else if (
+                source === 'input' &&
+                (fieldKey === 'Nx' ||
+                    fieldKey === 'Ny' ||
+                    fieldKey === 'Nz' ||
+                    fieldKey === 'dx' ||
+                    fieldKey === 'dy' ||
+                    fieldKey === 'dz')
+            ) {
+                syncAutoDemagFromMeshAndPbc();
+            }
         });
     };
 
     const fieldsRecord = {} as Record<CalculatorFieldKey, NumericFieldController>;
     for (const key of Object.keys(CALCULATOR_FIELD_SPECS) as CalculatorFieldKey[]) {
-        const initVal =
+        let initVal =
             options?.initialFields !== undefined &&
             Object.prototype.hasOwnProperty.call(options.initialFields, key)
                 ? (options.initialFields[key] ?? null)
                 : DEFAULT_CALCULATOR_FIELDS_SI[key];
+        if ((key === 'PBC_x' || key === 'PBC_y' || key === 'PBC_z') && initVal === null) {
+            initVal = 0;
+        }
 
         fieldsRecord[key] = createNumericFieldController({
             fieldKey: key,
@@ -626,6 +843,8 @@ export function createCalculatorStoreCore(
         });
     }
     const fields = Object.freeze(fieldsRecord);
+    syncAutoDemagFromMeshAndPbc();
+    syncActiveDmiSymmetryFromValues();
 
     const activeGammaConfig = computed<GammaConfig | undefined>(() => {
         const gVal = fields.g_factor.siValue.value;
@@ -652,6 +871,21 @@ export function createCalculatorStoreCore(
         }),
     );
 
+    const resolvedBextVector = computed<Vector3Tuple>(() => {
+        const bAmp = fields.B_ext.siValue.value ?? 0;
+        const thetaRad = ((fields.theta_B_deg.siValue.value ?? 0) * Math.PI) / 180;
+        const phiRad = ((fields.phi_B_deg.siValue.value ?? 0) * Math.PI) / 180;
+        if (!isFiniteNumber(bAmp) || bAmp === 0 || !isFiniteNumber(thetaRad) || !isFiniteNumber(phiRad)) {
+            return [0, 0, 0];
+        }
+        const sinTheta = Math.sin(thetaRad);
+        const cosTheta = Math.cos(thetaRad);
+        const bx = Math.abs(sinTheta) < 1e-15 ? 0 : normalizeZero(bAmp * sinTheta * Math.cos(phiRad));
+        const by = Math.abs(sinTheta) < 1e-15 ? 0 : normalizeZero(bAmp * sinTheta * Math.sin(phiRad));
+        const bz = Math.abs(cosTheta) < 1e-15 ? 0 : normalizeZero(bAmp * cosTheta);
+        return [bx, by, bz];
+    });
+
     const allFieldKeys = Object.freeze(
         Object.keys(CALCULATOR_FIELD_SPECS) as CalculatorFieldKey[],
     );
@@ -664,6 +898,32 @@ export function createCalculatorStoreCore(
             }
         }
         return Object.freeze(bad);
+    });
+
+    const isDefaultBaseline = computed<boolean>(() => {
+        const expectedDemag: DemagMode =
+            demagOverrideModeSig.value === 'auto' ? 'aharoni-prism' : 'thin-film';
+        if (
+            singleSourcePresetIdSig.value !== null ||
+            lastLoadedPresetSig.value !== null ||
+            demagMode.value !== expectedDemag ||
+            gammaMode.value !== 'mumax3' ||
+            dmiConvSig.value !== 'mumax3-lifshitz' ||
+            enableStaticBext.value ||
+            enableSot.value ||
+            enableMtj.value ||
+            enableZhangLi.value ||
+            enableOt.value ||
+            invalidDraftFields.value.length > 0
+        ) {
+            return false;
+        }
+        for (const k of DEFAULT_BASELINE_CHECK_KEYS) {
+            if (!Object.is(fields[k].siValue.value, DEFAULT_CALCULATOR_FIELDS_SI[k])) {
+                return false;
+            }
+        }
+        return true;
     });
 
     const resolveEffectiveDbulk = (): number => {
@@ -714,7 +974,7 @@ export function createCalculatorStoreCore(
 
         const targetFields: CalculatorFieldKey[] = ['M_s', 'A_ex', 'K_u1', 'D_ind', 'D_bulk'];
         if (target === 'core-statics') {
-            targetFields.push('alpha', 't', 'theta_B_deg');
+            targetFields.push('alpha', 't', 'theta_B_deg', 'phi_B_deg');
             if (demagMode.value === 'aharoni-prism') {
                 targetFields.push('Lx', 'Ly', 'Lz');
             }
@@ -731,15 +991,28 @@ export function createCalculatorStoreCore(
                 'PBC_y',
                 'PBC_z',
             );
+            if (enableStaticBext.value) {
+                targetFields.push('B_ext', 'theta_B_deg', 'phi_B_deg');
+            }
             if (gammaMode.value === 'g-factor') {
                 targetFields.push('g_factor');
             }
             if (enableSot.value) {
                 targetFields.push('theta_SH', 'eta_FL', 'J', 't_FM');
             }
+            if (enableMtj.value) {
+                if (!targetFields.includes('J')) targetFields.push('J');
+                if (!targetFields.includes('t_FM')) targetFields.push('t_FM');
+                targetFields.push('Pol');
+            }
             if (enableZhangLi.value) {
                 if (!targetFields.includes('J')) targetFields.push('J');
-                targetFields.push('Pol', 'xi');
+                if (!targetFields.includes('Pol')) targetFields.push('Pol');
+                targetFields.push('xi');
+            }
+            if (enableOt.value) {
+                if (!targetFields.includes('J')) targetFields.push('J');
+                if (!targetFields.includes('t_FM')) targetFields.push('t_FM');
             }
         } else {
             targetFields.push('t', 'B_z');
@@ -797,6 +1070,49 @@ export function createCalculatorStoreCore(
                     missingReq.push('J');
                 }
                 if (polVal === null || !isFiniteNumber(polVal)) missingReq.push('Pol');
+            }
+            if (enableMtj.value) {
+                const jVal = fields.J.siValue.value;
+                const polVal = fields.Pol.siValue.value;
+                const tFmRaw = fields.t_FM.siValue.value;
+                const fallbackMeshT =
+                    nz !== null && dz !== null && isPositiveInteger(nz) && isPositiveFinite(dz)
+                        ? normalizeZero(nz * dz)
+                        : null;
+                const effTfm = tFmRaw ?? fallbackMeshT;
+                if ((jVal === null || !isFiniteNumber(jVal)) && !missingReq.includes('J')) {
+                    missingReq.push('J');
+                }
+                if ((polVal === null || !isFiniteNumber(polVal)) && !missingReq.includes('Pol')) {
+                    missingReq.push('Pol');
+                }
+                if (
+                    (effTfm === null || !isPositiveFinite(effTfm)) &&
+                    !missingReq.includes('t_FM')
+                ) {
+                    missingReq.push('t_FM');
+                }
+                if (!isPositiveFinite(mtjLambda.value)) {
+                    missingReq.push('Lambda (> 0)');
+                }
+            }
+            if (enableOt.value) {
+                const jVal = fields.J.siValue.value;
+                const tFmRaw = fields.t_FM.siValue.value;
+                const fallbackMeshT =
+                    nz !== null && dz !== null && isPositiveInteger(nz) && isPositiveFinite(dz)
+                        ? normalizeZero(nz * dz)
+                        : null;
+                const effTfm = tFmRaw ?? fallbackMeshT;
+                if ((jVal === null || !isFiniteNumber(jVal)) && !missingReq.includes('J')) {
+                    missingReq.push('J');
+                }
+                if (
+                    (effTfm === null || !isPositiveFinite(effTfm)) &&
+                    !missingReq.includes('t_FM')
+                ) {
+                    missingReq.push('t_FM');
+                }
             }
         }
         if (target === 'skyrmion-solver' && (tVal === null || !isPositiveFinite(tVal))) {
@@ -1043,6 +1359,7 @@ export function createCalculatorStoreCore(
     });
 
     const liveTopologyParamTuple = computed<Record<string, unknown>>(() => ({
+        geometryMode: topologyGeometryMode.value,
         polarity: topologyPolarity.value,
         m: fieldSignatureValue('m'),
         helicity_deg: fieldSignatureValue('helicity_deg'),
@@ -1110,10 +1427,25 @@ export function createCalculatorStoreCore(
         ...(options?.storage !== undefined ? { storage: options.storage } : {}),
     });
 
-    const collectSnapshotFields = (): Record<CalculatorFieldKey, number | null> => {
+    const collectRawFormFields = (): Record<CalculatorFieldKey, number | null> => {
         const out = {} as Record<CalculatorFieldKey, number | null>;
         for (const k of Object.keys(fields) as CalculatorFieldKey[]) {
             out[k] = fields[k].siValue.value;
+        }
+        return out;
+    };
+
+    const collectSnapshotFields = (): Record<CalculatorFieldKey, number | null> => {
+        const out = collectRawFormFields();
+        // Normalize `D_ind` to canonical MuMax3 Lifshitz `Dind` when measured (`!== null`) so snapshots stay invariant across `mumax3-lifshitz` / `bls-cycloid` UI toggles, while preserving unmeasured `null` unless explicitly zero-confirmed.
+        if (out.D_ind !== null) {
+            out.D_ind = chiralityPreview.value.effectiveMuMax3Dind;
+            if (out.D_bulk === null) {
+                out.D_bulk = 0;
+            }
+        } else if (confirmedZeroDmiSig.value && out.D_bulk === null) {
+            out.D_ind = 0;
+            out.D_bulk = 0;
         }
         return out;
     };
@@ -1224,9 +1556,13 @@ export function createCalculatorStoreCore(
                     fields.PBC_x.setSiValue(0);
                     fields.PBC_y.setSiValue(0);
                     fields.PBC_z.setSiValue(0);
+                    demagOverrideModeSig.value = 'thin-film';
+                    autoEngageDemagOnPbcEdit = true;
                     demagMode.value = 'thin-film';
                 }
-                gammaMode.value = 'g-factor';
+                gammaMode.value = 'mumax3';
+                enableStaticBext.value = false;
+                activeDmiSymmetrySig.value = 'interfacial';
                 singleSourcePresetIdSig.value = null;
                 lastLoadedPresetSig.value = null;
                 carriedOverFieldsSig.value = Object.freeze([]);
@@ -1255,9 +1591,18 @@ export function createCalculatorStoreCore(
                 for (const key of Object.keys(DEFAULT_CALCULATOR_FIELDS_SI) as CalculatorFieldKey[]) {
                     fields[key].setSiValue(DEFAULT_CALCULATOR_FIELDS_SI[key]);
                 }
-                demagMode.value = 'thin-film';
+                demagOverrideModeSig.value = 'auto';
+                autoEngageDemagOnPbcEdit = false;
+                syncAutoDemagFromMeshAndPbc();
                 gammaMode.value = 'mumax3';
+                enableStaticBext.value = false;
+                enableSot.value = false;
+                enableMtj.value = false;
+                enableZhangLi.value = false;
+                enableOt.value = false;
+                topologyGeometryMode.value = 'polar';
                 dmiConvSig.value = 'mumax3-lifshitz';
+                activeDmiSymmetrySig.value = 'interfacial';
                 singleSourcePresetIdSig.value = null;
                 lastLoadedPresetSig.value = null;
                 carriedOverFieldsSig.value = Object.freeze([]);
@@ -1320,6 +1665,7 @@ export function createCalculatorStoreCore(
                     fields.D_bulk.setSiValue(p.D_bulk ?? 0);
                     presetDmiTypeSig.value = p.D_type ?? null;
                     presetDmiSignConvSig.value = p.D_sign_convention ?? null;
+                    activeDmiSymmetrySig.value = p.D_type === 'bulk' ? 'bulk' : 'interfacial';
                 }
                 if (p.D_s !== undefined) fields.D_s.setSiValue(p.D_s);
                 if (p.alpha !== undefined) fields.alpha.setSiValue(p.alpha);
@@ -1360,6 +1706,9 @@ export function createCalculatorStoreCore(
                         fields.dx.setSiValue(rm.dx);
                         fields.dy.setSiValue(rm.dy);
                         fields.dz.setSiValue(rm.dz);
+                        fields.PBC_x.setSiValue(rm.PBC_x ?? 0);
+                        fields.PBC_y.setSiValue(rm.PBC_y ?? 0);
+                        fields.PBC_z.setSiValue(rm.PBC_z ?? 0);
                         const boxLx = normalizeZero(rm.Nx * rm.dx);
                         const boxLy = normalizeZero(rm.Ny * rm.dy);
                         const boxLz = normalizeZero(rm.Nz * rm.dz);
@@ -1379,6 +1728,9 @@ export function createCalculatorStoreCore(
                         fields.Nz.setSiValue(1);
                         fields.dz.setSiValue(p.thickness_m);
                         fields.Lz.setSiValue(p.thickness_m);
+                        fields.PBC_x.setSiValue(0);
+                        fields.PBC_y.setSiValue(0);
+                        fields.PBC_z.setSiValue(0);
                         const curNx = fields.Nx.siValue.value ?? 256;
                         const curNy = fields.Ny.siValue.value ?? 256;
                         const curDx = fields.dx.siValue.value ?? 1.0e-9;
@@ -1388,6 +1740,7 @@ export function createCalculatorStoreCore(
                         if (isPositiveFinite(boxLx)) fields.Lx.setSiValue(boxLx);
                         if (isPositiveFinite(boxLy)) fields.Ly.setSiValue(boxLy);
                     }
+                    syncAutoDemagFromMeshAndPbc();
                 }
 
                 // Track genuinely unset (`null`) unmeasured fields currently in form
@@ -1469,6 +1822,7 @@ export function createCalculatorStoreCore(
         const dInd = chiralityPreview.value.effectiveMuMax3Dind;
         const dBulk = resolveEffectiveDbulk();
         const gammaCfg = activeGammaConfig.value;
+        const bVec = enableStaticBext.value ? resolvedBextVector.value : null;
 
         const codegenInput: Mx3CodegenInput = {
             grid: {
@@ -1490,6 +1844,9 @@ export function createCalculatorStoreCore(
                 ...(dBulk !== 0 ? { D_bulk: dBulk } : {}),
                 alpha,
                 ...(gammaCfg !== undefined ? { gamma: gammaCfg } : {}),
+                ...(bVec !== null && (bVec[0] !== 0 || bVec[1] !== 0 || bVec[2] !== 0)
+                    ? { B_ext: bVec }
+                    : {}),
             },
         };
 
@@ -1499,13 +1856,54 @@ export function createCalculatorStoreCore(
             const tFm = fields.t_FM.siValue.value ?? normalizeZero(nz * dz);
             if (jVal !== null && thetaSh !== null && isPositiveFinite(tFm)) {
                 codegenInput.sot = {
-                    mode: enableZhangLi.value ? 'custom-field' : 'slonczewski',
+                    mode:
+                        enableZhangLi.value || enableMtj.value || enableOt.value
+                            ? 'custom-field'
+                            : 'slonczewski',
                     J: jVal,
                     theta_SH: thetaSh,
                     ...(fields.eta_FL.siValue.value !== null
                         ? { eta_FL: fields.eta_FL.siValue.value }
                         : {}),
                     t_FM: tFm,
+                };
+            }
+        }
+
+        if (enableMtj.value) {
+            const jVal = fields.J.siValue.value;
+            const polVal = fields.Pol.siValue.value;
+            const tFm = fields.t_FM.siValue.value ?? normalizeZero(nz * dz);
+            if (
+                jVal !== null &&
+                polVal !== null &&
+                isPositiveFinite(tFm) &&
+                isPositiveFinite(mtjLambda.value)
+            ) {
+                codegenInput.mtj = {
+                    J_z: jVal,
+                    Pol: polVal,
+                    Lambda: mtjLambda.value,
+                    EpsilonPrime: mtjEpsilonPrime.value,
+                    t_FM: tFm,
+                    p_vec: mtjFixedLayerVec.value,
+                    fixedLayerPosition: mtjFixedLayerPos.value,
+                };
+            }
+        }
+
+        if (enableOt.value) {
+            const jVal = fields.J.siValue.value;
+            const tFm = fields.t_FM.siValue.value ?? normalizeZero(nz * dz);
+            if (jVal !== null && isPositiveFinite(tFm)) {
+                codegenInput.ot = {
+                    J: jVal,
+                    theta_OH: otThetaOh.value,
+                    T_int: otTint.value,
+                    eta_LS: otEtaLs.value,
+                    eta_FL_OT: otEtaFl.value,
+                    t_FM: tFm,
+                    p_vec: otPvec.value,
                 };
             }
         }
@@ -1608,14 +2006,30 @@ export function createCalculatorStoreCore(
     return {
         unitSystem: unitSystemSig,
         dmiSignConvention: dmiConvSig,
+        activeDmiSymmetry: activeDmiSymmetrySig,
         wideView: wideViewSig,
         demagMode,
+        demagOverrideMode: demagOverrideModeSig,
         gammaMode,
+        enableStaticBext,
+        resolvedBextVector,
         enableSot,
+        enableMtj,
+        mtjLambda,
+        mtjEpsilonPrime,
+        mtjFixedLayerPos,
+        mtjFixedLayerVec,
         enableZhangLi,
+        enableOt,
+        otThetaOh,
+        otTint,
+        otEtaLs,
+        otEtaFl,
+        otPvec,
         skyrmionPolarity,
         skyrmionHelicityMode,
         skyrmionEnergyPlotUnit,
+        topologyGeometryMode,
         topologyPolarity,
         topologyWindingMode,
         topologyRadialWindingK,
@@ -1624,12 +2038,14 @@ export function createCalculatorStoreCore(
         fields,
         invalidDraftFields,
 
+        isDefaultBaseline,
         singleSourcePresetId: singleSourcePresetIdSig,
         lastLoadedPreset: lastLoadedPresetSig,
         carriedOverFields: carriedOverFieldsSig,
         unmeasuredFields: unmeasuredFieldsSig,
         parameterProvenance: provenanceSig,
         mixedStateNotice: mixedNoticeSig,
+        dmiSignState: presetDmiSignConvSig,
         confirmedZeroDmi: confirmedZeroDmiSig,
         confirmedZeroAlpha: confirmedZeroAlphaSig,
         confirmedFallbackGamma: confirmedFallbackGammaSig,
@@ -1699,6 +2115,61 @@ export function createCalculatorStoreCore(
             dmiConvSig.value = mode;
         },
 
+        setActiveDmiSymmetry(channel: ActiveDmiSymmetry): void {
+            batch(() => {
+                activeDmiSymmetrySig.value = channel;
+                presetDmiTypeSig.value = channel;
+                const prevSuppress = suppressUserMutationTracking;
+                suppressUserMutationTracking = true;
+                try {
+                    if (channel === 'bulk') {
+                        if (
+                            fields.D_ind.siValue.value !== null &&
+                            fields.D_ind.siValue.value !== 0
+                        ) {
+                            fields.D_ind.setSiValue(0);
+                        }
+                        if (
+                            fields.D_bulk.siValue.value === null &&
+                            fields.D_ind.siValue.value !== null
+                        ) {
+                            fields.D_bulk.setSiValue(0);
+                        }
+                    } else {
+                        if (
+                            fields.D_bulk.siValue.value !== null &&
+                            fields.D_bulk.siValue.value !== 0
+                        ) {
+                            fields.D_bulk.setSiValue(0);
+                        }
+                        if (
+                            fields.D_ind.siValue.value === null &&
+                            fields.D_bulk.siValue.value !== null
+                        ) {
+                            fields.D_ind.setSiValue(0);
+                        }
+                    }
+                } finally {
+                    suppressUserMutationTracking = prevSuppress;
+                }
+                if (singleSourcePresetIdSig.value !== null) {
+                    singleSourcePresetIdSig.value = null;
+                }
+            });
+        },
+
+        setDemagOverrideMode(mode: DemagOverrideMode): void {
+            batch(() => {
+                demagOverrideModeSig.value = mode;
+                autoEngageDemagOnPbcEdit = false;
+                if (mode === 'auto') {
+                    syncAutoDemagFromMeshAndPbc();
+                } else {
+                    demagMode.value = mode;
+                }
+            });
+        },
+
         resetFormToEmpty,
         resetToDefaultBaseline,
         applyMaterialsPresetAsync,
@@ -1714,6 +2185,13 @@ export function createCalculatorStoreCore(
                 }
                 if (confirmations.fallbackGammaMode !== undefined) {
                     confirmedFallbackGammaSig.value = confirmations.fallbackGammaMode;
+                    if (
+                        confirmations.fallbackGammaMode !== null &&
+                        (fields.g_factor.siValue.value === null ||
+                            !isPositiveFinite(fields.g_factor.siValue.value))
+                    ) {
+                        gammaMode.value = confirmations.fallbackGammaMode;
+                    }
                 }
                 if (confirmations.magnitudeSign !== undefined) {
                     if (confirmations.magnitudeSign === null) {
@@ -1742,6 +2220,7 @@ export function createCalculatorStoreCore(
                     if (isPositiveFinite(boxLx)) fields.Lx.setSiValue(boxLx, stepDisplayOptions);
                     if (isPositiveFinite(boxLy)) fields.Ly.setSiValue(boxLy, stepDisplayOptions);
                     if (isPositiveFinite(boxLz)) fields.Lz.setSiValue(boxLz, stepDisplayOptions);
+                    syncAutoDemagFromMeshAndPbc();
                 });
             } finally {
                 suppressUserMutationTracking = false;
@@ -1850,6 +2329,7 @@ export function createCalculatorStoreCore(
 
             const snapshotTuple = liveTopologyParamTuple.value;
             const ansatz: TopologyAnsatzInput = {
+                geometryMode: topologyGeometryMode.value,
                 polarity: topologyPolarity.value,
                 vorticity: mVal,
                 helicityRad: normalizeZero((helDeg * Math.PI) / 180),
@@ -1909,9 +2389,240 @@ export function createCalculatorStoreCore(
             return snapshots.pinSnapshot(slot, {
                 label: customLabel ?? defaultLabel,
                 presetId: singleSourcePresetIdSig.value,
+                gammaMode: gammaMode.value,
                 inputs: collectSnapshotFields(),
                 outputs: collectSnapshotOutputs(),
             });
+        },
+
+        loadSnapshotIntoForm(snapshot: CalculatorPinnedSnapshot): void {
+            suppressUserMutationTracking = true;
+            try {
+                batch(() => {
+                    for (const key of Object.keys(fields) as CalculatorFieldKey[]) {
+                        if (Object.prototype.hasOwnProperty.call(snapshot.inputs, key)) {
+                            const val = snapshot.inputs[key];
+                            if (
+                                key === 'D_ind' &&
+                                val !== null &&
+                                val !== undefined &&
+                                dmiConvSig.value === 'bls-cycloid'
+                            ) {
+                                fields.D_ind.setSiValue(normalizeZero(-val));
+                            } else {
+                                fields[key].setSiValue(val ?? null);
+                            }
+                        }
+                    }
+                    const postUnmeasured: PartialPresetFieldKey[] = [];
+                    for (const mapping of PATCHABLE_FORM_FIELD_MAP) {
+                        if (mapping.fieldKeys.every((fk) => fields[fk].siValue.value === null)) {
+                            postUnmeasured.push(mapping.explorerKey);
+                        }
+                    }
+                    unmeasuredFieldsSig.value = Object.freeze(postUnmeasured);
+                    singleSourcePresetIdSig.value = null;
+                    lastLoadedPresetSig.value = null;
+                    carriedOverFieldsSig.value = Object.freeze([]);
+                    provenanceSig.value = Object.freeze({});
+                    mixedNoticeSig.value = null;
+                    confirmedZeroDmiSig.value = false;
+                    confirmedZeroAlphaSig.value = false;
+                    confirmedFallbackGammaSig.value = null;
+                    if (
+                        snapshot.gammaMode === 'mumax3' ||
+                        snapshot.gammaMode === 'codata' ||
+                        snapshot.gammaMode === 'g-factor'
+                    ) {
+                        gammaMode.value = snapshot.gammaMode;
+                    }
+                    if (
+                        gammaMode.value === 'g-factor' &&
+                        (fields.g_factor.siValue.value === null ||
+                            !isPositiveFinite(fields.g_factor.siValue.value))
+                    ) {
+                        gammaMode.value = 'mumax3';
+                    }
+                    const dIndNow = fields.D_ind.siValue.value;
+                    const dBulkNow = fields.D_bulk.siValue.value;
+                    if (dIndNow !== null || dBulkNow !== null) {
+                        presetDmiTypeSig.value =
+                            dBulkNow !== null && dBulkNow !== 0 && (dIndNow === null || dIndNow === 0)
+                                ? 'bulk'
+                                : 'interfacial';
+                        presetDmiSignConvSig.value = 'signed-chirality';
+                        magnitudeSignConfirmedSig.value = true;
+                        magnitudeSignChoiceSig.value = 1;
+                    } else {
+                        presetDmiTypeSig.value = null;
+                        presetDmiSignConvSig.value = null;
+                        magnitudeSignConfirmedSig.value = false;
+                        magnitudeSignChoiceSig.value = 1;
+                    }
+                    for (const pbcK of ['PBC_x', 'PBC_y', 'PBC_z'] as const) {
+                        if (fields[pbcK].siValue.value === null) {
+                            fields[pbcK].setSiValue(0);
+                        }
+                    }
+                    syncAutoDemagFromMeshAndPbc();
+                    syncActiveDmiSymmetryFromValues();
+                    syncFieldsAfterUnitSwitch(fields);
+                });
+            } finally {
+                suppressUserMutationTracking = false;
+            }
+        },
+
+        loadAbParametersIntoForm(params: AbColumnParameters): void {
+            suppressUserMutationTracking = true;
+            try {
+                batch(() => {
+                    const sigOpts: SetSiValueOptions = { displaySignificantDigits: 5 };
+                    fields.M_s.setSiValue(
+                        params.M_s !== null && isPositiveFinite(params.M_s) ? params.M_s : null,
+                        sigOpts,
+                    );
+                    fields.A_ex.setSiValue(
+                        params.A_ex !== null && isPositiveFinite(params.A_ex) ? params.A_ex : null,
+                        sigOpts,
+                    );
+                    fields.K_u1.setSiValue(
+                        params.K_u1 !== null && isFiniteNumber(params.K_u1) ? params.K_u1 : null,
+                        sigOpts,
+                    );
+                    fields.K_s.setSiValue(null);
+                    fields.D_s.setSiValue(null);
+
+                    if (params.D_ind !== null && isFiniteNumber(params.D_ind)) {
+                        const signFactor = dmiConvSig.value === 'bls-cycloid' ? -1 : 1;
+                        fields.D_ind.setSiValue(
+                            normalizeZero(signFactor * params.D_ind),
+                            sigOpts,
+                        );
+                    } else {
+                        fields.D_ind.setSiValue(null);
+                    }
+                    fields.D_bulk.setSiValue(
+                        params.D_bulk !== null && isFiniteNumber(params.D_bulk)
+                            ? params.D_bulk
+                            : null,
+                        sigOpts,
+                    );
+
+                    const nextT =
+                        params.t !== null && isPositiveFinite(params.t) ? params.t : null;
+                    fields.t.setSiValue(nextT, sigOpts);
+                    if (nextT !== null) {
+                        fields.t_FM.setSiValue(nextT, sigOpts);
+                    }
+                    fields.alpha.setSiValue(
+                        params.alpha !== null && isNonNegativeFinite(params.alpha)
+                            ? params.alpha
+                            : null,
+                        sigOpts,
+                    );
+
+                    const postUnmeasured: PartialPresetFieldKey[] = [];
+                    for (const mapping of PATCHABLE_FORM_FIELD_MAP) {
+                        if (mapping.fieldKeys.every((fk) => fields[fk].siValue.value === null)) {
+                            postUnmeasured.push(mapping.explorerKey);
+                        }
+                    }
+                    unmeasuredFieldsSig.value = Object.freeze(postUnmeasured);
+                    singleSourcePresetIdSig.value = null;
+                    lastLoadedPresetSig.value = null;
+                    carriedOverFieldsSig.value = Object.freeze([]);
+                    provenanceSig.value = Object.freeze({});
+                    mixedNoticeSig.value = null;
+                    if (
+                        gammaMode.value === 'g-factor' &&
+                        (fields.g_factor.siValue.value === null ||
+                            !isPositiveFinite(fields.g_factor.siValue.value))
+                    ) {
+                        gammaMode.value = 'mumax3';
+                    }
+                    confirmedZeroDmiSig.value = false;
+                    confirmedZeroAlphaSig.value = false;
+                    confirmedFallbackGammaSig.value = null;
+
+                    const dIndNow = fields.D_ind.siValue.value;
+                    const dBulkNow = fields.D_bulk.siValue.value;
+                    if (dIndNow !== null || dBulkNow !== null) {
+                        presetDmiTypeSig.value =
+                            dBulkNow !== null &&
+                            dBulkNow !== 0 &&
+                            (dIndNow === null || dIndNow === 0)
+                                ? 'bulk'
+                                : 'interfacial';
+                        presetDmiSignConvSig.value = 'signed-chirality';
+                        magnitudeSignConfirmedSig.value = true;
+                        magnitudeSignChoiceSig.value = 1;
+                    } else {
+                        presetDmiTypeSig.value = null;
+                        presetDmiSignConvSig.value = null;
+                        magnitudeSignConfirmedSig.value = false;
+                        magnitudeSignChoiceSig.value = 1;
+                    }
+                    syncActiveDmiSymmetryFromValues();
+                });
+            } finally {
+                suppressUserMutationTracking = false;
+            }
+        },
+
+        clearPresetAttributionForCustomImport(): void {
+            suppressUserMutationTracking = true;
+            try {
+                batch(() => {
+                    fields.K_s.setSiValue(null);
+                    fields.D_s.setSiValue(null);
+                    const postUnmeasured: PartialPresetFieldKey[] = [];
+                    for (const mapping of PATCHABLE_FORM_FIELD_MAP) {
+                        if (mapping.fieldKeys.every((fk) => fields[fk].siValue.value === null)) {
+                            postUnmeasured.push(mapping.explorerKey);
+                        }
+                    }
+                    unmeasuredFieldsSig.value = Object.freeze(postUnmeasured);
+                    singleSourcePresetIdSig.value = null;
+                    lastLoadedPresetSig.value = null;
+                    carriedOverFieldsSig.value = Object.freeze([]);
+                    provenanceSig.value = Object.freeze({});
+                    mixedNoticeSig.value = null;
+                    if (
+                        gammaMode.value === 'g-factor' &&
+                        (fields.g_factor.siValue.value === null ||
+                            !isPositiveFinite(fields.g_factor.siValue.value))
+                    ) {
+                        gammaMode.value = 'mumax3';
+                    }
+                    confirmedZeroDmiSig.value = false;
+                    confirmedZeroAlphaSig.value = false;
+                    confirmedFallbackGammaSig.value = null;
+
+                    const dIndNow = fields.D_ind.siValue.value;
+                    const dBulkNow = fields.D_bulk.siValue.value;
+                    if (dIndNow !== null || dBulkNow !== null) {
+                        presetDmiTypeSig.value =
+                            dBulkNow !== null &&
+                            dBulkNow !== 0 &&
+                            (dIndNow === null || dIndNow === 0)
+                                ? 'bulk'
+                                : 'interfacial';
+                        presetDmiSignConvSig.value = 'signed-chirality';
+                        magnitudeSignConfirmedSig.value = true;
+                        magnitudeSignChoiceSig.value = 1;
+                    } else {
+                        presetDmiTypeSig.value = null;
+                        presetDmiSignConvSig.value = null;
+                        magnitudeSignConfirmedSig.value = false;
+                        magnitudeSignChoiceSig.value = 1;
+                    }
+                    syncAutoDemagFromMeshAndPbc();
+                    syncActiveDmiSymmetryFromValues();
+                });
+            } finally {
+                suppressUserMutationTracking = false;
+            }
         },
 
         toPermalinkPayload(): PermalinkPayload {
@@ -1927,7 +2638,6 @@ export function createCalculatorStoreCore(
             const emitZeroAlpha = confirmedZeroAlphaSig.value && alphaVal === null;
             const emitFallbackGamma =
                 confirmedFallbackGammaSig.value !== null &&
-                gammaMode.value === 'g-factor' &&
                 (gVal === null || !isPositiveFinite(gVal))
                     ? confirmedFallbackGammaSig.value
                     : undefined;
@@ -1955,7 +2665,7 @@ export function createCalculatorStoreCore(
                 ...(emitMagnitudeSign !== undefined
                     ? { magnitudeSign: emitMagnitudeSign }
                     : {}),
-                fields: collectSnapshotFields(),
+                fields: collectRawFormFields(),
             };
         },
 
@@ -1982,6 +2692,8 @@ export function createCalculatorStoreCore(
                         dmiConvSig.value = p.dmiConvention;
                     }
                     if (p.demagMode !== undefined) {
+                        demagOverrideModeSig.value = p.demagMode;
+                        autoEngageDemagOnPbcEdit = false;
                         demagMode.value = p.demagMode;
                     }
                     if (p.gammaMode !== undefined) {
@@ -2001,6 +2713,10 @@ export function createCalculatorStoreCore(
                         [CalculatorFieldKey, number | null | undefined]
                     >) {
                         if (val === undefined) continue;
+                        if ((k === 'PBC_x' || k === 'PBC_y' || k === 'PBC_z') && val === null) {
+                            fields[k].setSiValue(0);
+                            continue;
+                        }
                         fields[k].setSiValue(val);
                     }
 
@@ -2036,10 +2752,15 @@ export function createCalculatorStoreCore(
                     confirmedFallbackGammaSig.value =
                         (p.confirmedFallbackGamma === 'mumax3' ||
                             p.confirmedFallbackGamma === 'codata') &&
-                        gammaMode.value === 'g-factor' &&
                         (gNow === null || !isPositiveFinite(gNow))
                             ? p.confirmedFallbackGamma
                             : null;
+                    if (
+                        p.gammaMode === undefined &&
+                        confirmedFallbackGammaSig.value !== null
+                    ) {
+                        gammaMode.value = confirmedFallbackGammaSig.value;
+                    }
 
                     if (dIndNow === null && dBulkNow === null) {
                         presetDmiTypeSig.value = null;
@@ -2074,6 +2795,10 @@ export function createCalculatorStoreCore(
                             magnitudeSignChoiceSig.value = 1;
                         }
                     }
+                    if (p.demagMode === undefined) {
+                        syncAutoDemagFromMeshAndPbc();
+                    }
+                    syncActiveDmiSymmetryFromValues();
                     syncFieldsAfterUnitSwitch(fields);
                 });
             } finally {

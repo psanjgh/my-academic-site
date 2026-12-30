@@ -1,0 +1,60 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CalcFinalApp from "../components/calculator/final/CalcFinalApp.tsx";
+import { PAGES, PAGES_ZH, SITE } from "../config";
+
+const pageMeta = PAGES.calculator;
+const pageMetaZh = PAGES_ZH.calculator;
+const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
+const canonicalCalculatorUrl = new URL("/calculator/", Astro.site || SITE.website).toString();
+
+const calculatorJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: pageMeta.title,
+    alternateName: pageMetaZh.title,
+    url: canonicalCalculatorUrl,
+    applicationCategory: "EducationalApplication",
+    operatingSystem: "Any",
+    inLanguage: ["en", "zh-CN"],
+    description: pageMeta.description,
+    author: {
+        "@type": "Person",
+        name: SITE.author,
+        url: SITE.website,
+    },
+};
+
+const localeDocumentMeta = {
+    titleEn: `${pageMeta.title} | ${siteSuffix}`,
+    titleZh: `${pageMetaZh.title} | ${siteSuffix}`,
+    descriptionEn: pageMeta.description ?? "",
+    descriptionZh: pageMetaZh.description ?? "",
+};
+---
+
+<BaseLayout
+    title={pageMeta.title}
+    titleZh={pageMetaZh.title}
+    description={pageMeta.description}
+    descriptionZh={pageMetaZh.description}
+    hasMath={false}
+    structuredData={calculatorJsonLd}
+>
+    <div class="cf-page-shell lg:-mt-2 space-y-1.5 min-w-0 max-w-full">
+        <header class="border-b border-border pb-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-0.5">
+            <div class="flex items-baseline gap-2 flex-wrap min-w-0">
+                <h1 class="text-base sm:text-lg font-bold tracking-tight text-foreground m-0">
+                    <span class="lang-en" lang="en">{pageMeta.title}</span>
+                    <span class="lang-zh" lang="zh-CN">{pageMetaZh.title}</span>
+                </h1>
+                <span class="text-xs text-text-muted">
+                    <span class="lang-en" lang="en">{pageMeta.subtitle}</span>
+                    <span class="lang-zh" lang="zh-CN">{pageMetaZh.subtitle}</span>
+                </span>
+            </div>
+        </header>
+
+        <CalcFinalApp client:load localeDocumentMeta={localeDocumentMeta} />
+    </div>
+</BaseLayout>

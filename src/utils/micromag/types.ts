@@ -362,6 +362,49 @@ export interface DynamicsOutput {
     mu_DW: QuantityResult;
 }
 
+export interface ExchangeCflInput {
+    /** Saturation magnetization M_s [A/m], must be > 0. */
+    M_s: number;
+    /** Exchange stiffness A_ex [J/m], must be > 0. */
+    A_ex: number;
+    /** Cell step dx [m], must be > 0. */
+    dx: number;
+    /** Cell step dy [m], must be > 0. */
+    dy: number;
+    /** Cell step dz [m], must be > 0. */
+    dz: number;
+    /** Grid cell counts (Nx, Ny, Nz) used to identify active finite-difference axes (count > 1). */
+    Nx?: number;
+    Ny?: number;
+    Nz?: number;
+    /** Gilbert damping parameter alpha [1] (>= 0, default 0). */
+    alpha?: number;
+    /** Gyromagnetic ratio configuration (default: MuMax3 built-in). */
+    gamma?: GammaConfig;
+    /** Optional net static/anisotropy effective field scale B_eff [T] for Larmor period T_L. */
+    B_eff?: number;
+    /** Optional user-configured fixed step FixDt [s] to check against dt_CFL. */
+    fixDt?: number;
+}
+
+export interface ExchangeCflOutput {
+    valid: boolean;
+    /** Active minimum cell size across dimensions with N_axis > 1 (or min(dx, dy) for 1x1x1) [m]. */
+    d_min_active: QuantityResult;
+    /** Maximum zone-boundary exchange stiffness field B_ex_max = (2 * A_ex / M_s) * sum_active(4 / d_i^2) [T]. */
+    B_ex_max: QuantityResult;
+    /** Highest zone-boundary exchange spin-wave frequency f_ex_max = gammaLL * B_ex_max / (2 * pi * sqrt(1 + alpha^2)) [Hz]. */
+    f_ex_max: QuantityResult;
+    /** Explicit Euler/Heun exchange stability ceiling dt_CFL = 2 * sqrt(1 + alpha^2) / (gammaLL * B_ex_max) [s]. */
+    dt_CFL: QuantityResult;
+    /** Recommended conservative fixed-step Heun upper bound (0.5 * dt_CFL) [s]. */
+    dt_Heun_safe: QuantityResult;
+    /** Uniform Larmor precession period T_L = 2 * pi / (gammaLL * |B_eff|) [s] when |B_eff| > 0. */
+    T_Larmor: QuantityResult;
+    /** True when supplied fixDt exceeds dt_CFL. */
+    fixDtExceedsCfl: boolean;
+}
+
 export interface FftWindowInput {
     /** Table sampling interval dt_sample [s], must be > 0. */
     dt_sample: number;
@@ -494,6 +537,147 @@ export interface SpintronicsConflictCheck {
     warning?: string;
 }
 
+export interface OrbitalTorqueInput {
+    /** Saturation magnetization M_s [A/m], must be > 0. */
+    M_s: number;
+    /** Ferromagnetic layer thickness t_FM [m], must be > 0. */
+    t_FM: number;
+    /** Charge current density J [A/m^2]. */
+    J: number;
+    /** Bulk orbital Hall efficiency / orbital Hall angle theta_OH [1]. */
+    theta_OH: number;
+    /** Interfacial orbital transmission factor T_int [1] in [0, 1] (default 1). */
+    T_int?: number;
+    /** Ferromagnet orbital-to-spin conversion efficiency eta_LS [1]. */
+    eta_LS: number;
+    /** Orbital field-like to damping-like ratio eta_FL_OT = B_FL_OT / B_DL_OT [1] (default 0). */
+    eta_FL_OT?: number;
+    /** Optional companion spin Hall angle theta_SH [1] for combined SOT + OT comparison. */
+    theta_SH?: number;
+    /** Orbital/spin polarization vector p_vec (px, py, pz) (default [0, -1, 0]). */
+    p_vec?: Vector3Tuple;
+}
+
+export interface OrbitalTorqueOutput {
+    valid: boolean;
+    /** Net effective orbital torque efficiency xi_OT = theta_OH * T_int * eta_LS [1]. */
+    xi_OT: QuantityResult;
+    /** Damping-like orbital torque effective field B_DL_OT = (hbar * xi_OT * J) / (2 * e * M_s * t_FM) [T]. */
+    B_DL_OT: QuantityResult;
+    /** Field-like orbital torque effective field B_FL_OT = eta_FL_OT * B_DL_OT [T]. */
+    B_FL_OT: QuantityResult;
+    /** Combined damping-like efficiency xi_DL_total = theta_SH + xi_OT when theta_SH is supplied [1]. */
+    xi_DL_total: QuantityResult;
+    /** Combined damping-like effective field B_DL_total [T] when theta_SH is supplied. */
+    B_DL_total: QuantityResult;
+    /** Normalized polarization unit vector p_hat. */
+    p_hat: Vector3Tuple | null;
+    /** Ready-to-paste MuMax3 decoupled AddFieldTerm snippet (MuMax3 has no native OT keyword). */
+    mx3CustomFieldSnippet: string;
+    warnings: string[];
+}
+
+export interface MtjSlonczewskiInput {
+    /** Free-layer saturation magnetization M_s [A/m], must be > 0. */
+    M_s: number;
+    /** Free-layer thickness t_FM [m], must be > 0. */
+    t_FM: number;
+    /** Perpendicular tunnel current density J_z [A/m^2]. */
+    J_z: number;
+    /** Tunnel spin polarization Pol (P) [1]. */
+    Pol: number;
+    /** Slonczewski angular asymmetry parameter Lambda [1], must be > 0 (default 1.5 for asymmetric MTJ). */
+    Lambda?: number;
+    /** Secondary field-like Slonczewski parameter EpsilonPrime (epsilon') [1] (default 0). */
+    EpsilonPrime?: number;
+    /** Reference/fixed-layer polarization vector p_vec (px, py, pz) (default [0, 0, 1]). */
+    p_vec?: Vector3Tuple;
+    /** Reference-layer stack position ('TOP' = FIXEDLAYER_TOP, 'BOTTOM' = FIXEDLAYER_BOTTOM; default 'TOP'). */
+    fixedLayerPosition?: 'TOP' | 'BOTTOM';
+    /** Optional Gilbert damping parameter alpha [1] (>= 0) for collinear macrospin switching current J_c0. */
+    alpha?: number;
+    /** Optional net collinear effective stiffness field B_eff_z [T] (e.g. B_Keff + B_ext_z) for J_c0. */
+    B_eff_z?: number;
+}
+
+export interface MtjSlonczewskiOutput {
+    valid: boolean;
+    /** Slonczewski prefactor beta = s_pos * (hbar / e) * J_z / (M_s * t_FM) [T]. */
+    beta_T: QuantityResult;
+    /** Parallel-state efficiency epsilon(0 deg) = P / 2 [1]. */
+    epsilon_P: QuantityResult;
+    /** Orthogonal-state efficiency epsilon(90 deg) = P * Lambda^2 / (Lambda^2 + 1) [1]. */
+    epsilon_90: QuantityResult;
+    /** Antiparallel-state efficiency epsilon(180 deg) = P * Lambda^2 / 2 [1]. */
+    epsilon_AP: QuantityResult;
+    /** Asymmetry enhancement ratio epsilon_AP / epsilon_P = Lambda^2 [1]. */
+    asymmetryRatio: QuantityResult;
+    /** Damping-like effective field at 90 deg: B_DL_90 = beta * epsilon(90 deg) [T]. */
+    B_DL_90: QuantityResult;
+    /** Damping-like effective field in Parallel limit (theta -> 0 deg): B_DL_P = beta * P / 2 [T]. */
+    B_DL_P: QuantityResult;
+    /** Damping-like effective field in Antiparallel limit (theta -> 180 deg): B_DL_AP = beta * P * Lambda^2 / 2 [T]. */
+    B_DL_AP: QuantityResult;
+    /** Secondary field-like effective field B_FL = beta * EpsilonPrime [T]. */
+    B_FL: QuantityResult;
+    /** Collinear macrospin critical switching current density |J_c0(P -> AP)| [A/m^2] when alpha > 0 and B_eff_z != 0. */
+    J_c0_P_to_AP: QuantityResult;
+    /** Collinear macrospin critical switching current density |J_c0(AP -> P)| = |J_c0(P -> AP)| / Lambda^2 [A/m^2]. */
+    J_c0_AP_to_P: QuantityResult;
+    /** Normalized fixed-layer unit vector p_hat. */
+    p_hat: Vector3Tuple | null;
+    /** Ready-to-paste MuMax3 native Slonczewski MTJ snippet. */
+    mx3Snippet: string;
+    warnings: string[];
+}
+
+export interface SkyrmionThieleInput {
+    /** Variational double-soliton core parameter c [m], must be >= 0. */
+    c: number;
+    /** Variational domain-wall width parameter w [m], must be > 0. */
+    w: number;
+    /** Core polarity p (+1 for +z core, -1 for -z core; background m_z(infinity) = -p). */
+    polarity: 1 | -1;
+    /** Equilibrium skyrmion helicity angle gamma_h [rad] (0 = outward Neel, pi = inward Neel, +-pi/2 = Bloch). */
+    gamma_h: number;
+    /** Gilbert damping parameter alpha [1], must be >= 0. */
+    alpha: number;
+    /** Gyromagnetic ratio configuration (default: MuMax3 built-in). */
+    gamma?: GammaConfig;
+    /** Optional SOT damping-like effective field B_DL [T] (signed, from computeSot). */
+    B_DL_sot?: number;
+    /** Optional SOT in-plane spin-polarization vector p_sot (default [0, -1, 0] for J_c along +x). */
+    p_sot?: Vector3Tuple;
+    /** Optional Zhang-Li physical spin-drift velocity u_LLG [m/s] along +x (signed, from computeZhangLi). */
+    u_LLG_stt?: number;
+    /** Optional Zhang-Li non-adiabaticity parameter xi [1] (default 0). */
+    xi_stt?: number;
+}
+
+export interface SkyrmionThieleOutput {
+    valid: boolean;
+    /** Topological skyrmion charge Q_top = p (for m = +1 vorticity) [1]. */
+    Q_top: QuantityResult;
+    /** Dimensionless gyrovector component G = -4 * pi * Q_top (or |G| = 4 * pi; Thiele force G_z * (z x v)) [1]. */
+    G_gyro: QuantityResult;
+    /** Numerically integrated dimensionless isotropic dissipation dyadic D_xx = D_yy = pi * int_0^inf [r*(dTheta/dr)^2 + sin^2(Theta)/r] dr [1]. */
+    D_xx: QuantityResult;
+    /** Radial SOT overlap integral I_SOT = (pi / 2) * int_0^inf [r * dTheta/dr + sin(2*Theta)/2] dr [m]. */
+    I_SOT_m: QuantityResult;
+    /** SOT skyrmion Hall angle theta_SkH^SOT = atan2(G_gyro, alpha * D_xx) relative to SOT driving force F_SOT [deg]. */
+    theta_SkH_SOT_deg: QuantityResult;
+    /** Steady-state SOT skyrmion speed |v_SOT| [m/s] when B_DL_sot is provided. */
+    v_SOT_mag: QuantityResult;
+    /** Steady-state SOT velocity components [v_x, v_y] [m/s] accounting for helicity gamma_h and p_sot. */
+    v_SOT_vec: readonly [number, number] | null;
+    /** Zhang-Li STT skyrmion Hall angle theta_SkH^STT = atan2(G_gyro * (xi - alpha) * D_xx, G_gyro^2 + alpha * xi * D_xx^2) relative to drift u [deg] (identically 0 when xi === alpha). */
+    theta_SkH_STT_deg: QuantityResult;
+    /** Steady-state Zhang-Li STT skyrmion speed |v_STT| [m/s] when u_LLG_stt is provided. */
+    v_STT_mag: QuantityResult;
+    /** Steady-state Zhang-Li STT velocity components [v_parallel, v_perp] [m/s] relative to drift direction u. */
+    v_STT_vec: readonly [number, number] | null;
+}
+
 // ---------------------------------------------------------------------------
 // 8. Thermal Fluctuations, Callen-Callen Scaling & Local Modulation
 // ---------------------------------------------------------------------------
@@ -529,6 +713,45 @@ export interface ThermalOutput {
     highNoiseWarning: boolean;
     solverNote: string;
     warnings: string[];
+}
+
+export interface SingleDomainStabilityInput {
+    /** Effective uniaxial anisotropy energy density K_eff [J/m^3]. */
+    K_eff: number;
+    /** Switching volume V [m^3], must be > 0. */
+    V: number;
+    /** Bath temperature T [K], must be >= 0. */
+    T: number;
+    /** Attempt time tau_0 [s], must be > 0 (default 1e-9 s = 1 ns). */
+    tau_0?: number;
+}
+
+export type RetentionStabilityRegime =
+    | 'non-volatile-10yr'
+    | 'intermediate-retention'
+    | 'superparamagnetic'
+    | 'unstable-keff'
+    | 'zero-temperature'
+    | 'invalid';
+
+export interface SingleDomainStabilityOutput {
+    valid: boolean;
+    /** Coherent macrospin energy barrier E_b = K_eff * V [J] (gated on K_eff > 0). */
+    E_b_J: QuantityResult;
+    /** Coherent macrospin energy barrier E_b [eV] (gated on K_eff > 0). */
+    E_b_eV: QuantityResult;
+    /** Dimensionless thermal stability factor Delta = K_eff * V / (k_B * T) (gated on K_eff > 0 and T > 0). */
+    Delta: QuantityResult;
+    /** Neel-Arrhenius mean retention lifetime tau = tau_0 * exp(Delta) [s] (capped or overflow-safe; use log10_tau_s for astronomic Delta > 700). */
+    tau_s: QuantityResult;
+    /** Overflow-safe base-10 logarithm log10(tau / 1 s) = log10(tau_0) + Delta / ln(10) [1]. */
+    log10_tau_s: QuantityResult;
+    /** Overflow-safe base-10 logarithm log10(tau / 1 year) [1] (1 Julian year = 31,557,600 s; >= 1 corresponds to >= 10 years). */
+    log10_tau_years: QuantityResult;
+    /** Minimum stability factor Delta_10yr = ln(10 yr / tau_0) required for 10-year retention at the active tau_0 (~40.4 for tau_0 = 1 ns). */
+    Delta_10yr_criterion: QuantityResult;
+    /** Physical retention classification against the 10-year non-volatile memory criterion (Delta >= 40-60). */
+    regime: RetentionStabilityRegime;
 }
 
 export interface CallenCallenInput {
@@ -612,7 +835,13 @@ export type ExchangeUnit = 'J/m' | 'pJ/m' | 'erg/cm';
 export type AnisotropyUnit = 'J/m^3' | 'kJ/m^3' | 'MJ/m^3' | 'erg/cm^3';
 export type SurfaceEnergyUnit = 'J/m^2' | 'mJ/m^2' | 'erg/cm^2';
 export type FieldUnit = 'T' | 'mT' | 'Oe';
-export type CurrentDensityUnit = 'A/m^2' | 'A/cm^2' | 'MA/cm^2';
+export type CurrentDensityUnit =
+    | 'A/cm^2'
+    | 'kA/cm^2'
+    | 'GA/m^2'
+    | 'MA/cm^2'
+    | 'TA/m^2'
+    | 'A/m^2';
 
 export interface UnitCellMagnetizationInput {
     /** Formula units per crystallographic unit cell Z_fu (> 0). */
@@ -623,7 +852,14 @@ export interface UnitCellMagnetizationInput {
     V_uc: number;
 }
 
-export type LatticeType = 'square' | 'cubic' | 'triangular' | 'honeycomb';
+export type LatticeType =
+    | 'square'
+    | 'cubic'
+    | 'bcc'
+    | 'fcc'
+    | 'hexagonal'
+    | 'triangular'
+    | 'honeycomb';
 
 /**
  * Spin Hamiltonian pair-summation convention (normalized unit spins |s_i| = 1):
@@ -640,12 +876,14 @@ export type LatticeType = 'square' | 'cubic' | 'triangular' | 'honeycomb';
 export type AtomisticConvention = 'half-sum' | 'unique-bond' | 'double-sum';
 
 /**
- * Interpretation of input length `a` on the 2D bipartite honeycomb lattice:
- * - 'bond':    `a` is the nearest-neighbor bond length r_nn (Bravais a_lat = sqrt(3) * r_nn).
- * - 'lattice': `a` is the 2D Bravais lattice constant a_lat (r_nn = a_lat / sqrt(3)).
- * Note: A_ex = c_conv * J / (2 * sqrt(3) * t_z) is invariant between both modes.
+ * Interpretation of input length `a` across crystal lattices:
+ * - 'lattice': `a` is the conventional Bravais lattice constant a_0
+ *              (honeycomb: a_0 = sqrt(3)*d_nn; BCC: a_0 = (2/sqrt(3))*d_nn; FCC: a_0 = sqrt(2)*d_nn;
+ *               simple cubic / square / triangular / HCP basal: a_0 = d_nn).
+ * - 'bond':    `a` is the nearest-neighbor spin-spin bond distance d_nn = r_nn.
  */
-export type HoneycombLengthMode = 'bond' | 'lattice';
+export type LatticeLengthMode = 'bond' | 'lattice';
+export type HoneycombLengthMode = LatticeLengthMode;
 
 export interface AtomisticInput {
     lattice: LatticeType;
@@ -658,11 +896,18 @@ export interface AtomisticInput {
     k_u_J?: number;
     /** Atomic spin magnetic moment per magnetic site mu_s [mu_B] (>= 0). */
     mu_s_bohr: number;
-    /** Nearest-neighbor bond length a [m] (or Bravais a_lat on honeycomb when honeycombLengthMode === 'lattice'). */
+    /** Input crystal length a [m] interpreted per lengthMode / honeycombLengthMode. */
     a: number;
-    /** Effective layer spacing / monolayer thickness t_z [m] (ignored on 3D 'cubic', where t_z = a). */
+    /**
+     * Effective layer spacing / monolayer thickness t_z [m]:
+     * - Required (> 0) for 2D layered lattices ('square', 'triangular', 'honeycomb').
+     * - Optional on 3D 'hexagonal' (HCP monolayer spacing t_z = c / 2; defaults to ideal close-packed sqrt(2/3) * a_0 when omitted).
+     * - Ignored on 3D cubic lattices ('cubic', 'bcc', 'fcc').
+     */
     t_z?: number;
-    /** Length convention for honeycomb `a` (default 'bond'). */
+    /** General length convention for input `a` ('lattice' = Bravais a_0, 'bond' = nearest-neighbor d_nn). */
+    lengthMode?: LatticeLengthMode;
+    /** Backward-compatible alias for `lengthMode` on honeycomb (default 'bond' when both omitted). */
     honeycombLengthMode?: HoneycombLengthMode;
 }
 
@@ -674,6 +919,9 @@ export interface AtomisticOutput {
     bondMultiplicity: 1 | 2;
     hamiltonianEquation: string;
     coordinationNumber: number;
+    /** Conventional Bravais lattice constant a_0 [m]. */
+    a_0?: QuantityResult;
+    /** Nearest-neighbor bond length d_nn = r_nn [m]. */
     r_nn: QuantityResult;
     V_site: QuantityResult;
     M_s: QuantityResult;
@@ -706,6 +954,8 @@ export interface Mx3CodegenInput {
         D_bulk?: number;
         alpha: number;
         gamma?: GammaConfig;
+        /** Optional static external magnetic field vector [Bx, By, Bz] [T] (emitted when fmr is absent). */
+        B_ext?: Vector3Tuple;
     };
     thermal?: {
         Temp: number;
@@ -720,6 +970,24 @@ export interface Mx3CodegenInput {
         t_FM: number;
         p_vec?: Vector3Tuple;
         fixedLayerPosition?: 'TOP' | 'BOTTOM';
+    };
+    mtj?: {
+        J_z: number;
+        Pol: number;
+        Lambda: number;
+        EpsilonPrime?: number;
+        t_FM: number;
+        p_vec?: Vector3Tuple;
+        fixedLayerPosition?: 'TOP' | 'BOTTOM';
+    };
+    ot?: {
+        J: number;
+        theta_OH: number;
+        T_int?: number;
+        eta_LS: number;
+        eta_FL_OT?: number;
+        t_FM: number;
+        p_vec?: Vector3Tuple;
     };
     zhangLi?: {
         J_vec: Vector3Tuple;
@@ -750,6 +1018,8 @@ export interface Mx3CodegenOutput {
     blocks: {
         header: string;
         sot?: string;
+        mtj?: string;
+        ot?: string;
         zhangLi?: string;
         fmr?: string;
     };

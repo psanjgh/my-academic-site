@@ -17,6 +17,7 @@ import {
     PUBLICATION_LIGHT_SVG_PALETTE,
     SNAPSHOT_STORAGE_KEY,
     SiPreviewText,
+    THESIS_BURD_STOPS,
     UnitLabel,
     analyzeInteractiveTopologyAsync,
     analyzeMx3ScriptAsync,
@@ -32,10 +33,14 @@ import {
     buildStonerWohlfarthPlot,
     buildStructuredSiPreview,
     clampInteractiveTopologyGrid,
+    computeAbPairComparison,
     computed,
     computeFresnelLtemRgbaBuffer,
+    computeHslColorWheelRgbaBuffer,
+    computeHslColorWheelSectors,
     computeMuMax3DemagFftPadding,
     computeNeelChiralityPreview,
+    computePlotAnnotationPlacements,
     computeQuantityDelta,
     computeQuiverArrows,
     computeSpinTextureRgbaBuffer,
@@ -46,6 +51,8 @@ import {
     createCalculatorStore,
     createCalculatorStoreCore,
     escapeXml,
+    estimateSingleFrameOvfSizes,
+    evaluateAbColumnStatics,
     createNumericFieldController,
     createSkyrmionWorkerClient,
     createSnapshotManager,
@@ -56,9 +63,11 @@ import {
     escapeLatexText,
     evaluateSotThicknessMismatch,
     flipDraftStringSign,
+    formatByteCount,
     formatDisplayNumber,
     formatJsonExport,
     formatLatexExport,
+    formatLog10AsSiScientific,
     formatMarkdownExport,
     formatMx3ExportAsync,
     formatSiScientificNumber,
@@ -68,7 +77,9 @@ import {
     isDimensionlessFieldSpec,
     loadFeaturedMaterialsCatalogAsync,
     loadMaterialsExplorerCatalogAsync,
+    loadOvfPostModule,
     loadTopologyModule,
+    mzToBurdRgb,
     normalizeNumericInputString,
     paintFresnelLtemCanvas,
     paintSpinTextureCanvas,
@@ -81,6 +92,7 @@ import {
     runAtomisticToContinuumAsync,
     runCallenCallenAsync,
     runDynamicsAsync,
+    runOrbitalTorqueAsync,
     runSotAsync,
     runThermalFluctuationsAsync,
     runZhangLiAsync,
@@ -2766,9 +2778,9 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
         assert.equal(aexField.displayText.value, '1.5e-11');
     });
 
-    it('splits featured (12) vs full (33) Materials Explorer into distinct Vite async chunks and hydrates featured presets cleanly', async () => {
+    it('splits curated featured (6) vs full (33) Materials Explorer into distinct Vite async chunks and hydrates featured presets cleanly', async () => {
         const featuredSnap = await loadFeaturedMaterialsCatalogAsync();
-        assert.equal(featuredSnap.featuredPresetList.length, 12);
+        assert.equal(featuredSnap.featuredPresetList.length, 6);
         assert.equal(featuredSnap.regimeList.length, 6);
         assert.equal(featuredSnap.totalCatalogPresetCount, 33);
 
@@ -3026,7 +3038,7 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
 
     it('enforces Stage 4 calc-final JSX escape hygiene, Split B initial closure, and .mx3 B_ext/preset-badge sync', async () => {
         const finalDir = path.join(REPO_ROOT, 'src', 'components', 'calculator', 'final');
-        const finalAstroPath = path.join(REPO_ROOT, 'src', 'pages', 'dev-tools', 'calc-final.astro');
+        const finalAstroPath = path.join(REPO_ROOT, 'src', 'pages', 'calculator.astro');
         const finalFiles = [
             ...fs.readdirSync(finalDir).map((f) => path.join(finalDir, f)),
             finalAstroPath,
@@ -3752,11 +3764,14 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
             const dynMod = await viteSsr.ssrLoadModule(
                 '/src/components/calculator/final/LabDynamicsSpintronics.tsx',
             );
-            const thermMod = await viteSsr.ssrLoadModule(
-                '/src/components/calculator/final/LabThermalMultiscale.tsx',
+            const paramConvMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabParamConverters.tsx',
             );
-            const mx3Mod = await viteSsr.ssrLoadModule(
-                '/src/components/calculator/final/LabMx3Magnetometry.tsx',
+            const mx3ThermMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/LabMx3Thermal.tsx',
+            );
+            const ovfMod = await viteSsr.ssrLoadModule(
+                '/src/components/calculator/final/SubLabOvfPost.tsx',
             );
             const expMod = await viteSsr.ssrLoadModule(
                 '/src/components/calculator/final/LabExportsCompare.tsx',
@@ -3777,8 +3792,8 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
             const dictKeys = Object.keys(dict);
             assert.equal(
                 dictKeys.length,
-                159,
-                `Expected 159 unified (i) parameter cards (78 derived + 81 inputs), got ${dictKeys.length}`,
+                196,
+                `Expected 196 unified (i) parameter & chart reading-guide cards, got ${dictKeys.length}`,
             );
 
             // Every CalculatorFieldKey in FIELD_KEY_TO_INFO_ID must resolve to a valid 3-section (i) entry
@@ -3824,6 +3839,16 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
                     leakedInCard,
                     [],
                     `Leaked raw ASCII underscore token(s) in rendered DerivedEquationCard('${key}'): ${leakedInCard.join(', ')}`,
+                );
+                const strippedCardText = stripCodePreAndTags(cardHtml);
+                const rawLatexTokens =
+                    strippedCardText.match(
+                        /\\[A-Za-z]+|\b(?:equiv|cdot|leq|geq|propto|infty|approx|pm)\b/g,
+                    ) ?? [];
+                assert.deepEqual(
+                    rawLatexTokens,
+                    [],
+                    `Leaked raw LaTeX/ASCII math operator(s) in rendered DerivedEquationCard('${key}'): ${rawLatexTokens.join(', ')}`,
                 );
             }
 
@@ -3889,32 +3914,38 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
                     }),
                 ),
                 thermalAdv: renderToString(
-                    h(thermMod.LabThermalMultiscale, {
+                    h(mx3ThermMod.LabMx3Thermal, {
                         store: ssrStore,
                         disclosureMode: 'advanced',
+                        importedMx3State: null,
                         activeSubTab: 'thermal',
                     }),
                 ),
                 multiscaleAdv: renderToString(
-                    h(thermMod.LabThermalMultiscale, {
+                    h(paramConvMod.LabParamConverters, {
                         store: ssrStore,
                         disclosureMode: 'advanced',
                         activeSubTab: 'multiscale',
                     }),
                 ),
                 mx3AuditAdv: renderToString(
-                    h(mx3Mod.LabMx3Magnetometry, {
+                    h(mx3ThermMod.LabMx3Thermal, {
                         store: ssrStore,
                         disclosureMode: 'advanced',
                         importedMx3State: null,
                         activeSubTab: 'mx3-audit',
                     }),
                 ),
-                squidAdv: renderToString(
-                    h(mx3Mod.LabMx3Magnetometry, {
+                ovfPostAdv: renderToString(
+                    h(ovfMod.SubLabOvfPost, {
                         store: ssrStore,
                         disclosureMode: 'advanced',
-                        importedMx3State: null,
+                    }),
+                ),
+                squidAdv: renderToString(
+                    h(paramConvMod.LabParamConverters, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
                         activeSubTab: 'squid-converter',
                     }),
                 ),
@@ -3924,6 +3955,14 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
                         disclosureMode: 'advanced',
                         committedAstroidPlot: null,
                         activeSubTab: 'exports',
+                    }),
+                ),
+                abCompareAdv: renderToString(
+                    h(expMod.LabExportsCompare, {
+                        store: ssrStore,
+                        disclosureMode: 'advanced',
+                        committedAstroidPlot: null,
+                        activeSubTab: 'ab-compare',
                     }),
                 ),
             };
@@ -3959,7 +3998,14 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
                 'in_ltem_tilt',
                 'in_fmr_geom',
                 'in_n_surf',
+                'in_lattice_geom',
                 'in_atom_conv',
+                'in_D_ind',
+                'in_topo_state',
+                'in_torque_sot',
+                'in_torque_mtj',
+                'in_torque_zl',
+                'in_torque_ot',
                 'in_sq_source',
             ]) {
                 assert.ok(
@@ -4128,6 +4174,16 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
             false,
             `Synchronous CalcFinalApp closure must NOT bundle CoreAdvancedDrawers.tsx (${syncRenderedModules.join(', ')})`,
         );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('calculator/ovfPost.ts')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle ovfPost.ts (${syncRenderedModules.join(', ')})`,
+        );
+        assert.equal(
+            syncRenderedModules.some((m) => m.endsWith('final/SubLabOvfPost.tsx')),
+            false,
+            `Synchronous CalcFinalApp closure must NOT bundle SubLabOvfPost.tsx (${syncRenderedModules.join(', ')})`,
+        );
     });
 
     it('verifies Stage 4-R3 uniform SI scientific notation, Safari deferred-blit per-canvas scratch isolation, reserved HPC hooks, and 5-tab UI hygiene', async () => {
@@ -4137,11 +4193,13 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
         assert.equal(formatSiScientificNumber(211366.353734, 5), '2.1137e5');
         assert.equal(formatSiScientificNumber(5.04804349433e-9, 5), '5.048e-9');
         assert.equal(formatSiScientificNumber(0.728820263418, 5), '7.2882e-1');
-        assert.equal(formatSiScientificNumber(3.784912, 5), '3.7849e0');
+        assert.equal(formatSiScientificNumber(3.784912, 5), '3.7849');
+        assert.equal(formatSiScientificNumber(1.05734, 5), '1.0573');
+        assert.equal(formatSiScientificNumber(2.02981, 5), '2.0298');
         assert.equal(formatSiScientificNumber(580000, 12), '5.8e5');
         assert.equal(formatSiScientificNumber(-0.003, 12), '-3e-3');
 
-        // Small-exponent SI previews (`0.25 T`, `1.5 T`) now also format in uniform scientific notation
+        // Small-exponent SI previews (`0.25 T`) use scientific notation while exponent-0 (`1.5 T`) renders cleanly without `e0` / `10^0`
         const pDeci = buildStructuredSiPreview(0.25, 'T');
         assert.ok(pDeci !== null);
         assert.equal(pDeci.useScientific, true);
@@ -4150,9 +4208,9 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
 
         const pUnitExp = buildStructuredSiPreview(1.5, 'T');
         assert.ok(pUnitExp !== null);
-        assert.equal(pUnitExp.useScientific, true);
-        assert.equal(pUnitExp.copyText, '1.5e0');
-        assert.equal(pUnitExp.plainText, '= 1.5 x 10^0 T');
+        assert.equal(pUnitExp.useScientific, false);
+        assert.equal(pUnitExp.copyText, '1.5');
+        assert.equal(pUnitExp.plainText, '= 1.5 T');
 
         const pZero = buildStructuredSiPreview(0, 'T');
         assert.ok(pZero !== null);
@@ -4185,20 +4243,25 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
         for (const q of [st.K_d, st.K_eff, st.Q, st.l_ex, st.Delta_eff, st.kappa, st.B_s, st.B_Keff]) {
             const disp = formatQuantityForDisplay(q, { siUnit: 'J/m^3', unitSystem: 'si' });
             if (disp.status === 'ok' && q.value !== 0) {
+                assert.equal(
+                    /e[+-]?0$/i.test(disp.valueText),
+                    false,
+                    `SI readout '${disp.valueText}' must NOT contain e0 suffix`,
+                );
                 assert.match(
                     disp.valueText,
-                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
-                    `Expected SI readout '${disp.valueText}' to use scientific notation`,
+                    /^-?\d+(?:\.\d+)?(?:e[+-]?[1-9]\d*)?$/,
+                    `Expected SI readout '${disp.valueText}' to use clean e0-free SI formatting`,
                 );
-                assert.match(
-                    disp.siPreviewText ?? '',
-                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
-                    `Expected siPreviewText '${String(disp.siPreviewText)}' to use scientific notation`,
+                assert.equal(
+                    /e[+-]?0$/i.test(disp.siPreviewText ?? ''),
+                    false,
+                    `siPreviewText '${String(disp.siPreviewText)}' must NOT contain e0 suffix`,
                 );
-                assert.match(
-                    disp.siCopyText ?? '',
-                    /^-?\d+(?:\.\d+)?e[+-]?\d+$/,
-                    `Expected siCopyText '${String(disp.siCopyText)}' to use scientific notation`,
+                assert.equal(
+                    /e[+-]?0$/i.test(disp.siCopyText ?? ''),
+                    false,
+                    `siCopyText '${String(disp.siCopyText)}' must NOT contain e0 suffix`,
                 );
             }
         }
@@ -4583,6 +4646,2266 @@ describe('Round 2 Audit Regressions (Signals Contract, Compact Paste, Fast Image
             ssrStore.dispose();
         } finally {
             await viteSsr.close();
+        }
+    });
+
+    it('verifies Stage 5 OVF 1.0/2.0/VTK/VTI round-trips, dual thesis_burd vs HSL colormaps, 3D phi_B azimuth permalink, Orbital Torque async bridge, and Apple-style A/B baseline deltas', async () => {
+        // 1. Single-frame OVF size estimator
+        const est = estimateSingleFrameOvfSizes(256, 256, 4);
+        assert.equal(est.valid, true);
+        assert.equal(est.totalCells, 262_144);
+        assert.equal(est.ovf2BinaryBytes, 644 + 262_144 * 12);
+        assert.ok(est.ovf2TextBytes > est.ovf2BinaryBytes * 2);
+        assert.equal(formatByteCount(1024), '1.00 KB');
+        assert.equal(estimateSingleFrameOvfSizes(0, 64, 1).valid, false);
+
+        // 2. Client-side OVF 2.0 Binary 4 (<f4) <-> OVF 1.0 Binary 4 (>f4) <-> OVF 2.0 Text <-> VTK / VTI round-trips
+        const ovfMod = await loadOvfPostModule();
+        const demoBytes = ovfMod.generateSyntheticSkyrmionOvf2Binary({
+            Nx: 48,
+            Ny: 48,
+            Nz: 2,
+            helicityDeg: 0,
+            polarity: -1,
+        });
+        const buf0 = demoBytes.buffer.slice(
+            demoBytes.byteOffset,
+            demoBytes.byteOffset + demoBytes.byteLength,
+        ) as ArrayBuffer;
+        const parsed0 = ovfMod.parseOvfBuffer(buf0, { fileName: 'demo.ovf' });
+        assert.equal(parsed0.ok, true);
+        if (!parsed0.ok) throw new Error('Failed to parse synthetic OVF2');
+        assert.equal(parsed0.header.version, 2);
+        assert.equal(parsed0.header.representation, 'ovf2-binary4');
+        assert.equal(parsed0.header.endianness, 'little');
+        assert.equal(parsed0.nonFiniteCount, 0);
+
+        // Round-trip through OVF 1.0 Binary 4 (big-endian >f4)
+        const ovf1Bytes = ovfMod.serializeOvf1Binary4(parsed0);
+        const parsed1 = ovfMod.parseOvfBuffer(
+            ovf1Bytes.buffer.slice(
+                ovf1Bytes.byteOffset,
+                ovf1Bytes.byteOffset + ovf1Bytes.byteLength,
+            ) as ArrayBuffer,
+            { fileName: 'demo_v1.ovf' },
+        );
+        assert.equal(parsed1.ok, true);
+        if (!parsed1.ok) throw new Error('Failed to parse serialized OVF1');
+        assert.equal(parsed1.header.version, 1);
+        assert.equal(parsed1.header.endianness, 'big');
+        assert.equal(parsed1.data.length, parsed0.data.length);
+        for (let i = 0; i < parsed0.data.length; i += 37) {
+            assert.ok(Math.abs(parsed1.data[i]! - parsed0.data[i]!) < 1e-6);
+        }
+
+        // Round-trip through OVF 2.0 Text (ASCII)
+        const ovf2Text = ovfMod.serializeOvf2Text(parsed0);
+        const enc = new TextEncoder();
+        const textBytes = enc.encode(ovf2Text);
+        const parsedText = ovfMod.parseOvfBuffer(
+            textBytes.buffer.slice(
+                textBytes.byteOffset,
+                textBytes.byteOffset + textBytes.byteLength,
+            ) as ArrayBuffer,
+            { fileName: 'demo_text.ovf' },
+        );
+        assert.equal(parsedText.ok, true);
+        if (!parsedText.ok) throw new Error('Failed to parse serialized OVF2 Text');
+        assert.equal(parsedText.header.representation, 'ovf2-text');
+        for (let i = 0; i < parsed0.data.length; i += 41) {
+            assert.ok(Math.abs(parsedText.data[i]! - parsed0.data[i]!) < 1e-5);
+        }
+
+        // VTK & VTI structured exports
+        const vtkStr = ovfMod.serializeVtkStructuredPoints(parsed0);
+        assert.ok(vtkStr.includes('DATASET STRUCTURED_POINTS'));
+        assert.ok(vtkStr.includes('DIMENSIONS 49 49 3'));
+        assert.ok(vtkStr.includes('CELL_DATA 4608'));
+        const vtiStr = ovfMod.serializeVtiImageDataXml(parsed0);
+        assert.ok(vtiStr.includes('<VTKFile type="ImageData"'));
+        assert.ok(vtiStr.includes('WholeExtent="0 48 0 48 0 2"'));
+
+        // Statistics, 2D slice extraction, and Berg-Luscher Q_BL + outward Neel helicity
+        const ovfStats = ovfMod.computeOvfStatistics(parsed0);
+        assert.equal(ovfStats.activeCells, 48 * 48 * 2);
+        assert.ok(Math.abs(ovfStats.meanNorm - 1) < 1e-5);
+        const midSlice = ovfMod.extractOvf2DSlice(parsed0, 'middle');
+        assert.equal(midSlice.valid, true);
+        const topoDiag = ovfMod.computeOvfTopologyDiagnostics(parsed0, midSlice);
+        assert.ok(topoDiag.Q_zAverage !== null && Math.abs(topoDiag.Q_zAverage + 1) < 0.08);
+        assert.equal(topoDiag.helicityClass, 'outward-neel');
+
+        // 3. Dual Real-Space Spin Colormap (`mz-burd` vs `mumax3-hsl`)
+        assert.equal(THESIS_BURD_STOPS.length, 5);
+        assert.deepEqual(mzToBurdRgb(-1), { r: 5, g: 48, b: 97 }); // #053061
+        assert.deepEqual(mzToBurdRgb(0), { r: 247, g: 247, b: 247 }); // #F7F7F7
+        assert.deepEqual(mzToBurdRgb(1), { r: 103, g: 0, b: 31 }); // #67001F
+
+        const burdBuf = computeSpinTextureRgbaBuffer(midSlice, { colormap: 'mz-burd' });
+        const hslBuf = computeSpinTextureRgbaBuffer(midSlice, { colormap: 'mumax3-hsl' });
+        // Core center of p = -1 skyrmion has m_z ≈ -1:
+        // `mz-burd` paints deep blue (B > R), whereas `mumax3-hsl` paints near-black (R,G,B < 15)!
+        const centerIdx = 4 * (Math.floor(midSlice.Ny / 2) * midSlice.Nx + Math.floor(midSlice.Nx / 2));
+        assert.ok(
+            burdBuf.data[centerIdx + 2]! > 80 &&
+                burdBuf.data[centerIdx + 2]! > burdBuf.data[centerIdx]!,
+            'Expected deep blue core in mz-burd colormap',
+        );
+        assert.ok(
+            hslBuf.data[centerIdx]! < 20 &&
+                hslBuf.data[centerIdx + 1]! < 20 &&
+                hslBuf.data[centerIdx + 2]! < 20,
+            'Expected near-black core in mumax3-hsl colormap',
+        );
+
+        const fillColorsBurd: string[] = [];
+        const fillColorsHsl: string[] = [];
+        const makeFillCanvas = (sink: string[]): CanvasElementLike & { dataset: Record<string, string> } => ({
+            width: 0,
+            height: 0,
+            style: {},
+            dataset: {},
+            getContext: () => ({
+                fillStyle: '',
+                strokeStyle: '',
+                lineWidth: 1,
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                setTransform() {},
+                clearRect() {},
+                fillRect() {
+                    sink.push(this.fillStyle);
+                },
+                beginPath() {},
+                moveTo() {},
+                lineTo() {},
+                stroke() {},
+            }),
+        });
+        const burdCanvas = makeFillCanvas(fillColorsBurd);
+        const hslCanvas = makeFillCanvas(fillColorsHsl);
+        paintSpinTextureCanvas(burdCanvas, midSlice, {
+            cssWidth: 96,
+            cssHeight: 96,
+            showQuiver: false,
+            colormap: 'mz-burd',
+        });
+        paintSpinTextureCanvas(hslCanvas, midSlice, {
+            cssWidth: 96,
+            cssHeight: 96,
+            showQuiver: false,
+            colormap: 'mumax3-hsl',
+        });
+        assert.equal(burdCanvas.dataset.paintedColormap, 'mz-burd');
+        assert.equal(hslCanvas.dataset.paintedColormap, 'mumax3-hsl');
+        assert.ok(fillColorsBurd.includes('rgb(103,0,31)'), 'Expected #67001F crimson cell in mz-burd canvas paint');
+        assert.ok(fillColorsHsl.includes('rgb(255,255,255)'), 'Expected #FFFFFF white cell in mumax3-hsl canvas paint');
+
+        // 4. 3D External Field azimuth `phi_B_deg` + permalink `pb` round-trip + Orbital Torque async bridge
+        const bStore = createCalculatorStoreCore();
+        bStore.fields.B_ext.setSiValue(0.2);
+        bStore.fields.theta_B_deg.setSiValue(90);
+        bStore.fields.phi_B_deg.setSiValue(30);
+        const bVec = bStore.resolvedBextVector.value;
+        assert.ok(Math.abs(bVec[0] - 0.2 * Math.cos(Math.PI / 6)) < 1e-12);
+        assert.ok(Math.abs(bVec[1] - 0.2 * Math.sin(Math.PI / 6)) < 1e-12);
+        assert.ok(Math.abs(bVec[2]) < 1e-12);
+        const query = bStore.encodePermalink();
+        assert.ok(query.includes('pb=30'));
+        const bStore2 = createCalculatorStoreCore();
+        await bStore2.hydratePermalinkAsync(query);
+        assert.equal(bStore2.fields.phi_B_deg.siValue.value, 30);
+        bStore.dispose();
+        bStore2.dispose();
+
+        const otAsync = await runOrbitalTorqueAsync({
+            M_s: 5.8e5,
+            t_FM: 1.0e-9,
+            J: 1.0e11,
+            theta_OH: 0.35,
+            T_int: 0.5,
+            eta_LS: 0.45,
+        });
+        assert.equal(otAsync.valid, true);
+        assert.ok(Math.abs((otAsync.xi_OT.value ?? 0) - 0.35 * 0.5 * 0.45) < 1e-15);
+
+        // 5. Apple-style side-by-side A/B baseline comparison (None vs Baseline A vs Baseline B)
+        const colA = {
+            label: 'Scheme A',
+            M_s: 5.0e5,
+            A_ex: 1.0e-11,
+            K_u1: 8.0e5,
+            D_ind: 2.0e-3,
+            D_bulk: 0,
+            t: 1.0e-9,
+            alpha: 0.05,
+        };
+        const colB = {
+            label: 'Scheme B',
+            M_s: 6.0e5, // +20% vs A, whereas A is -16.6667% vs B
+            A_ex: 1.0e-11, // 0% unchanged
+            K_u1: 6.0e5, // -25% vs A, whereas A is +33.3333% vs B
+            D_ind: 2.0e-3,
+            D_bulk: 0,
+            t: 1.0e-9,
+            alpha: 0.05,
+        };
+        const stA = evaluateAbColumnStatics(colA);
+        const stB = evaluateAbColumnStatics(colB);
+        assert.ok(stA?.valid && stB?.valid);
+
+        // Default = No Baseline Active -> returns null
+        assert.equal(computeAbPairComparison(colA, stA, colB, stB, null), null);
+
+        // Set A as Baseline -> deltas target Column B relative to A
+        const vsA = computeAbPairComparison(colA, stA, colB, stB, 'A')!;
+        assert.equal(vsA.baselineSlot, 'A');
+        assert.equal(vsA.targetSlot, 'B');
+        assert.equal(vsA.inputDeltas.M_s.direction, 'up');
+        assert.ok(Math.abs((vsA.inputDeltas.M_s.percentDelta ?? 0) - 20) < 1e-12);
+        assert.equal(vsA.inputDeltas.A_ex.direction, 'unchanged');
+        assert.equal(vsA.inputDeltas.K_u1.direction, 'down');
+        assert.ok(Math.abs((vsA.inputDeltas.K_u1.percentDelta ?? 0) - -25) < 1e-12);
+
+        // Set B as Baseline -> deltas target Column A relative to B!
+        const vsB = computeAbPairComparison(colA, stA, colB, stB, 'B')!;
+        assert.equal(vsB.baselineSlot, 'B');
+        assert.equal(vsB.targetSlot, 'A');
+        assert.equal(vsB.inputDeltas.M_s.direction, 'down');
+        assert.ok(Math.abs((vsB.inputDeltas.M_s.percentDelta ?? 0) - (-100 / 6)) < 1e-12);
+        assert.equal(vsB.inputDeltas.K_u1.direction, 'up');
+        assert.ok(Math.abs((vsB.inputDeltas.K_u1.percentDelta ?? 0) - (100 / 3)) < 1e-12);
+    });
+
+    it('verifies HSL color-wheel cardinal chirality, OVF Binary 8 (<f8/>f8) & scalar (valuedim=1) guards/normalization, and A/B Compare BLS/partial-preset/Unicode-minus invariants', async () => {
+        // 1. Chirality-locked 36-sector HSL Color Wheel & RGBA buffer (+x Red, +y Yellow-Green, -x Cyan, -y Violet)
+        const sectors = computeHslColorWheelSectors(36);
+        assert.equal(sectors.length, 36);
+        const wheel = computeHslColorWheelRgbaBuffer(65, 0.34);
+        assert.equal(wheel.width, 65);
+        assert.equal(wheel.height, 65);
+        const pxAt = (row: number, col: number): readonly [number, number, number, number] => {
+            const off = 4 * (row * 65 + col);
+            return [
+                wheel.data[off]!,
+                wheel.data[off + 1]!,
+                wheel.data[off + 2]!,
+                wheel.data[off + 3]!,
+            ];
+        };
+        assert.deepEqual(pxAt(32, 32), [0, 0, 0, 0], 'Inner hole must be transparent');
+        assert.deepEqual(pxAt(0, 0), [0, 0, 0, 0], 'Exterior corners must be transparent');
+        assert.deepEqual(pxAt(32, 60), [255, 0, 0, 255], '+x (right) must be pure Red');
+        assert.deepEqual(pxAt(4, 32), [128, 255, 0, 255], '+y (top) must be Yellow-Green');
+        assert.deepEqual(pxAt(32, 4), [0, 255, 255, 255], '-x (left) must be Cyan');
+        assert.deepEqual(pxAt(60, 32), [128, 0, 255, 255], '-y (bottom) must be Violet');
+
+        // 2. OVF 2.0 Binary 8 (<f8), OVF 1.0 Binary 8 (>f8), and Scalar (valuedim = 1) OVF handling
+        const ovfMod = await loadOvfPostModule();
+        const enc = new TextEncoder();
+
+        // Build synthetic 2x2x1 OVF 2.0 Binary 8 (<f8, little-endian float64)
+        const ovf2Bin8Head = enc.encode(
+            [
+                '# OOMMF OVF 2.0',
+                '# Segment count: 1',
+                '# Begin: Segment',
+                '# Begin: Header',
+                '# Title: m_f64',
+                '# meshtype: rectangular',
+                '# meshunit: m',
+                '# valuedim: 3',
+                '# xnodes: 2',
+                '# ynodes: 2',
+                '# znodes: 1',
+                '# xstepsize: 1e-9',
+                '# ystepsize: 1e-9',
+                '# zstepsize: 1e-9',
+                '# End: Header',
+                '# Begin: Data Binary 8',
+                '',
+            ].join('\n'),
+        );
+        const ovf2Bin8Tail = enc.encode('\n# End: Data Binary 8\n# End: Segment\n');
+        const bin8PayloadBytes = 8 + 2 * 2 * 1 * 3 * 8;
+        const bin8Buf = new Uint8Array(
+            ovf2Bin8Head.length + bin8PayloadBytes + ovf2Bin8Tail.length,
+        );
+        bin8Buf.set(ovf2Bin8Head, 0);
+        const dvLe8 = new DataView(
+            bin8Buf.buffer,
+            bin8Buf.byteOffset + ovf2Bin8Head.length,
+            bin8PayloadBytes,
+        );
+        dvLe8.setFloat64(0, ovfMod.OVF_BINARY8_MAGIC, true);
+        for (let cell = 0; cell < 4; cell++) {
+            const base = 8 + cell * 24;
+            dvLe8.setFloat64(base, 0, true);
+            dvLe8.setFloat64(base + 8, 0, true);
+            dvLe8.setFloat64(base + 16, cell % 2 === 0 ? 1.0 : -1.0, true);
+        }
+        bin8Buf.set(ovf2Bin8Tail, ovf2Bin8Head.length + bin8PayloadBytes);
+        const parsedBin8 = ovfMod.parseOvfBuffer(bin8Buf.buffer, { fileName: 'test_le8.ovf' });
+        assert.equal(parsedBin8.ok, true);
+        if (!parsedBin8.ok) throw new Error('Expected OVF2 Binary 8 parse to succeed');
+        assert.equal(parsedBin8.header.representation, 'ovf2-binary8');
+        assert.equal(parsedBin8.header.endianness, 'little');
+        assert.equal(parsedBin8.data[2], 1);
+        assert.equal(parsedBin8.data[5], -1);
+
+        // Scalar (valuedim = 1) OVF 2.0 Text with large energy density magnitudes (-5e4, 0, +5e4 J/m^3) and XML-sensitive Title
+        const scalarText = [
+            '# OOMMF OVF 2.0',
+            '# Segment count: 1',
+            '# Begin: Segment',
+            '# Begin: Header',
+            '# Title: Edens <total> & "demag"',
+            '# meshtype: rectangular',
+            '# meshunit: m',
+            '# valuedim: 1',
+            '# valuelabels: Edens_total',
+            '# valueunits: J/m3',
+            '# xnodes: 3',
+            '# ynodes: 1',
+            '# znodes: 1',
+            '# xstepsize: 2e-9',
+            '# ystepsize: 2e-9',
+            '# zstepsize: 1e-9',
+            '# End: Header',
+            '# Begin: Data Text',
+            '-50000',
+            '0',
+            '50000',
+            '# End: Data Text',
+            '# End: Segment',
+            '',
+        ].join('\n');
+        const scalarBytes = enc.encode(scalarText);
+        const parsedScalar = ovfMod.parseOvfBuffer(
+            scalarBytes.buffer.slice(
+                scalarBytes.byteOffset,
+                scalarBytes.byteOffset + scalarBytes.byteLength,
+            ) as ArrayBuffer,
+            { fileName: 'edens.ovf' },
+        );
+        assert.equal(parsedScalar.ok, true);
+        if (!parsedScalar.ok) throw new Error('Expected scalar OVF2 parse to succeed');
+        assert.equal(parsedScalar.header.valuedim, 1);
+
+        // OVF 1.0 Binary 4 strictly rejects scalar valuedim = 1 (matching upstream oommf/ovf1.go:15-17)
+        assert.throws(() => ovfMod.serializeOvf1Binary4(parsedScalar), /valuedim = 3/);
+
+        // OVF 2.0 Binary 4 round-trips scalar valuedim = 1 cleanly
+        const scalarBin2 = ovfMod.serializeOvf2Binary4(parsedScalar);
+        const reparsedScalar = ovfMod.parseOvfBuffer(
+            scalarBin2.buffer.slice(
+                scalarBin2.byteOffset,
+                scalarBin2.byteOffset + scalarBin2.byteLength,
+            ) as ArrayBuffer,
+            { fileName: 'edens_bin.ovf' },
+        );
+        assert.equal(reparsedScalar.ok, true);
+        if (!reparsedScalar.ok) throw new Error('Expected scalar OVF2 Binary 4 round-trip');
+        assert.equal(reparsedScalar.data[0], -50000);
+        assert.equal(reparsedScalar.data[1], 0);
+        assert.equal(reparsedScalar.data[2], 50000);
+
+        // VTI XML export escapes special XML characters in Title
+        const scalarVti = ovfMod.serializeVtiImageDataXml(parsedScalar);
+        assert.equal(scalarVti.includes('&lt;total&gt; &amp; &quot;demag&quot;'), true);
+
+        // Scalar 2D slice normalizes [-50000, 0, +50000] -> [-1, 0, +1] and treatZeroAsActive paints 0 as #F7F7F7 (not vacuum gray!)
+        const scalarSlice = ovfMod.extractOvf2DSlice(parsedScalar, 'middle');
+        assert.equal(scalarSlice.flatSpins[2], -1);
+        assert.equal(scalarSlice.flatSpins[5], 0);
+        assert.equal(scalarSlice.flatSpins[8], 1);
+        const scalarRgba = computeSpinTextureRgbaBuffer(scalarSlice, {
+            colormap: 'mz-burd',
+            treatZeroAsActive: true,
+        });
+        assert.deepEqual(
+            [scalarRgba.data[0], scalarRgba.data[1], scalarRgba.data[2]],
+            [5, 48, 97],
+        );
+        assert.deepEqual(
+            [scalarRgba.data[4], scalarRgba.data[5], scalarRgba.data[6]],
+            [247, 247, 247],
+        );
+        assert.deepEqual(
+            [scalarRgba.data[8], scalarRgba.data[9], scalarRgba.data[10]],
+            [103, 0, 31],
+        );
+
+        // 3. A/B Compare BLS DMI sign invariance, partial-preset null preservation, and Unicode-minus/unit-paste parsing
+        const { createServer } = await import('vite');
+        const viteAb = await createServer({
+            server: { middlewareMode: true },
+            appType: 'custom',
+            logLevel: 'silent',
+        });
+        try {
+            const exportsMod = (await viteAb.ssrLoadModule(
+                '/src/components/calculator/final/LabExportsCompare.tsx',
+            )) as {
+                extractParamsFromStore: (
+                    s: ReturnType<typeof createCalculatorStoreCore>,
+                    lbl: string,
+                ) => { D_ind: number | null; K_u1: number | null };
+                extractParamsFromSnapshot: (
+                    sn: ReturnType<ReturnType<typeof createCalculatorStoreCore>['pinCurrentSnapshot']>,
+                ) => { D_ind: number | null; K_u1: number | null };
+                extractParamsFromPreset: (p: unknown) => {
+                    A_ex: number | null;
+                    K_u1: number | null;
+                    D_ind: number | null;
+                    D_bulk: number | null;
+                    t: number | null;
+                };
+                parseAbInlineDraft: (
+                    raw: string,
+                    key: 'A_ex' | 'D_ind' | 'M_s',
+                    mode: 'engineering' | 'si',
+                ) => { siValue: number | null; isInvalid: boolean };
+            };
+
+            const blsStore = createCalculatorStoreCore();
+            await blsStore.applyMaterialsPresetCleanAsync('pt-co-300k-belmeguenai-2015-0p6nm');
+            blsStore.setDmiSignConvention('bls-cycloid');
+            assert.equal(blsStore.fields.D_ind.siValue.value, -2.71e-3);
+            assert.equal(blsStore.chiralityPreview.value.effectiveMuMax3Dind, 2.71e-3);
+
+            const fromLiveCore = exportsMod.extractParamsFromStore(blsStore, 'Live');
+            const pinnedA = blsStore.pinCurrentSnapshot('A', 'PinnedBLS');
+            const fromPinnedSnap = exportsMod.extractParamsFromSnapshot(pinnedA);
+            assert.equal(fromLiveCore.D_ind, 2.71e-3);
+            assert.equal(fromPinnedSnap.D_ind, 2.71e-3);
+            assert.equal(blsStore.activeSnapshotComparison.value?.inputDeltas.D_ind?.percentDelta, 0);
+
+            // Loading pinned snapshot back while still in BLS mode preserves -2.71e-3 display input & +2.71e-3 effective MuMax3 Dind
+            blsStore.fields.D_ind.setSiValue(-1.0e-3);
+            blsStore.loadSnapshotIntoForm(pinnedA);
+            assert.equal(blsStore.fields.D_ind.siValue.value, -2.71e-3);
+            assert.equal(blsStore.chiralityPreview.value.effectiveMuMax3Dind, 2.71e-3);
+            blsStore.dispose();
+
+            // Partial presets Chang 2014 YIG & Lee 2025 bulk Fe3GaTe2 preserve null on unmeasured fields (zero fabricated zeros)
+            const cat = await loadMaterialsExplorerCatalogAsync();
+            const changYig = cat.presets['yig-300k-chang-2014-sputtered'];
+            const changAb = exportsMod.extractParamsFromPreset(changYig);
+            assert.equal(changAb.A_ex, null);
+            assert.equal(changAb.K_u1, null);
+            assert.equal(changAb.D_ind, null);
+            assert.equal(changAb.D_bulk, null);
+
+            const leeBulk = cat.presets['fe3gate2-300k-lee-2025-bulk-exp'];
+            const leeAb = exportsMod.extractParamsFromPreset(leeBulk);
+            assert.equal(leeAb.A_ex, null);
+            assert.equal(leeAb.D_ind, null);
+            assert.equal(leeAb.D_bulk, null);
+            assert.equal(leeAb.t, null);
+
+            // Partial preset Metaxas 2007 (M_s, A_ex, K_u1 measured; D === null) refuses to fabricate D = 0 in evaluateAbColumnStatics
+            const metaxas = cat.presets['pt-co-300k-metaxas-2007-0p5nm'];
+            const metaxasAb = exportsMod.extractParamsFromPreset(metaxas);
+            assert.equal(metaxasAb.D_ind, null);
+            assert.equal(metaxasAb.D_bulk, null);
+            assert.equal(
+                evaluateAbColumnStatics({
+                    label: 'Metaxas',
+                    M_s: metaxas.params.M_s,
+                    A_ex: metaxas.params.A_ex,
+                    K_u1: metaxas.params.K_u1,
+                    D_ind: metaxasAb.D_ind,
+                    D_bulk: metaxasAb.D_bulk,
+                    t: metaxas.params.thickness_m,
+                    alpha: metaxas.params.alpha,
+                }),
+                null,
+            );
+
+            // Inline What-If parser handles Unicode minus U+2212, pasted units without 1-ULP drift, and flags invalid text
+            const uniMinus = exportsMod.parseAbInlineDraft('\u22122.5', 'D_ind', 'engineering');
+            assert.equal(uniMinus.isInvalid, false);
+            assert.equal(uniMinus.siValue, -2.5e-3);
+
+            const pastedAex = exportsMod.parseAbInlineDraft('15 pJ/m', 'A_ex', 'engineering');
+            assert.equal(pastedAex.isInvalid, false);
+            assert.equal(pastedAex.siValue, 1.5e-11);
+
+            const badMs = exportsMod.parseAbInlineDraft('abc', 'M_s', 'engineering');
+            assert.equal(badMs.siValue, null);
+            assert.equal(badMs.isInvalid, true);
+        } finally {
+            await viteAb.close();
+        }
+    });
+
+    it('verifies Stage 5-R2 A/B Load-into-Core provenance integrity, HCP vs 2D t_z isolation, bilingual PAGES_ZH metadata, and toolbar .ovf picker parity', async () => {
+        const { createServer } = await import('vite');
+        const viteR2 = await createServer({
+            root: REPO_ROOT,
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+            logLevel: 'silent',
+        });
+        try {
+            const exportsMod = (await viteR2.ssrLoadModule(
+                '/src/components/calculator/final/LabExportsCompare.tsx',
+            )) as {
+                buildAbUiModel: (
+                    params: {
+                        label: string;
+                        M_s: number | null;
+                        A_ex: number | null;
+                        K_u1: number | null;
+                        D_ind: number | null;
+                        D_bulk: number | null;
+                        t: number | null;
+                        alpha: number | null;
+                    },
+                    unitSystem: 'engineering' | 'si',
+                    sourcePresetId?: string | null,
+                ) => {
+                    params: {
+                        label: string;
+                        M_s: number | null;
+                        A_ex: number | null;
+                        K_u1: number | null;
+                        D_ind: number | null;
+                        D_bulk: number | null;
+                        t: number | null;
+                        alpha: number | null;
+                    };
+                    drafts: Record<string, string>;
+                    sourcePresetId?: string | null;
+                };
+                extractParamsFromPreset: (preset: unknown) => {
+                    label: string;
+                    M_s: number | null;
+                    A_ex: number | null;
+                    K_u1: number | null;
+                    D_ind: number | null;
+                    D_bulk: number | null;
+                    t: number | null;
+                    alpha: number | null;
+                };
+                extractParamsFromStore: (
+                    store: ReturnType<typeof createCalculatorStoreCore>,
+                    label: string,
+                ) => {
+                    label: string;
+                    M_s: number | null;
+                    A_ex: number | null;
+                    K_u1: number | null;
+                    D_ind: number | null;
+                    D_bulk: number | null;
+                    t: number | null;
+                    alpha: number | null;
+                };
+                applyAbSlotModelToCoreAsync: (
+                    store: ReturnType<typeof createCalculatorStoreCore>,
+                    model: unknown,
+                ) => Promise<void>;
+            };
+
+            const multiscaleMod = (await viteR2.ssrLoadModule(
+                '/src/components/calculator/final/SubLabMultiscale.tsx',
+            )) as {
+                resolveActiveMultiscaleTzDraft: (
+                    lattice: 'honeycomb' | 'triangular' | 'square' | 'cubic' | 'bcc' | 'fcc' | 'hexagonal',
+                    tz2dAngDraft: string,
+                    hcpHalfCAngDraft: string,
+                ) => {
+                    activeDraft: string;
+                    requiresExplicitTz: boolean;
+                    explicitTzMeters: number | undefined;
+                    tzValid: boolean;
+                };
+            };
+
+            const pagesMod = (await viteR2.ssrLoadModule('/src/config/pages.ts')) as {
+                PAGES: Record<string, { title: string; subtitle: string; description?: string }>;
+                PAGES_ZH: Record<string, { title: string; subtitle: string; description?: string }>;
+            };
+
+            // 1. A/B Compare Load-into-Core clears stale provenance, carried-over notices, and magnitude-only gates
+            const store = createCalculatorStoreCore();
+            const cat = await loadMaterialsExplorerCatalogAsync();
+
+            // Step 1a: Load a magnitude-only |D| preset (Zhang et al. 2024 L-TEM) then overlay a partial preset
+            // so Core has carriedOverFields, mixedStateNotice, provenance tags, lastLoadedPreset, and |D| state
+            await store.applyMaterialsPresetCleanAsync('fe3gate2-300k-zhang-2024-ltem');
+            assert.equal(store.dmiSignState.value, 'magnitude-only');
+            assert.equal(
+                store.promotionReadiness.skyrmionSolver.value.requiresMagnitudeSignConfirmation,
+                true,
+            );
+            await store.applyMaterialsPresetAsync('fe3gate2-2k-mei-2026-bulk-exp');
+            assert.ok(store.lastLoadedPreset.value !== null);
+            assert.ok(store.carriedOverFields.value.length > 0);
+            assert.ok(Object.keys(store.parameterProvenance.value).length > 0);
+            assert.ok(store.mixedStateNotice.value !== null);
+
+            // Step 1b: Load a custom / inline-edited What-If Slot B (`sourcePresetId: null`, even with identical D_ind!) into Core
+            const customWhatIfSlot = exportsMod.buildAbUiModel(
+                {
+                    label: 'Custom What-If',
+                    M_s: 4.5e5,
+                    A_ex: 1.2e-11,
+                    K_u1: 6.5e5,
+                    D_ind: store.fields.D_ind.siValue.value, // identical D_ind tests no-op setSiValue edge case!
+                    D_bulk: 0,
+                    t: 2.0e-9,
+                    alpha: 0.05,
+                },
+                'si',
+                null,
+            );
+            await exportsMod.applyAbSlotModelToCoreAsync(store, customWhatIfSlot);
+
+            assert.equal(store.singleSourcePresetId.value, null);
+            assert.equal(store.lastLoadedPreset.value, null);
+            assert.deepEqual(store.carriedOverFields.value, []);
+            assert.deepEqual(store.parameterProvenance.value, {});
+            assert.equal(store.mixedStateNotice.value, null);
+            assert.equal(store.dmiSignState.value, 'signed-chirality');
+            assert.equal(store.magnitudeSignConfirmed.value, true);
+            assert.equal(
+                store.promotionReadiness.skyrmionSolver.value.requiresMagnitudeSignConfirmation,
+                false,
+            );
+            assert.equal(store.fields.M_s.siValue.value, 4.5e5);
+            assert.equal(store.fields.t.siValue.value, 2.0e-9);
+
+            // Step 1c: Load an unmodified Literature Preset Slot A (`sourcePresetId: 'fe3gate2-300k-zhang-2024-ltem'`)
+            // -> restores authentic single-source preset citation, provenance, and magnitude-only |D| gate
+            const zhangPreset = cat.presets['fe3gate2-300k-zhang-2024-ltem'];
+            const untouchedPresetSlot = exportsMod.buildAbUiModel(
+                exportsMod.extractParamsFromPreset(zhangPreset),
+                'engineering',
+                'fe3gate2-300k-zhang-2024-ltem',
+            );
+            await exportsMod.applyAbSlotModelToCoreAsync(store, untouchedPresetSlot);
+            const readLastPreset = () => store.lastLoadedPreset.value;
+            assert.equal(store.singleSourcePresetId.value, 'fe3gate2-300k-zhang-2024-ltem');
+            assert.equal(readLastPreset()?.id, 'fe3gate2-300k-zhang-2024-ltem');
+            assert.equal(store.dmiSignState.value, 'magnitude-only');
+            assert.equal(
+                store.promotionReadiness.skyrmionSolver.value.requiresMagnitudeSignConfirmation,
+                true,
+            );
+
+            // Step 1d: Loading a snapshot with D = null over a magnitude-only preset resets dmiSignState = null,
+            // and extractParamsFromStore preserves D_ind = null / D_bulk = null until zero-DMI is explicitly confirmed
+            const nullDStore = createCalculatorStoreCore();
+            await nullDStore.applyMaterialsPresetCleanAsync('pt-co-300k-metaxas-2007-0p5nm');
+            const extractedUnconfirmed = exportsMod.extractParamsFromStore(
+                nullDStore,
+                'MetaxasUnconfirmed',
+            );
+            assert.equal(extractedUnconfirmed.D_ind, null);
+            assert.equal(extractedUnconfirmed.D_bulk, null);
+            const nullDSnap = nullDStore.pinCurrentSnapshot('B', 'MetaxasNoD');
+            assert.equal(nullDSnap.inputs.D_ind, null);
+            assert.equal(nullDSnap.inputs.D_bulk, null);
+
+            nullDStore.confirmAssumptions({ assumeZeroDmi: true });
+            const extractedConfirmedZero = exportsMod.extractParamsFromStore(
+                nullDStore,
+                'MetaxasZeroConfirmed',
+            );
+            assert.equal(extractedConfirmedZero.D_ind, 0);
+            assert.equal(extractedConfirmedZero.D_bulk, 0);
+
+            store.loadSnapshotIntoForm(nullDSnap);
+            assert.equal(store.lastLoadedPreset.value, null);
+            assert.equal(store.dmiSignState.value, null);
+            assert.equal(store.magnitudeSignConfirmed.value, false);
+            assert.equal(store.unmeasuredFields.value.includes('D'), true);
+
+            // Step 1e: Manual field edit evicts that field's stale paper provenance tag
+            await store.applyMaterialsPresetCleanAsync('pt-co-300k-sampaio-2013');
+            assert.ok(store.parameterProvenance.value.M_s !== undefined);
+            store.fields.M_s.onInput('600');
+            assert.equal(store.parameterProvenance.value.M_s, undefined);
+            assert.ok(store.parameterProvenance.value.A_ex !== undefined);
+
+            // Step 1f: isDefaultBaseline + FinalToolbarHeader preset badge honesty + applyExtractedMx3ToStore preset/default cleanup
+            const { h } = await viteR2.ssrLoadModule('preact');
+            const { render: renderToString } = await viteR2.ssrLoadModule(
+                'preact-render-to-string',
+            );
+            const toolbarMod = await viteR2.ssrLoadModule(
+                '/src/components/calculator/final/FinalToolbarHeader.tsx',
+            );
+            const finalTypesMod = (await viteR2.ssrLoadModule(
+                '/src/components/calculator/final/finalTypes.ts',
+            )) as {
+                applyExtractedMx3ToStore: (
+                    s: ReturnType<typeof createCalculatorStoreCore>,
+                    rep: Awaited<ReturnType<typeof analyzeMx3ScriptAsync>>,
+                ) => readonly string[];
+            };
+
+            store.resetToDefaultBaseline();
+            assert.equal(store.isDefaultBaseline.value, true);
+            const renderToolbar = () =>
+                renderToString(
+                    h(toolbarMod.FinalToolbarHeader, {
+                        store,
+                        activeTab: 'core-design',
+                        onSelectTab: () => {},
+                        disclosureMode: 'basic',
+                        onChangeDisclosureMode: () => {},
+                        onOpenMaterialsModal: () => {},
+                        onImportMx3File: () => {},
+                        mx3ImportState: null,
+                        onDismissMx3Import: () => {},
+                        onJumpToMx3AuditLab: () => {},
+                    }),
+                ) as string;
+            assert.equal(renderToolbar().includes('Pt/Co Default'), true);
+
+            // Loading a custom What-If A/B slot must NOT label toolbar as "Pt/Co Default"
+            await exportsMod.applyAbSlotModelToCoreAsync(store, customWhatIfSlot);
+            assert.equal(store.isDefaultBaseline.value, false);
+            const customToolbarHtml = renderToolbar();
+            assert.equal(customToolbarHtml.includes('Custom Parameters'), true);
+            assert.equal(customToolbarHtml.includes('自定义参数'), true);
+            assert.equal(customToolbarHtml.includes('Pt/Co Default'), false);
+
+            // Importing a Permalloy .mx3 (omitting Ku1, Dind, Dbulk) over a magnitude-only + partial preset
+            // clears stale preset state, resets omitted Ku1/Dind/Dbulk to 0, and displays "Custom Parameters"
+            await store.applyMaterialsPresetCleanAsync('fe3gate2-300k-zhang-2024-ltem');
+            await store.applyMaterialsPresetAsync('fe3gate2-2k-mei-2026-bulk-exp');
+            const pyMx3Rep = await analyzeMx3ScriptAsync(
+                'SetGridsize(128, 128, 1)\nSetCellsize(2e-9, 2e-9, 1e-9)\nMsat = 800e3\nAex = 13e-12\nalpha = 0.01',
+            );
+            const pyApplied = finalTypesMod.applyExtractedMx3ToStore(store, pyMx3Rep);
+            assert.ok(pyApplied.length >= 4);
+            assert.equal(store.singleSourcePresetId.value, null);
+            assert.equal(store.lastLoadedPreset.value, null);
+            assert.deepEqual(store.carriedOverFields.value, []);
+            assert.deepEqual(store.parameterProvenance.value, {});
+            assert.equal(store.mixedStateNotice.value, null);
+            assert.equal(store.fields.K_u1.siValue.value, 0);
+            assert.equal(store.fields.D_ind.siValue.value, 0);
+            assert.equal(store.fields.D_bulk.siValue.value, 0);
+            assert.equal(store.dmiSignState.value, 'signed-chirality');
+            assert.equal(store.promotionReadiness.coreStatics.value.ready, true);
+            assert.equal(store.promotionReadiness.mx3Codegen.value.ready, true);
+            assert.equal(renderToolbar().includes('Custom Parameters'), true);
+
+            nullDStore.dispose();
+            store.dispose();
+
+            // 2. Multiscale Hexagonal (HCP) vs 2D Honeycomb t_z state isolation & ideal HCP evaluation
+            const MEV_J = 1.602176634e-22;
+            const a0Meters = 4.02e-10;
+
+            const honeyState = multiscaleMod.resolveActiveMultiscaleTzDraft('honeycomb', '8.15', '');
+            assert.equal(honeyState.activeDraft, '8.15');
+            assert.equal(honeyState.requiresExplicitTz, true);
+            assert.equal(honeyState.tzValid, true);
+            assert.ok(
+                honeyState.explicitTzMeters !== undefined &&
+                    Math.abs(honeyState.explicitTzMeters - 8.15e-10) < 1e-22,
+            );
+
+            // Switching to Hexagonal / HCP with untouched hcpHalfCAngDraft = '' omits t_z -> ideal close-packed HCP!
+            const idealHcpState = multiscaleMod.resolveActiveMultiscaleTzDraft(
+                'hexagonal',
+                '8.15',
+                '',
+            );
+            assert.equal(idealHcpState.activeDraft, '');
+            assert.equal(idealHcpState.requiresExplicitTz, false);
+            assert.equal(idealHcpState.tzValid, true);
+            assert.equal(idealHcpState.explicitTzMeters, undefined);
+
+            const idealHcpOut = await runAtomisticToContinuumAsync({
+                lattice: 'hexagonal',
+                convention: 'half-sum',
+                lengthMode: 'lattice',
+                J_J: 15 * MEV_J,
+                d_J: 0.8 * MEV_J,
+                k_u_J: 0.35 * MEV_J,
+                mu_s_bohr: 2.0,
+                a: a0Meters,
+                ...(idealHcpState.explicitTzMeters !== undefined
+                    ? { t_z: idealHcpState.explicitTzMeters }
+                    : {}),
+            });
+            assert.equal(idealHcpOut.valid, true);
+            // Ideal HCP (c/a = sqrt(8/3), t_z = sqrt(2/3) * a_0): A_ex = sqrt(2) * J / a_0
+            const expectedIdealHcpAex = (Math.SQRT2 * (15 * MEV_J)) / a0Meters;
+            assert.ok(
+                idealHcpOut.A_ex.value !== null &&
+                    Math.abs(idealHcpOut.A_ex.value - expectedIdealHcpAex) / expectedIdealHcpAex <
+                        1e-12,
+            );
+
+            // Custom HCP c/2 override ('3.10' Å) does NOT overwrite 2D tz2dAngDraft ('8.15' Å)
+            const customHcpState = multiscaleMod.resolveActiveMultiscaleTzDraft(
+                'hexagonal',
+                '8.15',
+                '3.10',
+            );
+            assert.equal(customHcpState.tzValid, true);
+            assert.ok(
+                customHcpState.explicitTzMeters !== undefined &&
+                    Math.abs(customHcpState.explicitTzMeters - 3.1e-10) < 1e-22,
+            );
+            const backToTriangular = multiscaleMod.resolveActiveMultiscaleTzDraft(
+                'triangular',
+                '8.15',
+                '',
+            );
+            assert.equal(backToTriangular.tzValid, true);
+            assert.equal(backToTriangular.activeDraft, '8.15');
+
+            // 3. Bilingual /calculator PAGES & PAGES_ZH metadata + toolbar .ovf file picker accept parity
+            assert.ok(
+                typeof pagesMod.PAGES.calculator?.description === 'string' &&
+                    pagesMod.PAGES.calculator.description.length > 40,
+            );
+            assert.ok(
+                typeof pagesMod.PAGES_ZH.calculator?.description === 'string' &&
+                    /[\u4e00-\u9fff]/.test(pagesMod.PAGES_ZH.calculator.description) &&
+                    !pagesMod.PAGES_ZH.calculator.description.includes('\u2014'),
+            );
+
+            const toolbarSrc = fs.readFileSync(
+                path.join(
+                    REPO_ROOT,
+                    'src',
+                    'components',
+                    'calculator',
+                    'final',
+                    'FinalToolbarHeader.tsx',
+                ),
+                'utf8',
+            );
+            assert.equal(
+                toolbarSrc.includes('accept=".mx3,.txt,.ovf,.omf,.ohf,.oef"'),
+                true,
+                'Top-toolbar file picker must accept .ovf/.omf/.ohf/.oef alongside .mx3/.txt',
+            );
+        } finally {
+            await viteR2.close();
+        }
+    });
+});
+
+describe('Stage 5-R1 Callen-Callen Monotonicity, Chart Zero-Overlap, Store Exclusivity & Uniform SI Gates', () => {
+    it('plots Callen-Callen scaling monotonically decreasing vs increasing T / T_C from 0 to 1 and avoids all label-over-curve collisions on both Skyrmion m(r) and Callen-Callen', async () => {
+        const refInput = {
+            M_s: 376e3,
+            A_ex: 7.5e-12,
+            K_u1: 200e3,
+            D_ind: 1.07e-3,
+            D_bulk: 0,
+            alpha: 0.05,
+            demagMode: 'thin-film' as const,
+            t: 60e-9,
+        };
+        const ccDoc = buildCallenCallenPlot({
+            reference: refInput,
+            activeM: 0.85,
+        });
+        assert.equal(ccDoc.valid, true);
+        assert.equal(ccDoc.xDomain[0], 0);
+        assert.equal(ccDoc.xDomain[1], 1);
+        assert.equal(ccDoc.yDomain[0], 0);
+        assert.ok(
+            ccDoc.yDomain[1] <= 1.05,
+            `Expected uncompressed [0, 1.05] Callen-Callen yDomain, got [${ccDoc.yDomain[0]}, ${ccDoc.yDomain[1]}]`,
+        );
+        assert.ok(ccDoc.xAxisLabel.includes('T / T_C'));
+        assert.equal(ccDoc.series.length, 3);
+
+        const msSeries = ccDoc.series.find((s) => s.id === 'cc-ms');
+        const aexSeries = ccDoc.series.find((s) => s.id === 'cc-aex');
+        const kuSeries = ccDoc.series.find((s) => s.id === 'cc-ku');
+        const kappaSeries = ccDoc.series.find((s) => s.id === 'cc-kappa');
+        assert.ok(msSeries && aexSeries && kuSeries);
+        assert.equal(kappaSeries, undefined, 'Divergent kappa(T) must not compress normalized [0, 1] Callen-Callen plot');
+        for (const s of [msSeries, aexSeries, kuSeries]) {
+            assert.equal(s.points[0]?.yData, 1);
+            assert.equal(s.points[s.points.length - 1]?.yData, 0);
+        }
+
+        // Strict monotonic decrease across all interior points as T / T_C increases 0 -> 1
+        for (let i = 1; i < msSeries.points.length; i++) {
+            assert.ok(
+                msSeries.points[i]!.xData > msSeries.points[i - 1]!.xData,
+                'T / T_C must strictly increase along x',
+            );
+            assert.ok(
+                msSeries.points[i]!.yData < msSeries.points[i - 1]!.yData,
+                `M_s(T)/M_s(0) must decrease monotonically at step ${i}`,
+            );
+            assert.ok(
+                aexSeries.points[i]!.yData < aexSeries.points[i - 1]!.yData,
+                `A_ex(T)/A_ex(0) must decrease monotonically at step ${i}`,
+            );
+            assert.ok(
+                kuSeries.points[i]!.yData < kuSeries.points[i - 1]!.yData,
+                `K_u1(T)/K_u1(0) must decrease monotonically at step ${i}`,
+            );
+            // Callen-Callen hierarchy: m^3 <= m^2 <= m^1 on [0, 1]
+            assert.ok(kuSeries.points[i]!.yData <= aexSeries.points[i]!.yData + 1e-12);
+            assert.ok(aexSeries.points[i]!.yData <= msSeries.points[i]!.yData + 1e-12);
+        }
+
+        // Exact user test case Skyrmion radial profile m(r): M_s=376 kA/m, A_ex=7.5 pJ/m, K_u1=200 kJ/m^3, D_ind=1.07 mJ/m^2, t=60 nm, B_z=50 mT, p=-1
+        const skMod = await import('../../micromag/skyrmionVariational.ts');
+        const skOut = skMod.solveSkyrmionVariational({
+            M_s: 376e3,
+            A: 7.5e-12,
+            K_u: 200e3,
+            D_ind: 1.07e-3,
+            D_bulk: 0,
+            t: 60e-9,
+            B_z: 0.05,
+            polarity: -1,
+            helicityMode: 'neel',
+        });
+        assert.ok(skOut.minima.length >= 1);
+        const branch = skOut.minima[0]!;
+        const radialDoc = buildSkyrmionRadialProfilePlot({
+            profile: skOut.radialProfile,
+            R_Sk_m: branch.R_Sk,
+            branchLabel: branch.branchKind,
+        });
+        assert.equal(radialDoc.valid, true);
+
+        const segIntersectsBox = (
+            x1: number,
+            y1: number,
+            x2: number,
+            y2: number,
+            b: { left: number; top: number; right: number; bottom: number },
+        ): boolean => {
+            if (
+                (x1 >= b.left && x1 <= b.right && y1 >= b.top && y1 <= b.bottom) ||
+                (x2 >= b.left && x2 <= b.right && y2 >= b.top && y2 <= b.bottom)
+            ) {
+                return true;
+            }
+            const orient = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+                (qx - px) * (ry - py) - (qy - py) * (rx - px);
+            const inter = (
+                ax: number,
+                ay: number,
+                bx: number,
+                by: number,
+                cx: number,
+                cy: number,
+                dx: number,
+                dy: number,
+            ) => {
+                const o1 = orient(ax, ay, bx, by, cx, cy);
+                const o2 = orient(ax, ay, bx, by, dx, dy);
+                const o3 = orient(cx, cy, dx, dy, ax, ay);
+                const o4 = orient(cx, cy, dx, dy, bx, by);
+                return (
+                    ((o1 <= 0 && o2 >= 0) || (o1 >= 0 && o2 <= 0)) &&
+                    ((o3 <= 0 && o4 >= 0) || (o3 >= 0 && o4 <= 0))
+                );
+            };
+            return (
+                inter(x1, y1, x2, y2, b.left, b.top, b.right, b.top) ||
+                inter(x1, y1, x2, y2, b.right, b.top, b.right, b.bottom) ||
+                inter(x1, y1, x2, y2, b.right, b.bottom, b.left, b.bottom) ||
+                inter(x1, y1, x2, y2, b.left, b.bottom, b.left, b.top)
+            );
+        };
+
+        for (const [docName, doc] of [
+            ['Callen-Callen', ccDoc],
+            ['Skyrmion m(r)', radialDoc],
+        ] as const) {
+            const layout = computePlotAnnotationPlacements(doc);
+            const allBoxes = [
+                ...Object.values(layout.referenceLabels).map((l) => l.bbox),
+                ...Object.values(layout.markerLabels).map((l) => l.bbox),
+            ];
+            assert.ok(allBoxes.length >= 1, `Expected annotations on ${docName}`);
+
+            // 1. Every label box stays strictly inside plotBox
+            for (const box of allBoxes) {
+                assert.ok(box.left >= doc.plotBox.left, `${docName} label clipped left`);
+                assert.ok(box.right <= doc.plotBox.right, `${docName} label clipped right`);
+                assert.ok(box.top >= doc.plotBox.top, `${docName} label clipped top`);
+                assert.ok(box.bottom <= doc.plotBox.bottom, `${docName} label clipped bottom`);
+            }
+
+            // 2. Zero pairwise label-over-label overlaps
+            for (let i = 0; i < allBoxes.length; i++) {
+                for (let j = i + 1; j < allBoxes.length; j++) {
+                    const a = allBoxes[i]!;
+                    const b = allBoxes[j]!;
+                    const overlaps = !(
+                        a.right < b.left ||
+                        a.left > b.right ||
+                        a.bottom < b.top ||
+                        a.top > b.bottom
+                    );
+                    assert.equal(overlaps, false, `${docName} annotation boxes ${i} and ${j} overlap`);
+                }
+            }
+
+            // 3. Zero curve-segment intersections through any annotation text box
+            for (const s of doc.series) {
+                for (let k = 0; k < s.points.length - 1; k++) {
+                    const p0 = s.points[k]!;
+                    const p1 = s.points[k + 1]!;
+                    for (const box of allBoxes) {
+                        assert.equal(
+                            segIntersectsBox(p0.xPx, p0.yPx, p1.xPx, p1.yPx, box),
+                            false,
+                            `${docName} series ${s.id} intersects annotation bbox ${JSON.stringify(box)}`,
+                        );
+                    }
+                }
+            }
+
+            // 4. Standalone SVG export string parses cleanly with header + legend
+            const svgStr = renderSvgPlotToString(doc, { includeHeaderAndLegend: true });
+            assert.ok(svgStr.includes('<svg ') && svgStr.includes('</svg>'));
+        }
+    });
+
+    it('enforces D_ind/D_bulk mutual exclusion, PBC-driven auto-demag, MuMax3 gamma_LL default, uniform SI e-notation (zero e0, plain Kelvin T), and pruned unit lists', () => {
+        const store = createCalculatorStore();
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.demagOverrideMode.value, 'auto');
+        assert.equal(store.demagMode.value, 'aharoni-prism'); // PBC_x = PBC_y = 0 -> 3D Prism
+
+        // Promoting lateral PBC_x > 0 && PBC_y > 0 auto-selects Thin-Film (dN = 1)
+        store.fields.PBC_x.onInput('4');
+        store.fields.PBC_y.onInput('4');
+        assert.equal(store.demagMode.value, 'thin-film');
+
+        // Returning to open lateral PBC_x = PBC_y = 0 auto-selects 3D Prism Aharoni
+        store.fields.PBC_x.onInput('0');
+        store.fields.PBC_y.onInput('0');
+        assert.equal(store.demagMode.value, 'aharoni-prism');
+
+        // Manual override in Advanced Mode locks Thin-Film regardless of PBC
+        store.setDemagOverrideMode('thin-film');
+        assert.equal(store.demagMode.value, 'thin-film');
+        store.setDemagOverrideMode('auto');
+        assert.equal(store.demagMode.value, 'aharoni-prism');
+
+        // Strict D_ind vs D_bulk mutual exclusion (both toggle and direct user onInput, plus legacy permalink/A-B loads)
+        store.fields.D_ind.onInput('1.8');
+        assert.ok(store.fields.D_ind.siValue.value! > 0);
+        store.fields.D_bulk.onInput('0.9');
+        assert.equal(store.activeDmiSymmetry.value, 'bulk');
+        assert.equal(store.fields.D_ind.siValue.value, 0);
+        store.fields.D_ind.onInput('1.4');
+        assert.equal(store.activeDmiSymmetry.value, 'interfacial');
+        assert.equal(store.fields.D_bulk.siValue.value, 0);
+        store.setActiveDmiSymmetry('bulk');
+        assert.equal(store.activeDmiSymmetry.value, 'bulk');
+        assert.equal(store.fields.D_ind.siValue.value, 0);
+        store.fields.D_bulk.onInput('0.9');
+        assert.ok(store.fields.D_bulk.siValue.value! > 0);
+        store.setActiveDmiSymmetry('interfacial');
+        assert.equal(store.activeDmiSymmetry.value, 'interfacial');
+        assert.equal(store.fields.D_bulk.siValue.value, 0);
+
+        // Legacy permalink with both di != 0 and db != 0 sanitizes to a single active DMI channel
+        store.applyPermalinkSearch('?v=1&di=0.002&db=0.001');
+        assert.equal(
+            store.fields.D_ind.siValue.value !== 0 && store.fields.D_bulk.siValue.value !== 0,
+            false,
+            'applyPermalinkSearch must never leave both D_ind and D_bulk non-zero',
+        );
+
+        // Uniform SI e-notation without e0 or '× 10^', and plain Kelvin T
+        assert.equal(formatSiScientificNumber(3.76e5), '3.76e5');
+        assert.equal(formatSiScientificNumber(9.18867418807e-9, 5), '9.1887e-9');
+        assert.equal(formatSiScientificNumber(3.7849, 5), '3.7849');
+        assert.equal(formatSiScientificNumber(2.0298, 5), '2.0298');
+        assert.equal(formatSiScientificNumber(0), '0');
+        assert.equal(formatSiScientificNumber(3.7849).includes('e0'), false);
+        assert.equal(buildStructuredSiPreview(3.76e5, 'A/m')?.scientificText, '3.76e5');
+        assert.equal(buildStructuredSiPreview(3.7849, 'T')?.scientificText, '3.7849');
+        assert.equal(buildStructuredSiPreview(300, 'K')?.scientificText, '300');
+        assert.equal(buildStructuredSiPreview(300, 'K')?.plainText, '= 300 K');
+        assert.equal(buildStructuredSiPreview(4.2, 'K')?.plainText, '= 4.2 K');
+
+        store.setUnitSystem('si');
+        store.fields.T.setSiValue(300);
+        assert.equal(store.fields.T.displayText.value, '300');
+        store.fields.T.setSiValue(4.2);
+        assert.equal(store.fields.T.displayText.value, '4.2');
+
+        // Pruned unit lists
+        assert.equal(CALCULATOR_FIELD_SPECS.t.label.zh, '薄膜厚度');
+        assert.equal(CALCULATOR_FIELD_SPECS.t.supportedUnits.includes('mm'), false);
+        assert.equal(CALCULATOR_FIELD_SPECS.dx.supportedUnits.includes('um'), false);
+        assert.equal(CALCULATOR_FIELD_SPECS.dy.supportedUnits.includes('um'), false);
+        assert.equal(CALCULATOR_FIELD_SPECS.dz.supportedUnits.includes('um'), false);
+        assert.equal(CALCULATOR_FIELD_SPECS.B_z.supportedUnits.includes('uT'), false);
+        assert.deepEqual(CALCULATOR_FIELD_SPECS.t_FM.supportedUnits, ['nm', 'angstrom', 'm']);
+        assert.deepEqual(CALCULATOR_FIELD_SPECS.dt.supportedUnits, ['fs', 'ps', 's']);
+        assert.equal(CALCULATOR_FIELD_SPECS.J.engineeringUnit, 'A/m^2');
+        assert.deepEqual(CALCULATOR_FIELD_SPECS.J.supportedUnits, ['A/cm^2', 'MA/cm^2', 'A/m^2']);
+
+        store.dispose();
+    });
+
+    it('round-trips perpendicular asymmetric MTJ Slonczewski .mx3 export and import without corrupting SOT theta_SH', async () => {
+        const { applyExtractedMx3ToStore } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+        const sender = createCalculatorStore();
+        sender.enableSot.value = false;
+        sender.enableMtj.value = true;
+        sender.mtjLambda.value = 1.85;
+        sender.mtjEpsilonPrime.value = 0.04;
+        sender.mtjFixedLayerPos.value = 'BOTTOM';
+        sender.mtjFixedLayerVec.value = [0, 0, 1];
+        sender.fields.Pol.setSiValue(0.62);
+        sender.fields.t_FM.setSiValue(1.2e-9);
+        sender.fields.J.setSiValue(2.4e10);
+        sender.fields.theta_SH.setSiValue(0.15);
+
+        const exported = await sender.exportMx3ScriptAsync();
+        assert.ok(exported !== null && exported.valid);
+        assert.ok(exported.script.includes('Lambda = 1.85'));
+        assert.ok(exported.script.includes('FixedLayerPosition = FIXEDLAYER_BOTTOM'));
+
+        const rep = await analyzeMx3ScriptAsync(exported.script);
+        const recipient = createCalculatorStore();
+        recipient.fields.theta_SH.setSiValue(0.15);
+        applyExtractedMx3ToStore(recipient, rep);
+
+        assert.equal(recipient.enableMtj.value, true);
+        assert.equal(recipient.enableSot.value, false);
+        assert.ok(Math.abs(recipient.mtjLambda.value - 1.85) < 1e-12);
+        assert.ok(Math.abs(recipient.mtjEpsilonPrime.value - 0.04) < 1e-12);
+        assert.equal(recipient.mtjFixedLayerPos.value, 'BOTTOM');
+        assert.deepEqual(recipient.mtjFixedLayerVec.value, [0, 0, 1]);
+        assert.ok(Math.abs((recipient.fields.Pol.siValue.value ?? 0) - 0.62) < 1e-12);
+        assert.ok(
+            Math.abs((recipient.fields.theta_SH.siValue.value ?? 0) - 0.15) < 1e-12,
+            'MTJ Pol must not overwrite interfacial SOT theta_SH',
+        );
+
+        sender.dispose();
+        recipient.dispose();
+    });
+
+    it('formats overflow-scale log10 lifetimes in uniform e-notation without e0 or 10^ superscripts and syncs PBC auto-demag across snapshots, guided mesh, and permalinks', async () => {
+        const { applyExtractedMx3ToStore, localizeMx3CodegenWarning } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+
+        // 1. Uniform log10 -> e-notation formatter (Delta > 709 Arrhenius lifetimes)
+        assert.equal(formatLog10AsSiScientific(0, 4), '1');
+        assert.equal(formatLog10AsSiScientific(Math.log10(3.7849), 5), '3.7849');
+        assert.equal(formatLog10AsSiScientific(Math.log10(3.7849), 5).includes('e0'), false);
+        assert.equal(formatLog10AsSiScientific(5.9999999, 4), '1e6');
+        assert.equal(formatLog10AsSiScientific(-8.5, 4), '3.162e-9');
+        assert.equal(formatLog10AsSiScientific(1609.35, 4), '2.239e1609');
+        assert.equal(formatLog10AsSiScientific(Number.NaN, 4), '');
+
+        // 2. PBC-driven Auto-Demag sync across snapshot load, guided mesh, programmatic Nx..dz, and partial permalinks
+        const store = createCalculatorStore();
+        assert.equal(store.demagOverrideMode.value, 'auto');
+        assert.equal(store.demagMode.value, 'aharoni-prism');
+
+        store.fields.PBC_x.setSiValue(4);
+        store.fields.PBC_y.setSiValue(4);
+        assert.equal(store.demagMode.value, 'thin-film');
+        const snapThin = store.pinCurrentSnapshot('A', 'Periodic Film');
+
+        store.fields.PBC_x.setSiValue(0);
+        store.fields.PBC_y.setSiValue(0);
+        assert.equal(store.demagMode.value, 'aharoni-prism');
+
+        store.loadSnapshotIntoForm(snapThin);
+        assert.equal(store.demagOverrideMode.value, 'auto');
+        assert.equal(
+            store.demagMode.value,
+            'thin-film',
+            'Snapshot restore under Auto (from PBC) must synchronize demagMode with restored PBC',
+        );
+
+        // 1D periodic wire: PBC = (4, 0, 0) -> spanX = 9 * Nx * dx preserved across applyGuidedMeshValues & programmatic Nx
+        store.fields.PBC_x.setSiValue(4);
+        store.fields.PBC_y.setSiValue(0);
+        store.fields.PBC_z.setSiValue(0);
+        assert.equal(store.demagMode.value, 'aharoni-prism');
+        store.applyGuidedMeshValues({
+            Nx: 100,
+            Ny: 50,
+            Nz: 1,
+            dx: 2e-9,
+            dy: 2e-9,
+            dz: 1e-9,
+        });
+        assert.ok(
+            Math.abs((store.fields.Lx.siValue.value ?? 0) - 9 * 100 * 2e-9) < 1e-16,
+            'applyGuidedMeshValues under Auto (from PBC) must preserve (2*PBC_x + 1) periodic span',
+        );
+        store.fields.Nx.onInput('200');
+        assert.ok(
+            Math.abs((store.fields.Lx.siValue.value ?? 0) - 9 * 200 * 2e-9) < 1e-16,
+            'UI onInput Nx mutation under Auto (from PBC) must re-sync Lx',
+        );
+
+        // Partial permalink omitting explicit dm must sync auto-demag from hydrated PBC
+        const storeFromLink = createCalculatorStore();
+        assert.equal(storeFromLink.demagMode.value, 'aharoni-prism');
+        const dec = storeFromLink.applyPermalinkSearch('?v=1&px=4&py=4&pz=0');
+        assert.equal(dec.ok, true);
+        assert.equal(storeFromLink.demagOverrideMode.value, 'auto');
+        assert.equal(storeFromLink.demagMode.value, 'thin-film');
+        storeFromLink.dispose();
+
+        // Single-channel Dind = 0 import switches activeDmiSymmetry back to interfacial
+        store.setActiveDmiSymmetry('bulk');
+        store.fields.D_bulk.setSiValue(0.8e-3);
+        const zeroDindRep = await analyzeMx3ScriptAsync('Msat = 580e3\nAex = 15e-12\nDind = 0');
+        applyExtractedMx3ToStore(store, zeroDindRep);
+        assert.equal(store.activeDmiSymmetry.value, 'interfacial');
+        assert.equal(store.fields.D_ind.siValue.value, 0);
+        assert.equal(store.fields.D_bulk.siValue.value, 0);
+
+        const zhPolWarn = localizeMx3CodegenWarning(
+            'MuMax3 engine/torque.go panics if J != 0 while Pol == 0 ("spin polarization should not be 0")',
+        );
+        assert.ok(zhPolWarn.zh.includes('Pol == 0'));
+
+        store.dispose();
+    });
+});
+
+describe('Stage 5-R2 Final Production Polish, SQUID Density Cross-Check, OVF Defaults & Bilingual Purity Gates', () => {
+    it('enforces MuMax3 canonical gamma_LL on fresh/reset/preset load and export bundles, explicit integer PBC defaults, L_D in Advanced, and External field labels', async () => {
+        const { resolveEffectiveGFactor, GAMMA_LL_MUMAX3 } = await import(
+            '../../micromag/constants.ts'
+        );
+        const { buildExportBundleFromStore } = await import(
+            '../../../components/calculator/final/finalTypes.ts'
+        );
+
+        const store = createCalculatorStore();
+        // 1. Fresh load defaults to MuMax3 canonical gamma_LL = 1.7595e11 rad/(s*T)
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(GAMMA_LL_MUMAX3, 1.7595e11);
+        const effGRes = resolveEffectiveGFactor({ mode: 'mumax3' });
+        assert.equal(effGRes.status, 'ok');
+        const expectedEffectiveG = effGRes.value!;
+        assert.ok(Math.abs(expectedEffectiveG - 2.0008378) < 1e-4);
+
+        const bundleDefault = buildExportBundleFromStore(store);
+        assert.ok(
+            Math.abs((bundleDefault.fields.g_factor ?? 0) - expectedEffectiveG) < 1e-12,
+            'Export bundle must use effective MuMax3 g_factor rather than raw g=2.0 when gammaMode is mumax3',
+        );
+
+        // 2. Explicit PBC integer defaults ('0', '0', '0') on fresh load, reset, clean preset load, and empty-string snapshot
+        assert.equal(store.fields.PBC_x.siValue.value, 0);
+        assert.equal(store.fields.PBC_y.siValue.value, 0);
+        assert.equal(store.fields.PBC_z.siValue.value, 0);
+        assert.equal(store.fields.PBC_x.displayText.value, '0');
+        assert.equal(store.fields.PBC_y.displayText.value, '0');
+        assert.equal(store.fields.PBC_z.displayText.value, '0');
+
+        store.resetFormToEmpty();
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.fields.PBC_x.siValue.value, 0);
+        assert.equal(store.fields.PBC_y.siValue.value, 0);
+        assert.equal(store.fields.PBC_z.siValue.value, 0);
+        assert.equal(store.fields.PBC_x.displayText.value, '0');
+
+        // Clean load of preset with g_factor === null preserves MuMax3 gammaMode and explicit 0, 0, 0 PBC
+        await store.applyMaterialsPresetCleanAsync('pt-co-300k-sampaio-2013');
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.fields.PBC_x.siValue.value, 0);
+        assert.equal(store.fields.PBC_y.siValue.value, 0);
+        assert.equal(store.fields.PBC_z.siValue.value, 0);
+        assert.equal(store.fields.PBC_x.displayText.value, '0');
+
+        // Legacy/corrupt snapshot with null PBC_x normalizes back to integer 0
+        const snap = store.pinCurrentSnapshot('A', 'Corrupt PBC Probe');
+        store.loadSnapshotIntoForm({
+            ...snap,
+            inputs: {
+                ...snap.inputs,
+                PBC_x: null,
+            },
+        });
+        assert.equal(store.fields.PBC_x.siValue.value, 0);
+        assert.equal(store.fields.PBC_x.displayText.value, '0');
+
+        // 3. External field angle English naming explicitly includes "External"
+        assert.equal(CALCULATOR_FIELD_SPECS.theta_B_deg.label.en, 'External Field Polar Angle');
+        assert.equal(CALCULATOR_FIELD_SPECS.phi_B_deg.label.en, 'External Field Azimuth Angle');
+
+        // 4. .mx3 template includes pick-ONE guidance on relax() vs minimize()
+        const mx3Res = await store.exportMx3ScriptAsync();
+        assert.ok(mx3Res !== null && mx3Res.valid);
+        assert.ok(
+            mx3Res.script.includes('uncomment ONE solver below') &&
+                mx3Res.script.includes('// relax() // Pick ONE:') &&
+                mx3Res.script.includes('// minimize() // Pick ONE:'),
+            'Generated .mx3 template must include explicit pick-ONE guidance on relax() vs minimize()',
+        );
+
+        store.dispose();
+    });
+
+    it('verifies SSR parity for L_D move to Advanced, SQUID measured density cross-check, OVF Thickness Avg default & format layering, single J_ij (i), and zero Chinese leaks in .lang-en across all views', async () => {
+        const { createServer: createViteServer } = await import('vite');
+        const viteS5 = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+
+        try {
+            const { h } = await viteS5.ssrLoadModule('preact');
+            const { render: renderToString } = await viteS5.ssrLoadModule(
+                'preact-render-to-string',
+            );
+            const storeMod = await viteS5.ssrLoadModule('/src/utils/calculator/storeCore.ts');
+            const coreViewMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/CoreDesignView.tsx',
+            );
+            const coreAdvMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/CoreAdvancedDrawers.tsx',
+            );
+            const primMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/FinalPrimitives.tsx',
+            );
+            const paramConvMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/LabParamConverters.tsx',
+            );
+            const ovfMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/SubLabOvfPost.tsx',
+            );
+            const expMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/LabExportsCompare.tsx',
+            );
+            const semMod = await viteS5.ssrLoadModule(
+                '/src/components/calculator/final/MathSemantics.tsx',
+            );
+            const expPhysMod = await viteS5.ssrLoadModule(
+                '/src/utils/micromag/experiment.ts',
+            );
+
+            const store = storeMod.createCalculatorStoreCore();
+
+            // 1. FinalPbcCell renders explicit value="0" even if passed cleared displayText=""
+            store.fields.PBC_x.onInput('');
+            const pbcEmptyHtml = renderToString(
+                h(primMod.FinalPbcCell, {
+                    store,
+                    pbcKey: 'PBC_x',
+                    axisLabel: { en: 'X-Axis', zh: 'X 轴' },
+                }),
+            ) as string;
+            assert.ok(
+                pbcEmptyHtml.includes('value="0"'),
+                `FinalPbcCell must fall back to explicit value="0", got: ${pbcEmptyHtml}`,
+            );
+            store.fields.PBC_x.setSiValue(0);
+
+            // 2. L_D moved from Basic CoreDesignView to CoreAdvancedDrawers (28 items), plus 3D Dipolar Advisory & active MuMax3 gamma_LL readout
+            const coreBasicHtml = renderToString(
+                h(coreViewMod.CoreDesignView, {
+                    store,
+                    disclosureMode: 'basic',
+                    onSelectTab: () => {},
+                }),
+            ) as string;
+            assert.equal(
+                coreBasicHtml.includes('data-info-trigger="L_D"'),
+                false,
+                'Zero-field helical period L_D must be moved out of Basic Core outputs',
+            );
+
+            // Trigger dipolar advisory regime (t >= l_ex) to check semantic parity: 3D Dipolar Advisory <-> 三维偶极区提示
+            store.fields.t.setSiValue(20e-9);
+            const coreBasicThickHtml = renderToString(
+                h(coreViewMod.CoreDesignView, {
+                    store,
+                    disclosureMode: 'basic',
+                    onSelectTab: () => {},
+                }),
+            ) as string;
+            assert.ok(coreBasicThickHtml.includes('3D Dipolar Advisory'));
+            assert.ok(coreBasicThickHtml.includes('三维偶极区提示'));
+            store.fields.t.setSiValue(0.6e-9);
+
+            const coreAdvLeftHtml = renderToString(
+                h(coreAdvMod.CoreAdvancedDrawers, {
+                    side: 'left',
+                    store,
+                    effectiveDmiChannel: 'interfacial',
+                    onSelectDmiChannel: () => {},
+                    showDelta: false,
+                    onSelectTab: () => {},
+                    forceOpenPhysicsSeq: 1,
+                }),
+            ) as string;
+            assert.ok(
+                coreAdvLeftHtml.includes('data-active-gamma-ll="1.7595e11"'),
+                'CoreAdvancedDrawers must expose live canonical MuMax3 gamma_LL = 1.7595e11 readout',
+            );
+
+            const coreAdvRightHtml = renderToString(
+                h(coreAdvMod.CoreAdvancedDrawers, {
+                    side: 'right',
+                    store,
+                    effectiveDmiChannel: 'interfacial',
+                    onSelectDmiChannel: () => {},
+                    showDelta: false,
+                    onSelectTab: () => {},
+                }),
+            ) as string;
+            assert.ok(coreAdvRightHtml.includes('Full Derived Quantities Table (28)'));
+            assert.ok(coreAdvRightHtml.includes('data-info-trigger="L_D"'));
+            assert.ok(coreAdvRightHtml.includes('Effective Aniso. Field'));
+            assert.ok(coreAdvRightHtml.includes('Crystalline Aniso. Field'));
+            assert.ok(coreAdvRightHtml.includes('Single-Domain Radius'));
+
+            // 3. Multiscale Lattice Mapping: single (i) on J_ij convention (no duplicate data-sum-info-pair) + D_ind (i)
+            const multiscaleHtml = renderToString(
+                h(paramConvMod.LabParamConverters, {
+                    store,
+                    disclosureMode: 'advanced',
+                    activeSubTab: 'multiscale',
+                }),
+            ) as string;
+            assert.equal(multiscaleHtml.includes('data-sum-info-pair'), false);
+            const atomConvCount =
+                multiscaleHtml.match(/data-info-trigger="in_atom_conv"/g)?.length ?? 0;
+            assert.equal(
+                atomConvCount,
+                1,
+                `Expected exactly 1 unified in_atom_conv (i) button in Lattice Mapping, got ${atomConvCount}`,
+            );
+            assert.ok(multiscaleHtml.includes('data-info-trigger="in_lattice_geom"'));
+            assert.ok(multiscaleHtml.includes('data-info-trigger="in_D_ind"'));
+            assert.ok(multiscaleHtml.includes('data-info-trigger="in_D_bulk"'));
+
+            // 4. Updated technical caveats in theta_SkH_SOT, dt_CFL, and chart_callen_callen (i) cards
+            const dict = semMod.DERIVED_QUANTITY_INFO as Record<
+                string,
+                { meaning: { en: string; zh: string }; convention: { en: string; zh: string } }
+            >;
+            assert.ok(
+                dict.theta_SkH_SOT.convention.en.includes('F_SOT') &&
+                    dict.theta_SkH_SOT.convention.en.includes('\u03b3_h'),
+            );
+            assert.ok(
+                dict.dt_CFL.convention.en.includes('alpha \u2264 0.01') &&
+                    dict.dt_CFL.convention.en.includes('FixDt'),
+            );
+            assert.ok(dict.chart_callen_callen.convention.en.includes('\u03ba(T)'));
+
+            // 5. SQUID Optional Exp. Density cross-check physics & UI wiring
+            // For Fe3GaTe2 (M ~ 492.76 g/mol, Z_fu = 2, V_uc = 171.8 A^3), rho_XRD ~ 9.525 g/cm^3
+            const sqMatch = expPhysMod.convertExperimentalMagnetization({
+                mode: 'unit-cell',
+                formula: 'Fe3GaTe2',
+                n_mag: 3,
+                Z_fu: 2,
+                V_uc_A3: 171.8,
+                rho_g_cm3: 9.5, // ~0.27% discrepancy vs rho_XRD ~ 9.525 g/cm^3 (<= 2%)
+                mu_fu_bohr: 3.54,
+            });
+            assert.equal(sqMatch.valid, true);
+            assert.ok(
+                sqMatch.densityDiscrepancyRelative.status === 'ok' &&
+                    sqMatch.densityDiscrepancyRelative.value !== null &&
+                    sqMatch.densityDiscrepancyRelative.value < 0.02,
+            );
+            assert.equal(sqMatch.densityDiscrepancyWarning, false);
+
+            const sqMismatch = expPhysMod.convertExperimentalMagnetization({
+                mode: 'unit-cell',
+                formula: 'Fe3GaTe2',
+                n_mag: 3,
+                Z_fu: 2,
+                V_uc_A3: 171.8,
+                rho_g_cm3: 6.82, // ~28.4% discrepancy (> 2%)
+                mu_fu_bohr: 3.54,
+            });
+            assert.equal(sqMismatch.valid, true);
+            assert.ok(
+                sqMismatch.densityDiscrepancyRelative.status === 'ok' &&
+                    sqMismatch.densityDiscrepancyRelative.value !== null &&
+                    sqMismatch.densityDiscrepancyRelative.value > 0.02,
+            );
+            assert.equal(sqMismatch.densityDiscrepancyWarning, true);
+
+            const squidHtml = renderToString(
+                h(paramConvMod.LabParamConverters, {
+                    store,
+                    disclosureMode: 'advanced',
+                    activeSubTab: 'squid-converter',
+                }),
+            ) as string;
+            assert.ok(squidHtml.includes('id="cf-sq-rho"'));
+
+            // 6. OVF Converter Basic (3 formats) vs Advanced (5 formats) + Thickness Avg ('z-average') first & default
+            const ovfEngineMod = await viteS5.ssrLoadModule('/src/utils/calculator/ovfPost.ts');
+            const demoBytes = ovfEngineMod.generateSyntheticSkyrmionOvf2Binary({
+                Nx: 16,
+                Ny: 16,
+                Nz: 2,
+                helicityDeg: 0,
+                polarity: -1,
+            });
+            const demoBuf = demoBytes.buffer.slice(
+                demoBytes.byteOffset,
+                demoBytes.byteOffset + demoBytes.byteLength,
+            ) as ArrayBuffer;
+            const parsedDemo = ovfEngineMod.parseOvfBuffer(demoBuf, { fileName: 'demo_16x16x2.ovf' });
+            assert.equal(parsedDemo.ok, true);
+
+            const ovfBasicHtml = renderToString(
+                h(ovfMod.SubLabOvfPost, {
+                    store,
+                    disclosureMode: 'basic',
+                    initialFrame: parsedDemo,
+                    initialSliceRendered: true,
+                }),
+            ) as string;
+            const ovfAdvHtml = renderToString(
+                h(ovfMod.SubLabOvfPost, {
+                    store,
+                    disclosureMode: 'advanced',
+                    initialFrame: parsedDemo,
+                    initialSliceRendered: true,
+                }),
+            ) as string;
+            assert.ok(ovfBasicHtml.includes('data-ovf-export="ovf2-binary4"'));
+            assert.ok(ovfBasicHtml.includes('data-ovf-export="ovf2-text"'));
+            assert.ok(ovfBasicHtml.includes('data-ovf-export="vti-xml"'));
+            assert.equal(ovfBasicHtml.includes('data-ovf-export="ovf1-binary4"'), false);
+            assert.equal(ovfBasicHtml.includes('data-ovf-export="vtk-legacy"'), false);
+            assert.ok(ovfAdvHtml.includes('data-ovf-export="ovf1-binary4"'));
+            assert.ok(ovfAdvHtml.includes('data-ovf-export="vtk-legacy"'));
+
+            const sliceBtnOrder = [...ovfBasicHtml.matchAll(/data-ovf-slice="([^"]+)"/g)].map(
+                (m) => m[1],
+            );
+            assert.deepEqual(sliceBtnOrder, ['z-average', 'bottom', 'middle', 'top']);
+            assert.ok(
+                /data-ovf-slice="z-average"[^>]*aria-pressed="true"/.test(ovfBasicHtml),
+                'Thickness Avg (z-average) must be selected by default in OVF 2D Slice Inspector',
+            );
+
+            // 7. A/B Compare & Core views have ZERO Chinese character leaks inside .lang-en spans
+            const abHtml = renderToString(
+                h(expMod.LabExportsCompare, {
+                    store,
+                    disclosureMode: 'advanced',
+                    committedAstroidPlot: null,
+                    activeSubTab: 'ab-compare',
+                }),
+            ) as string;
+            for (const [label, htmlChunk] of [
+                ['coreBasic', coreBasicHtml],
+                ['coreAdvLeft', coreAdvLeftHtml],
+                ['coreAdvRight', coreAdvRightHtml],
+                ['multiscale', multiscaleHtml],
+                ['squid', squidHtml],
+                ['ovfAdv', ovfAdvHtml],
+                ['abCompare', abHtml],
+            ] as const) {
+                const langEnMatches =
+                    htmlChunk.match(
+                        /<span[^>]*\bclass="lang-en\b[^"]*"[^>]*>([\s\S]*?)<\/span>/g,
+                    ) ?? [];
+                assert.ok(langEnMatches.length > 0, `Expected .lang-en spans in ${label}`);
+                for (const spanHtml of langEnMatches) {
+                    const plain = spanHtml.replace(/<[^>]+>/g, '');
+                    assert.equal(
+                        /[\u4e00-\u9fff]/.test(plain),
+                        false,
+                        `Chinese character leaked inside .lang-en span in ${label}: '${plain}'`,
+                    );
+                }
+            }
+
+            store.dispose();
+        } finally {
+            await viteS5.close();
+        }
+    });
+
+    it('verifies snapshot gammaMode round-trip, Callen-Callen yAxisLabel & vertical crossover line, and zh-CN SVG chart localization', async () => {
+        const store = createCalculatorStore();
+
+        // 1. Fresh load snapshot preserves gammaMode = 'mumax3' even after visiting a custom-g preset
+        assert.equal(store.gammaMode.value, 'mumax3');
+        const snapFresh = store.pinCurrentSnapshot('A', 'Fresh Baseline');
+        assert.equal(snapFresh.gammaMode, 'mumax3');
+
+        const pyRes = await store.applyMaterialsPresetCleanAsync('permalloy-300k-mumag-sp4');
+        assert.equal(pyRes.ok, true);
+        assert.equal(store.gammaMode.value, 'g-factor');
+
+        store.loadSnapshotIntoForm(snapFresh);
+        assert.equal(
+            store.gammaMode.value,
+            'mumax3',
+            'Restoring fresh baseline snapshot must restore gammaMode = mumax3 rather than keeping g-factor',
+        );
+
+        // Clean preset with g_factor = null (Pt/Co Sampaio 2013) round-trips ready for .mx3 export
+        const ptCoRes = await store.applyMaterialsPresetCleanAsync('pt-co-300k-sampaio-2013');
+        assert.equal(ptCoRes.ok, true);
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.fields.g_factor.siValue.value, null);
+        const snapPtCo = store.pinCurrentSnapshot('B', 'Pt/Co Sampaio');
+        assert.equal(snapPtCo.gammaMode, 'mumax3');
+
+        await store.applyMaterialsPresetCleanAsync('permalloy-300k-mumag-sp4');
+        assert.equal(store.gammaMode.value, 'g-factor');
+
+        store.loadSnapshotIntoForm(snapPtCo);
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.promotionReadiness.mx3Codegen.value.ready, true);
+
+        // Legacy v1 snapshot without gammaMode and with g_factor = null falls back to mumax3
+        await store.applyMaterialsPresetCleanAsync('permalloy-300k-mumag-sp4');
+        assert.equal(store.gammaMode.value, 'g-factor');
+        const legacySnapNoGamma = { ...snapPtCo };
+        delete (legacySnapNoGamma as { gammaMode?: unknown }).gammaMode;
+        store.loadSnapshotIntoForm(legacySnapNoGamma);
+        assert.equal(store.gammaMode.value, 'mumax3');
+        assert.equal(store.promotionReadiness.mx3Codegen.value.ready, true);
+
+        // 2. Callen-Callen plot yAxisLabel has no '/ kappa(T)' leak and draws vertical kappa-one-tr reference line
+        const ccPlot = buildCallenCallenPlot({
+            reference: {
+                M_s: 376e3,
+                A_ex: 7.5e-12,
+                K_u1: 2.6e5,
+                D_ind: 1.2e-3,
+                t: 5e-9,
+                demagMode: 'thin-film',
+            },
+            activeM: 0.85,
+        });
+        assert.equal(ccPlot.valid, true);
+        assert.equal(ccPlot.yAxisLabel, 'Normalized Scaling Ratio');
+        assert.equal(ccPlot.yAxisLabel.includes('kappa'), false);
+        assert.equal(ccPlot.ariaLabel.includes('kappa'), false);
+        assert.equal(ccPlot.series.length, 3);
+        assert.ok(ccPlot.yDomain[1] <= 1.05);
+        assert.ok(
+            ccPlot.referenceLines.some(
+                (r) => r.id === 'kappa-one-tr' && r.orientation === 'vertical',
+            ),
+            'Expected vertical kappa-one-tr reference line when thermal kappa(T) = 1 crossover occurs',
+        );
+
+        // 3. SVG plot zh-CN localization & buildActiveParameterSubtitle locale parity
+        const { createServer: createViteServer } = await import('vite');
+        const viteChart = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+
+        try {
+            const chartMod = await viteChart.ssrLoadModule(
+                '/src/components/calculator/final/ChartExportLightbox.tsx',
+            );
+            const finalTypesMod = await viteChart.ssrLoadModule(
+                '/src/components/calculator/final/finalTypes.ts',
+            );
+            const runtimeMod = await viteChart.ssrLoadModule(
+                '/src/utils/calculator/runtime.ts',
+            );
+
+            const samplePlots = [
+                buildDomainWallPlot({ Delta_m: 5e-9, dx_m: 1e-9 }),
+                buildDomainWallPlot({ Delta_m: null }),
+                buildKittelFmrPlot({ B_Keff_T: 0.45, activeB_ext_T: 0.2 }),
+                buildKittelFmrPlot({ B_Keff_T: Number.NaN }),
+                buildStonerWohlfarthPlot({ B_Keff_T: 0.45, activeThetaDeg: 30 }),
+                buildStonerWohlfarthPlot({ B_Keff_T: 0 }),
+                buildStonerWohlfarthAstroidPlot({ B_Keff_T: 0.45 }),
+                buildStonerWohlfarthAstroidPlot({ B_Keff_T: 0 }),
+                ccPlot,
+                buildSkyrmionEnergyPlot({ solverResult: null }),
+                buildSkyrmionRadialProfilePlot({ profile: [] }),
+            ];
+
+            for (const p of samplePlots) {
+                assert.equal(chartMod.localizeSvgPlotForLocale(p, 'en'), p);
+                const zhPlot = chartMod.localizeSvgPlotForLocale(p, 'zh-CN');
+                assert.ok(
+                    /[\u4e00-\u9fff]/.test(zhPlot.title),
+                    `Expected Chinese title for ${p.kind}, got '${zhPlot.title}'`,
+                );
+                assert.ok(
+                    /[\u4e00-\u9fff]/.test(zhPlot.xAxisLabel),
+                    `Expected Chinese xAxisLabel for ${p.kind}, got '${zhPlot.xAxisLabel}'`,
+                );
+                assert.ok(
+                    /[\u4e00-\u9fff]/.test(zhPlot.yAxisLabel),
+                    `Expected Chinese yAxisLabel for ${p.kind}, got '${zhPlot.yAxisLabel}'`,
+                );
+                if (!p.valid && zhPlot.emptyReason) {
+                    assert.ok(
+                        /[\u4e00-\u9fff]/.test(zhPlot.emptyReason),
+                        `Expected Chinese emptyReason for ${p.kind}, got '${zhPlot.emptyReason}'`,
+                    );
+                    assert.equal(
+                        /[A-Za-z]{4,}\s+[A-Za-z]{4,}/.test(zhPlot.emptyReason),
+                        false,
+                        `Untranslated English prose leaked in emptyReason for ${p.kind}: '${zhPlot.emptyReason}'`,
+                    );
+                }
+                for (const s of zhPlot.series) {
+                    assert.equal(
+                        /[A-Za-z]{3,}\s+[A-Za-z]{3,}/.test(s.label),
+                        false,
+                        `Untranslated English prose leaked in series label for ${p.kind}: '${s.label}'`,
+                    );
+                }
+            }
+
+            try {
+                runtimeMod.localeSignal.value = 'zh-CN';
+                const zhSub = finalTypesMod.buildActiveParameterSubtitle(store) as string;
+                assert.ok(
+                    zhSub.includes('无限大薄膜') || zhSub.includes('三维棱柱'),
+                    `Expected localized demag tag in zh-CN subtitle, got '${zhSub}'`,
+                );
+                assert.equal(zhSub.includes('Thin-Film'), false);
+                assert.equal(zhSub.includes('3D Prism'), false);
+            } finally {
+                runtimeMod.localeSignal.value = 'en';
+            }
+            const enSub = finalTypesMod.buildActiveParameterSubtitle(store) as string;
+            assert.ok(enSub.includes('Thin-Film') || enSub.includes('3D Prism'));
+        } finally {
+            await viteChart.close();
+            store.dispose();
+        }
+    });
+});
+
+describe('Stage 5-R3 Final Release Polish: Single-Language Meta, SQUID Specific Diagnostics, Module 02 Order & Degree Unity, Dynamics Copy/Sync, .mx3 Gutter & A/B DMI Exclusivity', () => {
+    it('emits clean single-language default English meta/OG/JSON-LD descriptions without EN+ZH concatenation while preserving dynamic locale hooks', async () => {
+        const fs = await import('node:fs/promises');
+        const path = await import('node:path');
+        const { PAGES, PAGES_ZH } = await import('../../../config/pages.ts');
+
+        const baseLayoutSrc = await fs.readFile(
+            path.join(REPO_ROOT, 'src', 'layouts', 'BaseLayout.astro'),
+            'utf8',
+        );
+        const calcPageSrc = await fs.readFile(
+            path.join(REPO_ROOT, 'src', 'pages', 'calculator.astro'),
+            'utf8',
+        );
+
+        // 1. BaseLayout must NOT concatenate `${description} ${descriptionZh}` into static metaDescription
+        assert.equal(
+            baseLayoutSrc.includes('`${description} ${descriptionZh}`'),
+            false,
+            'BaseLayout.astro must not concatenate EN and ZH descriptions into static meta tags',
+        );
+        assert.ok(
+            baseLayoutSrc.includes('const metaDescription = description;'),
+            'BaseLayout.astro must default static metaDescription cleanly to single-language English description',
+        );
+        assert.ok(
+            baseLayoutSrc.includes('data-desc-en=') && baseLayoutSrc.includes('data-desc-zh='),
+            'BaseLayout.astro must preserve data-desc-en / data-desc-zh attributes for dynamic client locale switching',
+        );
+
+        // 2. calculator.astro JSON-LD must use clean single-language pageMeta.description
+        assert.equal(
+            calcPageSrc.includes('bilingualJsonLdDescription'),
+            false,
+            'calculator.astro must not concatenate bilingualJsonLdDescription into static JSON-LD',
+        );
+        assert.ok(calcPageSrc.includes('description: pageMeta.description'));
+
+        // 3. PAGES.calculator.description contains 0 Chinese characters and PAGES_ZH.calculator.description contains Chinese
+        assert.equal(/[\u4e00-\u9fff]/.test(PAGES.calculator.description ?? ''), false);
+        assert.equal(/[\u4e00-\u9fff]/.test(PAGES_ZH.calculator.description ?? ''), true);
+    });
+
+    it('diagnoses exact missing, non-positive, and mode-incompatible SQUID fields (including Huang 2026 Thin-Film A x t mode)', async () => {
+        const { createServer: createViteServer } = await import('vite');
+        const viteSq = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+
+        try {
+            const squidMod = await viteSq.ssrLoadModule(
+                '/src/components/calculator/final/SubLabSquidConverter.tsx',
+            );
+            const describeIssue = squidMod.describeSquidConversionIssue as (
+                p: Record<string, unknown>,
+            ) => {
+                kind: string;
+                missingFieldsEn: readonly string[];
+                missingFieldsZh: readonly string[];
+                message: { en: string; zh: string };
+            };
+
+            const baseParams = {
+                convMode: 'thin-film',
+                magSource: 'mu_atom_bohr',
+                magValueDraft: '1.68',
+                formulaDraft: 'Fe3GaTe2',
+                formulaValid: true,
+                formulaReason: null,
+                nMagDraft: '3',
+                zFuDraft: '2',
+                vUcA3Draft: '238.5',
+                rhoDraft: '6.82',
+                areaMm2Draft: '4.0',
+                thickNmDraft: '60',
+                useVdwLayers: false,
+                isAdvanced: false,
+                layerCountDraft: '10',
+                monoNmDraft: '0.815',
+            };
+
+            // 1. Huang 2026 preset + switching to Thin-Film A x t while magSource is microscopic mu_atom_bohr
+            const huangThinFilm = describeIssue(baseParams);
+            assert.equal(huangThinFilm.kind, 'thin-film-incompatible-source');
+            assert.ok(huangThinFilm.missingFieldsEn.includes('Total dipole moment m [emu]'));
+            assert.ok(huangThinFilm.message.en.includes('M_s = m / (A \u00b7 t)'));
+            assert.ok(huangThinFilm.message.zh.includes('薄膜样品总磁矩 m [emu]'));
+            assert.equal(huangThinFilm.message.en.includes('\u2014'), false);
+            assert.equal(huangThinFilm.message.zh.includes('\u2014'), false);
+
+            // 2. Thin-Film A x t with m_total_emu but missing/non-positive Area A and Thickness t
+            const missingAreaThick = describeIssue({
+                ...baseParams,
+                magSource: 'm_total_emu',
+                areaMm2Draft: '0',
+                thickNmDraft: '-5',
+            });
+            assert.equal(missingAreaThick.kind, 'missing-required-fields');
+            assert.ok(
+                missingAreaThick.missingFieldsEn.some((f) => f.includes('Sample Area A')),
+            );
+            assert.ok(
+                missingAreaThick.missingFieldsEn.some((f) => f.includes('Film Thickness t')),
+            );
+            assert.ok(missingAreaThick.message.zh.includes('薄膜面积 A'));
+            assert.ok(missingAreaThick.message.zh.includes('薄膜厚度 t'));
+
+            // 3. Thin-Film vdW layer mode missing layerCount & monolayer thickness
+            const missingVdw = describeIssue({
+                ...baseParams,
+                magSource: 'm_total_emu',
+                isAdvanced: true,
+                useVdwLayers: true,
+                layerCountDraft: '',
+                monoNmDraft: '0',
+            });
+            assert.equal(missingVdw.kind, 'missing-required-fields');
+            assert.ok(
+                missingVdw.missingFieldsEn.some((f) => f.includes('vdW Layer Count')),
+            );
+            assert.ok(
+                missingVdw.missingFieldsEn.some((f) => f.includes('Monolayer Thickness')),
+            );
+
+            // 4. XRD Unit-Cell mode missing Z_fu and V_uc
+            const missingUnitCell = describeIssue({
+                ...baseParams,
+                convMode: 'unit-cell',
+                zFuDraft: '',
+                vUcA3Draft: '0',
+            });
+            assert.equal(missingUnitCell.kind, 'missing-required-fields');
+            assert.ok(missingUnitCell.missingFieldsEn.some((f) => f.includes('Z_fu')));
+            assert.ok(missingUnitCell.missingFieldsEn.some((f) => f.includes('V_uc')));
+
+            // 5. Mass-Density mode missing rho and formula
+            const missingRho = describeIssue({
+                ...baseParams,
+                convMode: 'mass-density',
+                rhoDraft: '-1',
+                formulaDraft: '',
+            });
+            assert.equal(missingRho.kind, 'missing-required-fields');
+            assert.ok(missingRho.missingFieldsEn.some((f) => f.includes('Mass Density')));
+            assert.ok(missingRho.missingFieldsEn.some((f) => f.includes('Chemical Formula')));
+
+            // 6. Direct volume sources (mu0_Ms_T, fourPiMs_G) in unit-cell / mass-density modes still name exact missing Z_fu, V_uc, or rho
+            const directVolMissingCell = describeIssue({
+                ...baseParams,
+                convMode: 'unit-cell',
+                magSource: 'mu0_Ms_T',
+                zFuDraft: '',
+                vUcA3Draft: '0',
+            });
+            assert.equal(directVolMissingCell.kind, 'missing-required-fields');
+            assert.ok(directVolMissingCell.missingFieldsEn.some((f) => f.includes('Z_fu')));
+            assert.ok(directVolMissingCell.missingFieldsEn.some((f) => f.includes('V_uc')));
+
+            const directVolMissingRho = describeIssue({
+                ...baseParams,
+                convMode: 'mass-density',
+                magSource: 'fourPiMs_G',
+                rhoDraft: '',
+            });
+            assert.equal(directVolMissingRho.kind, 'missing-required-fields');
+            assert.ok(directVolMissingRho.missingFieldsEn.some((f) => f.includes('Mass Density')));
+
+            // 7. Multilayer stack string (e.g. 'Pt/Fe3GaTe2') does not block Thin-Film A x t diagnostics or hide 1-click m_total_emu action
+            const stackNameThinFilmIncompatible = describeIssue({
+                ...baseParams,
+                convMode: 'thin-film',
+                magSource: 'mu_atom_bohr',
+                formulaDraft: 'Pt/Fe3GaTe2',
+                formulaValid: false,
+            });
+            assert.equal(stackNameThinFilmIncompatible.kind, 'thin-film-incompatible-source');
+
+            const stackNameThinFilmMissingArea = describeIssue({
+                ...baseParams,
+                convMode: 'thin-film',
+                magSource: 'm_total_emu',
+                formulaDraft: 'Pt/Fe3GaTe2',
+                formulaValid: false,
+                areaMm2Draft: '0',
+            });
+            assert.equal(stackNameThinFilmMissingArea.kind, 'missing-required-fields');
+            assert.ok(
+                stackNameThinFilmMissingArea.missingFieldsEn.some((f) =>
+                    f.includes('Sample Area A'),
+                ),
+            );
+        } finally {
+            await viteSq.close();
+        }
+    });
+
+    it('enforces single-channel DMI exclusivity & mismatch warnings in A/B Compare, Module 02 order & degree unity, Dynamics copy/sync, Lattice external (i), .mx3 line gutter, and MaterialsModal bilingual purity', async () => {
+        const { createServer: createViteServer } = await import('vite');
+        const viteR3 = await createViteServer({
+            root: REPO_ROOT,
+            logLevel: 'silent',
+            server: { middlewareMode: true, hmr: false, watch: null },
+            ssr: {
+                noExternal: [
+                    'preact',
+                    'preact-render-to-string',
+                    '@preact/signals',
+                    '@preact/signals-core',
+                ],
+            },
+            appType: 'custom',
+        });
+
+        try {
+            const { h } = await viteR3.ssrLoadModule('preact');
+            const { render: renderToString } = await viteR3.ssrLoadModule(
+                'preact-render-to-string',
+            );
+            const storeMod = await viteR3.ssrLoadModule('/src/utils/calculator/storeCore.ts');
+            const expMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/LabExportsCompare.tsx',
+            );
+            const plotsMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/LabPlotsSolvers.tsx',
+            );
+            const topoMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/SubLabTopology2D.tsx',
+            );
+            const dynMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/LabDynamicsSpintronics.tsx',
+            );
+            const multiMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/SubLabMultiscale.tsx',
+            );
+            const mx3AuditMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/SubLabMx3Audit.tsx',
+            );
+            const modalMod = await viteR3.ssrLoadModule(
+                '/src/components/calculator/final/FinalMaterialsModal.tsx',
+            );
+
+            // 1. Single-channel DMI exclusivity & cross-column DMI symmetry mismatch in A/B Compare
+            const dualSanitized = expMod.enforceSingleChannelAbParams({
+                label: 'Dual DMI Script',
+                M_s: 580e3,
+                A_ex: 15e-12,
+                K_u1: 800e3,
+                D_ind: 1.5e-3,
+                D_bulk: 0.9e-3,
+                t: 1e-9,
+                alpha: 0.02,
+            });
+            assert.equal(dualSanitized.activeDmiChannel, 'D_ind');
+            assert.equal(dualSanitized.params.D_ind, 1.5e-3);
+            assert.equal(dualSanitized.params.D_bulk, 0);
+            assert.equal(dualSanitized.dualDmiZeroedChannel, 'D_bulk');
+
+            const bulkModel = expMod.buildAbUiModel(
+                {
+                    label: 'FeGe B20',
+                    M_s: 384e3,
+                    A_ex: 8.78e-12,
+                    K_u1: 0,
+                    D_ind: 0,
+                    D_bulk: 1.58e-3,
+                    t: 20e-9,
+                    alpha: 0.05,
+                },
+                'engineering',
+            );
+            const neelModel = expMod.buildAbUiModel(dualSanitized.params, 'engineering');
+            assert.equal(bulkModel.activeDmiChannel, 'D_bulk');
+            assert.equal(neelModel.activeDmiChannel, 'D_ind');
+            assert.equal(expMod.detectAbDmiSymmetryMismatch(neelModel, bulkModel), true);
+            assert.equal(expMod.detectAbDmiSymmetryMismatch(neelModel, neelModel), false);
+
+            const store = storeMod.createCalculatorStoreCore();
+            await store.commitTier2TopologyAsync();
+
+            // Pin Slot A as interfacial D_ind and Slot B as bulk D_bulk to verify SSR mismatch banner & exclusive inputs
+            store.setActiveDmiSymmetry('interfacial');
+            store.fields.D_ind.setSiValue(1.5e-3);
+            store.pinCurrentSnapshot('A', 'Interfacial Slot A');
+            store.setActiveDmiSymmetry('bulk');
+            store.fields.D_bulk.setSiValue(1.58e-3);
+            store.pinCurrentSnapshot('B', 'Bulk Slot B');
+
+            const abMismatchHtml = renderToString(
+                h(expMod.LabExportsCompare, {
+                    store,
+                    disclosureMode: 'advanced',
+                    committedAstroidPlot: null,
+                    activeSubTab: 'ab-compare',
+                }),
+            ) as string;
+            assert.ok(
+                abMismatchHtml.includes('data-ab-dmi-mismatch="true"'),
+                'Expected cross-column DMI symmetry mismatch warning banner when Slot A is D_ind and Slot B is D_bulk',
+            );
+            assert.equal(abMismatchHtml.includes('data-ab-input="A-D_ind"'), true);
+            assert.equal(abMismatchHtml.includes('data-ab-input="A-D_bulk"'), false);
+            assert.equal(abMismatchHtml.includes('data-ab-input="B-D_bulk"'), true);
+            assert.equal(abMismatchHtml.includes('data-ab-input="B-D_ind"'), false);
+            // Disambiguated directional A/B button labels
+            assert.ok(abMismatchHtml.includes('Pull Core \u2192 Slot A'));
+            assert.ok(abMismatchHtml.includes('从主计算器读入方案 A'));
+            assert.ok(abMismatchHtml.includes('Revert to Saved A'));
+            assert.ok(abMismatchHtml.includes('还原已存快照 A'));
+            assert.ok(abMismatchHtml.includes('Apply Slot A \u2192 Core'));
+            assert.ok(abMismatchHtml.includes('将方案 A 写入主计算器 \u2192'));
+
+            // 2. Module 02 sub-tab ordering: 01 plots-1d (default), 02 skyrmion-solver, 03 topology-2d
+            const plotsDefaultHtml = renderToString(
+                h(plotsMod.LabPlotsSolvers, {
+                    store,
+                    disclosureMode: 'basic',
+                    committedAstroidPlot: null,
+                    onCommitAstroidPlot: () => {},
+                }),
+            ) as string;
+            const subTabIds = [
+                ...plotsDefaultHtml.matchAll(/id="cf-subtab-([^"]+)"/g),
+            ].map((m) => m[1]);
+            assert.deepEqual(subTabIds, ['plots-1d', 'skyrmion-solver', 'topology-2d']);
+            assert.ok(
+                plotsDefaultHtml.includes('id="cf-subpanel-plots-1d"'),
+                'Module 02 must open 01 1D Analytical Curves by default',
+            );
+
+            // 3. Unified degree labels (°) & explicit units on Helicity Offset (°) and Characteristic Radius (nm)
+            const topoAdvHtml = renderToString(
+                h(topoMod.SubLabTopology2D, {
+                    store,
+                    disclosureMode: 'advanced',
+                }),
+            ) as string;
+            assert.ok(topoAdvHtml.includes('Skyrmionium (360\u00b0)'));
+            assert.ok(topoAdvHtml.includes('斯格明子偶 (360\u00b0)'));
+            assert.ok(topoAdvHtml.includes('Target Skyrmion (540\u00b0)'));
+            assert.ok(topoAdvHtml.includes('靶状斯格明子 (540\u00b0)'));
+            assert.ok(topoAdvHtml.includes('k\u00b7180\u00b0'));
+            assert.ok(topoAdvHtml.includes('90\u00b0 (Meron)'));
+            assert.ok(topoAdvHtml.includes('Helicity Offset Angle (\u00b0)'));
+            assert.ok(topoAdvHtml.includes('螺旋度偏移角 (\u00b0)'));
+            assert.ok(topoAdvHtml.includes('Characteristic Texture Radius (nm)'));
+            assert.ok(topoAdvHtml.includes('自旋织构特征半径 (nm)'));
+            for (const forbiddenRadianLabel of ['(2\u03c0)', '(3\u03c0)', '(k\u03c0)', '(\u03c0/2)', 'k\u00b7\u03c0']) {
+                assert.equal(
+                    topoAdvHtml.includes(forbiddenRadianLabel),
+                    false,
+                    `Unexpected mixed radian label ${forbiddenRadianLabel} in SubLabTopology2D`,
+                );
+            }
+
+            // 4. Dynamics & Spintronics copy symmetry, OT toggle cleanup, and MTJ Fixed-Layer Position translation
+            store.enableMtj.value = true;
+            const dynAdvHtml = renderToString(
+                h(dynMod.LabDynamicsSpintronics, {
+                    store,
+                    disclosureMode: 'advanced',
+                    activeSubTab: 'spintronics',
+                }),
+            ) as string;
+            assert.ok(
+                dynAdvHtml.includes(
+                    '界面自旋轨道力矩 (SOT)、垂直 MTJ Slonczewski 自旋转移力矩 (STT) 与高级通道',
+                ),
+            );
+            assert.equal(dynAdvHtml.includes('默认折叠'), false);
+            assert.equal(dynAdvHtml.includes('OT: Off (Collapsed)'), false);
+            assert.ok(dynAdvHtml.includes('OT: Off'));
+            assert.ok(dynAdvHtml.includes('OT: 关'));
+            assert.equal(dynAdvHtml.includes('>Stack:<'), false);
+            assert.ok(dynAdvHtml.includes('Fixed-Layer Position (vs Free Layer):'));
+            assert.ok(dynAdvHtml.includes('固定参考层叠层位置（相对自由层）:'));
+            assert.ok(dynAdvHtml.includes('顶层 (自由层上方)'));
+            assert.ok(dynAdvHtml.includes('底层 (自由层下方)'));
+
+            // 5. Multiscale Lattice Mapping: (i) triggers sit strictly OUTSIDE <button data-multiscale-dmi-target="...">
+            const multiscaleHtml = renderToString(
+                h(multiMod.SubLabMultiscale, {
+                    store,
+                    disclosureMode: 'advanced',
+                }),
+            ) as string;
+            const dmiTargetButtons =
+                multiscaleHtml.match(
+                    /<button[^>]*data-multiscale-dmi-target="[^"]+"[^>]*>[\s\S]*?<\/button>/g,
+                ) ?? [];
+            assert.equal(dmiTargetButtons.length, 2);
+            for (const btnHtml of dmiTargetButtons) {
+                assert.equal(
+                    btnHtml.includes('data-info-trigger'),
+                    false,
+                    `(i) trigger must sit strictly outside Target D_ind / D_bulk <button>, got: ${btnHtml}`,
+                );
+            }
+
+            // 6. .mx3 Static Audit: 1-based physical line-number gutter + non-wrapping default + soft-wrap toggle
+            const mx3AuditHtml = renderToString(
+                h(mx3AuditMod.SubLabMx3Audit, {
+                    store,
+                    disclosureMode: 'basic',
+                    importedMx3State: null,
+                }),
+            ) as string;
+            assert.ok(mx3AuditHtml.includes('data-mx3-line-gutter'));
+            assert.ok(mx3AuditHtml.includes('wrap="off"'));
+            assert.ok(mx3AuditHtml.includes('data-action="toggle-mx3-soft-wrap"'));
+
+            // 7. Pushing a D_bulk-selected A/B slot (even with D_bulk === 0 or null) to Core preserves bulk symmetry in Core
+            const zeroBulkSlot = expMod.buildAbUiModel(
+                {
+                    label: 'Bulk Zero Test',
+                    M_s: 384e3,
+                    A_ex: 8.78e-12,
+                    K_u1: 0,
+                    D_ind: 0,
+                    D_bulk: 0,
+                    t: 20e-9,
+                    alpha: 0.05,
+                },
+                'engineering',
+                null,
+                'D_bulk',
+            );
+            assert.equal(zeroBulkSlot.activeDmiChannel, 'D_bulk');
+            store.setActiveDmiSymmetry('interfacial');
+            await expMod.applyAbSlotModelToCoreAsync(store, zeroBulkSlot);
+            assert.equal(store.activeDmiSymmetry.value, 'bulk');
+
+            // 8. FinalMaterialsModal bilingual purity check across rendered Featured Preset cards (.lang-en & .lang-zh)
+            const modalHtml = renderToString(
+                h(modalMod.FinalMaterialsModal, {
+                    open: true,
+                    onClose: () => {},
+                    store,
+                }),
+            ) as string;
+            const modalLangEnSpans =
+                modalHtml.match(
+                    /<span[^>]*\bclass="lang-en\b[^"]*"[^>]*>([\s\S]*?)<\/span>/g,
+                ) ?? [];
+            const modalLangZhSpans =
+                modalHtml.match(
+                    /<span[^>]*\bclass="lang-zh\b[^"]*"[^>]*>([\s\S]*?)<\/span>/g,
+                ) ?? [];
+            assert.ok(modalLangEnSpans.length > 0);
+            assert.ok(modalLangZhSpans.length > 0);
+            for (const spanHtml of modalLangEnSpans) {
+                const plain = spanHtml.replace(/<[^>]+>/g, '');
+                assert.equal(
+                    /[\u4e00-\u9fff]/.test(plain),
+                    false,
+                    `Chinese character leaked inside .lang-en span in FinalMaterialsModal: '${plain}'`,
+                );
+                assert.equal(plain.includes('\u2014'), false);
+            }
+            for (const spanHtml of modalLangZhSpans) {
+                const plain = spanHtml.replace(/<[^>]+>/g, '');
+                assert.equal(plain.includes('\u2014'), false);
+            }
+
+            store.dispose();
+        } finally {
+            await viteR3.close();
         }
     });
 });

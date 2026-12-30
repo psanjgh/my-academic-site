@@ -10,7 +10,13 @@
  * Nelder-Mead local polishing, and pairwise ripple barrier pruning.
  */
 
-import { besselJ0, besselJ0J1Into, besselJ1 } from './bessel.ts';
+import {
+    accumulateHankelJ0J1Pos,
+    accumulateHankelJ0Pos,
+    accumulateHankelSteppedJ0J1Pos,
+    accumulateHankelSteppedJ0Pos,
+    besselJ1,
+} from './bessel.ts';
 import { K_BOLTZMANN, MU_0 } from './constants.ts';
 import { normalizeZero } from './types.ts';
 
@@ -252,14 +258,21 @@ const Q_LOW_MULTS = new Float64Array([0.25, 1.0, 3.0]);
 // Module-level scratch buffers reused across quadrature evaluations (single-threaded worker/JS turn)
 const R_EDGES_BUF = new Float64Array(16);
 let R_BUF = new Float64Array(512);
+let INV_R_BUF = new Float64Array(512);
 let DR_BUF = new Float64Array(512);
 let W0_BUF = new Float64Array(512);
 let W1_BUF = new Float64Array(512);
+let W0_ASYM_BUF = new Float64Array(512);
+let W1_ASYM_BUF = new Float64Array(512);
+let CP_CUR_BUF = new Float64Array(512);
+let CM_CUR_BUF = new Float64Array(512);
+let C_STEP_BUF = new Float64Array(512);
+let S_STEP_BUF = new Float64Array(512);
 
 let Q_EDGES_BUF = new Float64Array(256);
 let Q_BUF = new Float64Array(8192);
 let DQ_BUF = new Float64Array(8192);
-const BESSEL_PAIR = new Float64Array(2);
+const HANKEL_SUM_PAIR = new Float64Array(2);
 
 function nowMs(): number {
     const perf = (globalThis as { performance?: { now?: () => number } }).performance;
@@ -273,9 +286,16 @@ function ensureRadialCapacity(needed: number): void {
             cap *= 2;
         }
         R_BUF = new Float64Array(cap);
+        INV_R_BUF = new Float64Array(cap);
         DR_BUF = new Float64Array(cap);
         W0_BUF = new Float64Array(cap);
         W1_BUF = new Float64Array(cap);
+        W0_ASYM_BUF = new Float64Array(cap);
+        W1_ASYM_BUF = new Float64Array(cap);
+        CP_CUR_BUF = new Float64Array(cap);
+        CM_CUR_BUF = new Float64Array(cap);
+        C_STEP_BUF = new Float64Array(cap);
+        S_STEP_BUF = new Float64Array(cap);
     }
 }
 
@@ -561,7 +581,21 @@ function buildRGridInto(c: number, w: number, tier: QuadratureTier): RadialGridI
     return { r_c, r_hi, nR };
 }
 
-function buildQGridInto(rSk: number, w: number, delta: number, tier: QuadratureTier): number {
+interface WavevectorGridInfo {
+    readonly nQ: number;
+    readonly qMax: number;
+    readonly uniformQStart: number;
+    readonly uniformSegCount: number;
+    readonly uniformOrder: number;
+    readonly uniformChunk: number;
+}
+
+function buildQGridInto(
+    rSk: number,
+    w: number,
+    delta: number,
+    tier: QuadratureTier,
+): WavevectorGridInfo {
     const isScan = tier === 'scan';
     const rEff = Math.max(rSk, 0.25 * w, 1e-4);
     const wEff = Math.max(w, 1e-4);
@@ -592,8 +626,41 @@ function buildQGridInto(rSk: number, w: number, delta: number, tier: QuadratureT
     const capSegs = isScan ? 60 : 120;
     const chunk = rem > 0.0 ? Math.max(chunkNom, rem / capSegs) : 1.0;
 
+    const selectQOrder = (nPeriods: number): number => {
+        if (isScan) {
+            if (nPeriods <= 1.0) {
+                return 16;
+            }
+            if (nPeriods <= 2.5) {
+                return 24;
+            }
+            return 32;
+        }
+        if (nPeriods <= 0.7) {
+            return 16;
+        }
+        if (nPeriods <= 2.0) {
+            return 24;
+        }
+        if (nPeriods <= 3.5) {
+            return 32;
+        }
+        return 48;
+    };
+
+    const uniformSegStart = nEdges - 1;
+    const qUniformOrigin = qCur;
+    let uniformSegCount = 0;
+    let stillUniform = true;
     while (qCur < qMax - 1e-12 * qMax) {
-        const qNext = Math.min(qCur + chunk, qMax);
+        const nextSegCount = uniformSegCount + 1;
+        const rawNext = stillUniform ? qUniformOrigin + nextSegCount * chunk : qCur + chunk;
+        const qNext = Math.min(rawNext, qMax);
+        if (stillUniform && rawNext <= qMax + 1e-13 * chunk) {
+            uniformSegCount = nextSegCount;
+        } else {
+            stillUniform = false;
+        }
         if (nEdges >= Q_EDGES_BUF.length) {
             const grown = new Float64Array(Q_EDGES_BUF.length * 2);
             grown.set(Q_EDGES_BUF);
@@ -603,31 +670,14 @@ function buildQGridInto(rSk: number, w: number, delta: number, tier: QuadratureT
         qCur = qNext;
     }
 
+    const uniformSegEnd = uniformSegStart + uniformSegCount;
+    const uniformOrder = uniformSegCount > 0 ? selectQOrder(chunk / qOsc) : 0;
+
     let nQ = 0;
-    for (let s = 0; s < nEdges - 1; s++) {
+    for (let s = 0; s < uniformSegStart; s++) {
         const a = Q_EDGES_BUF[s]!;
         const b = Q_EDGES_BUF[s + 1]!;
-        const nPeriods = (b - a) / qOsc;
-        let order: number;
-        if (isScan) {
-            if (nPeriods <= 1.0) {
-                order = 16;
-            } else if (nPeriods <= 2.5) {
-                order = 24;
-            } else {
-                order = 32;
-            }
-        } else {
-            if (nPeriods <= 0.7) {
-                order = 16;
-            } else if (nPeriods <= 2.0) {
-                order = 24;
-            } else if (nPeriods <= 3.5) {
-                order = 32;
-            } else {
-                order = 48;
-            }
-        }
+        const order = selectQOrder((b - a) / qOsc);
         ensureWavevectorCapacity(nQ + order);
         const { nodes, weights } = getGaussLegendre(order);
         const half = 0.5 * (b - a);
@@ -639,7 +689,50 @@ function buildQGridInto(rSk: number, w: number, delta: number, tier: QuadratureT
         }
     }
 
-    return nQ;
+    const uniformQStart = nQ;
+    if (uniformSegCount > 0) {
+        ensureWavevectorCapacity(nQ + uniformSegCount * uniformOrder);
+        const { nodes, weights } = getGaussLegendre(uniformOrder);
+        const half = 0.5 * chunk;
+        const firstMid = qUniformOrigin + half;
+        for (let k = 0; k < uniformOrder; k++) {
+            Q_BUF[nQ + k] = half * nodes[k]! + firstMid;
+            DQ_BUF[nQ + k] = half * weights[k]!;
+        }
+        for (let m = 1; m < uniformSegCount; m++) {
+            const segOffset = m * chunk;
+            const baseIdx = nQ + m * uniformOrder;
+            for (let k = 0; k < uniformOrder; k++) {
+                Q_BUF[baseIdx + k] = Q_BUF[nQ + k]! + segOffset;
+                DQ_BUF[baseIdx + k] = DQ_BUF[nQ + k]!;
+            }
+        }
+        nQ += uniformSegCount * uniformOrder;
+    }
+
+    for (let s = uniformSegEnd; s < nEdges - 1; s++) {
+        const a = Q_EDGES_BUF[s]!;
+        const b = Q_EDGES_BUF[s + 1]!;
+        const order = selectQOrder((b - a) / qOsc);
+        ensureWavevectorCapacity(nQ + order);
+        const { nodes, weights } = getGaussLegendre(order);
+        const half = 0.5 * (b - a);
+        const mid = 0.5 * (b + a);
+        for (let k = 0; k < order; k++) {
+            Q_BUF[nQ] = half * nodes[k]! + mid;
+            DQ_BUF[nQ] = half * weights[k]!;
+            nQ++;
+        }
+    }
+
+    return {
+        nQ,
+        qMax,
+        uniformQStart,
+        uniformSegCount,
+        uniformOrder,
+        uniformChunk: chunk,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -655,25 +748,35 @@ function normalizeAnglePi(gamma: number): number {
     return normalizeZero(g);
 }
 
-/** Zero-dependency 1D Brent minimization (golden section + parabolic interpolation). */
-function brentMinimize(
+/**
+ * Zero-dependency 1D Brent minimization seeded with a known interior point
+ * (xSeed, fxSeed) and endpoint values (fa, fb) to enable parabolic
+ * interpolation on the very first iteration without redundant re-evaluation.
+ */
+function brentMinimizeSeeded(
     f: (x: number) => number,
     aIn: number,
     bIn: number,
+    xSeed: number,
+    fxSeed: number,
+    wSeed: number,
+    fwSeed: number,
+    vSeed: number,
+    fvSeed: number,
     tol: number = 1e-6,
     maxIter: number = 100,
 ): [number, number] {
     let a = aIn < bIn ? aIn : bIn;
     let b = aIn < bIn ? bIn : aIn;
-    const cg = 0.3819660112501051; // (3 - sqrt(5)) / 2
-    let x = a + cg * (b - a);
-    let w = x;
-    let v = x;
-    let fx = f(x);
-    let fw = fx;
-    let fv = fx;
+    const cg = 0.3819660112501051;
+    let x = xSeed;
+    let fx = fxSeed;
+    let w = wSeed;
+    let fw = fwSeed;
+    let v = vSeed;
+    let fv = fvSeed;
     let d = 0.0;
-    let e = 0.0;
+    let e = b - a;
 
     for (let iter = 0; iter < maxIter; iter++) {
         const xm = 0.5 * (a + b);
@@ -739,6 +842,22 @@ function brentMinimize(
         }
     }
     return [x, fx];
+}
+
+/** Zero-dependency 1D Brent minimization (golden section + parabolic interpolation). */
+function brentMinimize(
+    f: (x: number) => number,
+    aIn: number,
+    bIn: number,
+    tol: number = 1e-6,
+    maxIter: number = 100,
+): [number, number] {
+    const a = aIn < bIn ? aIn : bIn;
+    const b = aIn < bIn ? bIn : aIn;
+    const cg = 0.3819660112501051; // (3 - sqrt(5)) / 2
+    const x = a + cg * (b - a);
+    const fx = f(x);
+    return brentMinimizeSeeded(f, a, b, x, fx, x, fx, x, fx, tol, maxIter);
 }
 
 /** Exact global minimization of f(gamma) = A1*cos(gamma) + A2*sin(gamma) + B_vol*cos^2(gamma). */
@@ -949,8 +1068,11 @@ function evaluateEnergyInternal(
     let sumOneMCos = 0.0;
     let sumOneMCos2 = 0.0;
 
+    const needDipOrParseval = rp.dip > 0.0 || checkParseval;
+
     for (let j = 0; j < nR; j++) {
         const rj = R_BUF[j]!;
+        const invRj = 1.0 / rj;
         const rdr = rj * DR_BUF[j]!;
         const u1 = (-rj + c) * invHw;
         const u2 = (-rj - c) * invHw;
@@ -978,17 +1100,25 @@ function evaluateEnergyInternal(
         }
 
         const sin2T = sinT * sinT;
-        sumEx += (dtheta * dtheta + sin2T / (rj * rj)) * rdr;
-        sumDmi += (dtheta + (sinT * cosT) / rj) * rdr;
+        sumEx += (dtheta * dtheta + sin2T * invRj * invRj) * rdr;
+        sumDmi += (dtheta + sinT * cosT * invRj) * rdr;
         sumSin2 += sin2T * rdr;
         sumOneMCos += oneMCos * rdr;
         if (checkParseval) {
             sumOneMCos2 += oneMCos * oneMCos * rdr;
         }
 
-        const gRes = rj < c ? 2.0 - oneMCos : -oneMCos;
-        W0_BUF[j] = gRes * rdr;
-        W1_BUF[j] = sinT * rdr;
+        if (needDipOrParseval) {
+            const gRes = rj < c ? 2.0 - oneMCos : -oneMCos;
+            const w0 = gRes * rdr;
+            const w1 = sinT * rdr;
+            const invSqrtRj = Math.sqrt(invRj);
+            INV_R_BUF[j] = invRj;
+            W0_BUF[j] = w0;
+            W1_BUF[j] = w1;
+            W0_ASYM_BUF[j] = w0 * invSqrtRj;
+            W1_ASYM_BUF[j] = w1 * invSqrtRj;
+        }
     }
 
     const eEx = TWO_PI * sumEx;
@@ -1017,8 +1147,9 @@ function evaluateEnergyInternal(
     let parsevalErr1 = 0.0;
     let nQ = 0;
 
-    if (rp.dip > 0.0 || checkParseval) {
-        nQ = buildQGridInto(rSk, w, rp.delta, tier);
+    if (needDipOrParseval) {
+        const qGrid = buildQGridInto(rSk, w, rp.delta, tier);
+        nQ = qGrid.nQ;
         const needVol =
             rp.dip > 0.0 && rp.mode !== 'bloch' && !(rp.mode === 'free' && rp.d_ind === 0.0);
         const needF1 = needVol || checkParseval;
@@ -1029,10 +1160,7 @@ function evaluateEnergyInternal(
         let lhs1 = 0.0;
         const twoCSq = 2.0 * c * c;
 
-        for (let i = 0; i < nQ; i++) {
-            const qi = Q_BUF[i]!;
-            const qdqi = qi * DQ_BUF[i]!;
-
+        const accumulateQContribution = (qi: number, qdqi: number, f0Acc: number, f1Acc: number): void => {
             let f0Step = 0.0;
             if (c > 0.0) {
                 const qc = qi * c;
@@ -1044,20 +1172,6 @@ function evaluateEnergyInternal(
                     j1OverX = besselJ1(qc) / qc;
                 }
                 f0Step = -twoCSq * j1OverX;
-            }
-
-            let f0Acc = 0.0;
-            let f1Acc = 0.0;
-            if (needF1) {
-                for (let j = 0; j < nR; j++) {
-                    besselJ0J1Into(qi * R_BUF[j]!, BESSEL_PAIR);
-                    f0Acc += BESSEL_PAIR[0]! * W0_BUF[j]!;
-                    f1Acc += BESSEL_PAIR[1]! * W1_BUF[j]!;
-                }
-            } else {
-                for (let j = 0; j < nR; j++) {
-                    f0Acc += besselJ0(qi * R_BUF[j]!) * W0_BUF[j]!;
-                }
             }
 
             const f0 = f0Step + f0Acc;
@@ -1079,6 +1193,114 @@ function evaluateEnergyInternal(
                 if (needVol) {
                     sumVol += nPar * f1Acc * f1Acc * qdqi;
                 }
+            }
+        };
+
+        const evalSingleQ = (i: number): void => {
+            const qi = Q_BUF[i]!;
+            const qdqi = qi * DQ_BUF[i]!;
+            if (needF1) {
+                accumulateHankelJ0J1Pos(
+                    qi,
+                    nR,
+                    R_BUF,
+                    INV_R_BUF,
+                    W0_BUF,
+                    W0_ASYM_BUF,
+                    W1_BUF,
+                    W1_ASYM_BUF,
+                    HANKEL_SUM_PAIR,
+                );
+                accumulateQContribution(qi, qdqi, HANKEL_SUM_PAIR[0]!, HANKEL_SUM_PAIR[1]!);
+            } else {
+                const f0Acc = accumulateHankelJ0Pos(qi, nR, R_BUF, INV_R_BUF, W0_BUF, W0_ASYM_BUF);
+                accumulateQContribution(qi, qdqi, f0Acc, 0.0);
+            }
+        };
+
+        const useSteppedUniform =
+            qGrid.uniformSegCount >= 3 &&
+            qGrid.uniformOrder > 0 &&
+            qGrid.uniformChunk * r_hi <= 512.0 &&
+            qGrid.qMax * r_hi <= 1e5;
+
+        if (!useSteppedUniform) {
+            for (let i = 0; i < nQ; i++) {
+                evalSingleQ(i);
+            }
+        } else {
+            const uStart = qGrid.uniformQStart;
+            const uSegs = qGrid.uniformSegCount;
+            const uOrder = qGrid.uniformOrder;
+            const uEnd = uStart + uSegs * uOrder;
+            const chunk = qGrid.uniformChunk;
+
+            for (let i = 0; i < uStart; i++) {
+                evalSingleQ(i);
+            }
+
+            for (let j = 0; j < nR; j++) {
+                const dPhi = chunk * R_BUF[j]!;
+                C_STEP_BUF[j] = Math.cos(dPhi);
+                S_STEP_BUF[j] = Math.sin(dPhi);
+            }
+
+            for (let k = 0; k < uOrder; k++) {
+                for (let m = 0; m < uSegs; m++) {
+                    const idx = uStart + m * uOrder + k;
+                    const qi = Q_BUF[idx]!;
+                    const qdqi = qi * DQ_BUF[idx]!;
+
+                    if ((m & 15) === 0) {
+                        for (let j = 0; j < nR; j++) {
+                            const x = qi * R_BUF[j]!;
+                            const cx = Math.cos(x);
+                            const sx = Math.sin(x);
+                            CP_CUR_BUF[j] = cx + sx;
+                            CM_CUR_BUF[j] = sx - cx;
+                        }
+                    }
+
+                    const advancePhase = m + 1 < uSegs && ((m + 1) & 15) !== 0;
+                    if (needF1) {
+                        accumulateHankelSteppedJ0J1Pos(
+                            qi,
+                            nR,
+                            R_BUF,
+                            INV_R_BUF,
+                            W0_BUF,
+                            W0_ASYM_BUF,
+                            W1_BUF,
+                            W1_ASYM_BUF,
+                            CP_CUR_BUF,
+                            CM_CUR_BUF,
+                            C_STEP_BUF,
+                            S_STEP_BUF,
+                            advancePhase,
+                            HANKEL_SUM_PAIR,
+                        );
+                        accumulateQContribution(qi, qdqi, HANKEL_SUM_PAIR[0]!, HANKEL_SUM_PAIR[1]!);
+                    } else {
+                        const f0Acc = accumulateHankelSteppedJ0Pos(
+                            qi,
+                            nR,
+                            R_BUF,
+                            INV_R_BUF,
+                            W0_BUF,
+                            W0_ASYM_BUF,
+                            CP_CUR_BUF,
+                            CM_CUR_BUF,
+                            C_STEP_BUF,
+                            S_STEP_BUF,
+                            advancePhase,
+                        );
+                        accumulateQContribution(qi, qdqi, f0Acc, 0.0);
+                    }
+                }
+            }
+
+            for (let i = uEnd; i < nQ; i++) {
+                evalSingleQ(i);
             }
         }
 
@@ -1770,10 +1992,60 @@ export function solveSkyrmionVariational(input: SkyrmionInputSI): SkyrmionSolver
         let bestI = 0;
         let aLw: number;
         let bLw: number;
+        let lwOpt: number;
+        let eOpt: number;
 
         if (wHint !== null && wLo < wHint && wHint < wMax) {
-            const locLo = Math.max(logLo, Math.log(wHint) - Math.log(3.0));
-            const locHi = Math.min(logHi, Math.log(wHint) + Math.log(3.0));
+            const lwHint = Math.log(wHint);
+            const dTight = 0.28;
+            const tLo = Math.max(logLo, lwHint - dTight);
+            const tHi = Math.min(logHi, lwHint + dTight);
+
+            if (tLo < lwHint - 1e-7 && lwHint < tHi - 1e-7) {
+                const [eMid, vMid] = evalAtLogW(lwHint);
+                const [eLo, vLo] = evalAtLogW(tLo);
+                const [eHi, vHi] = evalAtLogW(tHi);
+
+                if (vMid && eMid < eLo && eMid < eHi) {
+                    gridLw = [tLo, lwHint, tHi];
+                    gridE = [eLo, eMid, eHi];
+                    gridValid = [vLo, vMid, vHi];
+                    bestI = 1;
+                    lastBrentValid = vMid;
+                    const wSeed = eLo <= eHi ? tLo : tHi;
+                    const fwSeed = eLo <= eHi ? eLo : eHi;
+                    const vSeed = eLo <= eHi ? tHi : tLo;
+                    const fvSeed = eLo <= eHi ? eHi : eLo;
+                    [lwOpt, eOpt] = brentMinimizeSeeded(
+                        obj,
+                        tLo,
+                        tHi,
+                        lwHint,
+                        eMid,
+                        wSeed,
+                        fwSeed,
+                        vSeed,
+                        fvSeed,
+                        tol,
+                    );
+                    let validOpt = lastBrentValid && eOpt < 1e29;
+                    if (gridE[bestI]! < eOpt) {
+                        lwOpt = gridLw[bestI]!;
+                        eOpt = gridE[bestI]!;
+                        validOpt = gridValid[bestI]!;
+                    } else if (!validOpt) {
+                        const wCheck = Math.exp(lwOpt);
+                        const cCheck = cFromRW(rTarget, wCheck);
+                        validOpt =
+                            cCheck >= 0.0 &&
+                            evaluateEnergyInternal(cCheck, wCheck, rp, false, tier).valid;
+                    }
+                    return [eOpt, Math.exp(lwOpt), validOpt];
+                }
+            }
+
+            const locLo = Math.max(logLo, lwHint - Math.log(3.0));
+            const locHi = Math.min(logHi, lwHint + Math.log(3.0));
             const nBr = 5;
             gridLw = new Array<number>(nBr);
             gridE = new Array<number>(nBr);
@@ -1817,7 +2089,7 @@ export function solveSkyrmionVariational(input: SkyrmionInputSI): SkyrmionSolver
             bLw = gridLw[Math.min(nBr - 1, bestI + 1)]!;
         }
 
-        let [lwOpt, eOpt] = brentMinimize(obj, aLw, bLw, tol);
+        [lwOpt, eOpt] = brentMinimize(obj, aLw, bLw, tol);
         let validOpt = lastBrentValid && eOpt < 1e29;
         // Mandatory c = 0 boundary guard: never return worse energy than the best bracket point
         if (gridE[bestI]! < eOpt) {
@@ -1843,14 +2115,21 @@ export function solveSkyrmionVariational(input: SkyrmionInputSI): SkyrmionSolver
     const wGrid: number[] = [];
     const vGrid: boolean[] = [];
     let prevW: number | null = null;
+    let prevPrevW: number | null = null;
 
     for (let i = 0; i < nScanBase; i++) {
         const rg = rMin * Math.pow(stepRatio, i);
-        const [ei, wi, vi] = minWAtR(rg, 3e-3, prevW, 'scan');
+        let wPred = prevW;
+        if (prevW !== null && prevPrevW !== null && prevPrevW > 0.0) {
+            const ratio = Math.min(Math.max(prevW / prevPrevW, 0.72), 1.38);
+            wPred = prevW * ratio;
+        }
+        const [ei, wi, vi] = minWAtR(rg, 3e-3, wPred, 'scan');
         rGrid.push(rg);
         eGrid.push(ei);
         wGrid.push(wi);
         vGrid.push(vi);
+        prevPrevW = prevW;
         prevW = wi;
     }
 
@@ -1901,20 +2180,60 @@ export function solveSkyrmionVariational(input: SkyrmionInputSI): SkyrmionSolver
         };
     }
 
-    // Detect all interior local minima and polish with full 'exact' tier
+    // Detect all interior local minima and polish via two-stage ('scan' -> 'exact') 2D simplex
     const rawMinima: RawPolishedMinimum[] = [];
     for (let i = 1; i < nScan - 1; i++) {
         if (eGrid[i]! < eGrid[i - 1]! && eGrid[i]! <= eGrid[i + 1]!) {
+            const rLoBasin = rGrid[i - 1]!;
+            const rHiBasin = rGrid[i + 1]!;
             const wLocalHint = wGrid[i]!;
-            const [lrOpt] = brentMinimize(
-                (lr: number) => minWAtR(Math.exp(lr), 1e-4, wLocalHint, 'scan')[0],
-                Math.log(rGrid[i - 1]!),
-                Math.log(rGrid[i + 1]!),
-                1e-4,
-            );
-            const rOpt = Math.exp(lrOpt);
-            const [, wOpt] = minWAtR(rOpt, 1e-5, wLocalHint, 'scan');
-            const cInit = Math.max(0.0, cFromRW(rOpt, wOpt));
+            const cSeed0 = Math.max(0.0, cFromRW(rGrid[i]!, wLocalHint));
+
+            let cInit: number;
+            let lwInit: number;
+            if (cSeed0 > 0.05 * wLocalHint) {
+                const obj2dScan = (cVal: number, lwVal: number): number => {
+                    evalCount += 1;
+                    if (cVal < 0.0) {
+                        return 1e30 + 1e10 * Math.abs(cVal);
+                    }
+                    const wVal = Math.exp(lwVal);
+                    const rVal = rSkyFromCW(cVal, wVal);
+                    if (rVal < rLoBasin) {
+                        return 1e28 + 1e8 * (rLoBasin - rVal);
+                    }
+                    if (rVal > rHiBasin) {
+                        return 1e28 + 1e8 * (rVal - rHiBasin);
+                    }
+                    const ev = evaluateEnergyInternal(cVal, wVal, rp, false, 'scan');
+                    besselCallCount += ev.nR * ev.nQ;
+                    return ev.E_tot;
+                };
+                const [cScanOpt, lwScanOpt] = nelderMead2d(
+                    obj2dScan,
+                    cSeed0,
+                    Math.log(wLocalHint),
+                    Math.max(0.08 * Math.max(cSeed0, wLocalHint), 5e-3),
+                    0.06,
+                    2e-5,
+                    1e-8,
+                    160,
+                );
+                cInit = Math.max(0.0, cScanOpt);
+                lwInit = lwScanOpt;
+            } else {
+                const [lrOpt] = brentMinimize(
+                    (lr: number) => minWAtR(Math.exp(lr), 1e-4, wLocalHint, 'scan')[0],
+                    Math.log(rLoBasin),
+                    Math.log(rHiBasin),
+                    1e-4,
+                );
+                const rOpt = Math.exp(lrOpt);
+                const [, wOpt] = minWAtR(rOpt, 1e-5, wLocalHint, 'scan');
+                cInit = Math.max(0.0, cFromRW(rOpt, wOpt));
+                lwInit = Math.log(wOpt);
+            }
+            const wInit = Math.exp(lwInit);
 
             const obj2d = (cVal: number, lwVal: number): number => {
                 evalCount += 1;
@@ -1926,16 +2245,93 @@ export function solveSkyrmionVariational(input: SkyrmionInputSI): SkyrmionSolver
                 return ev.E_tot;
             };
 
-            const [cFin, lwFin] = nelderMead2d(
-                obj2d,
-                cInit,
-                Math.log(wOpt),
-                Math.max(0.02 * Math.max(cInit, wOpt), 1e-3),
-                0.02,
-                1e-8,
-                1e-10,
-                300,
-            );
+            let cCur = cInit;
+            let lwCur = lwInit;
+            let newtonConverged = false;
+
+            // Fast 7-point central-Hessian 2D Newton polish for interior minima (c > 0),
+            // falling back to 2D Nelder-Mead if non-convex or near the c = 0 boundary.
+            if (cCur > 1e-2 * wInit) {
+                let fBest = obj2d(cCur, lwCur);
+                for (let nIt = 0; nIt < 3; nIt++) {
+                    const wCur = Math.exp(lwCur);
+                    const scaleFactor = nIt === 0 ? 5e-4 : nIt === 1 ? 8e-5 : 3e-5;
+                    const hc = Math.max(scaleFactor * Math.max(cCur, wCur), 1e-5);
+                    const hlw = scaleFactor;
+                    if (cCur <= 2.0 * hc) {
+                        break;
+                    }
+                    const f00 = fBest;
+                    const fp0 = obj2d(cCur + hc, lwCur);
+                    const fm0 = obj2d(cCur - hc, lwCur);
+                    const f0p = obj2d(cCur, lwCur + hlw);
+                    const f0m = obj2d(cCur, lwCur - hlw);
+                    const fpp = obj2d(cCur + hc, lwCur + hlw);
+                    const fmm = obj2d(cCur - hc, lwCur - hlw);
+
+                    const gc = (fp0 - fm0) / (2.0 * hc);
+                    const gl = (f0p - f0m) / (2.0 * hlw);
+                    const hcc = (fp0 - 2.0 * f00 + fm0) / (hc * hc);
+                    const hll = (f0p - 2.0 * f00 + f0m) / (hlw * hlw);
+                    const hcl = (fpp + fmm - fp0 - fm0 - f0p - f0m + 2.0 * f00) / (2.0 * hc * hlw);
+                    const det = hcc * hll - hcl * hcl;
+
+                    if (
+                        !Number.isFinite(det) ||
+                        hcc <= 0.0 ||
+                        hll <= 0.0 ||
+                        det <= 1e-10 * hcc * hll
+                    ) {
+                        break;
+                    }
+
+                    const dc = -(hll * gc - hcl * gl) / det;
+                    const dl = -(-hcl * gc + hcc * gl) / det;
+                    if (
+                        !Number.isFinite(dc) ||
+                        !Number.isFinite(dl) ||
+                        Math.abs(dc) > 20.0 * hc ||
+                        Math.abs(dl) > 20.0 * hlw ||
+                        cCur + dc <= 0.0
+                    ) {
+                        break;
+                    }
+
+                    const cCand = cCur + dc;
+                    const lwCand = lwCur + dl;
+                    const fCand = obj2d(cCand, lwCand);
+                    if (fCand <= fBest + 1e-12 * Math.max(1.0, Math.abs(fBest))) {
+                        cCur = cCand;
+                        lwCur = lwCand;
+                        fBest = fCand;
+                        if (
+                            Math.abs(dc) <= 1e-7 * Math.max(1.0, cCur) &&
+                            Math.abs(dl) <= 1e-7
+                        ) {
+                            newtonConverged = true;
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            let cFin = cCur;
+            let lwFin = lwCur;
+            if (!newtonConverged) {
+                const wSeedExact = Math.exp(lwCur);
+                [cFin, lwFin] = nelderMead2d(
+                    obj2d,
+                    cCur,
+                    lwCur,
+                    Math.max(1e-3 * Math.max(cCur, wSeedExact), 2e-4),
+                    1e-3,
+                    1e-8,
+                    1e-10,
+                    300,
+                );
+            }
             const wFin = Math.exp(lwFin);
             const rFin = rSkyFromCW(cFin, wFin);
             const detail = evaluateEnergyInternal(cFin, wFin, rp, true, 'exact');

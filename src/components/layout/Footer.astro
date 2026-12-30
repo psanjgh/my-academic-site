@@ -2,7 +2,7 @@
 import { SITE, THEME_CONFIG } from "../../config";
 import Icon from "../ui/Icon.astro";
 
-const currentYear = new Date().getFullYear();
+const currentYear = Math.max(2027, new Date().getFullYear());
 const showToggle = THEME_CONFIG.lightAndDark;
 ---
 

@@ -8,6 +8,7 @@
 
 import { biCopy } from '../../../utils/calculator/bi.ts';
 import type { CalculatorExportBundleInput } from '../../../utils/calculator/exporters.ts';
+import { localeSignal } from '../../../utils/calculator/runtime.ts';
 import type { QuantityDeltaResult } from '../../../utils/calculator/snapshots.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type {
@@ -19,6 +20,7 @@ import {
     convertFromSi,
     formatSiScientificNumber,
 } from '../../../utils/calculator/units.ts';
+import { resolveEffectiveGFactor } from '../../../utils/micromag/constants.ts';
 import type { Mx3DiagnosticsReport } from '../../../utils/micromag/diagnostics.ts';
 import type { PartialPresetFieldKey } from '../../../utils/micromag/materialsExplorer.ts';
 import type {
@@ -38,9 +40,9 @@ export type FinalTabId =
     | 'exports-compare';
 
 export type ParamConvertersSubTabId = 'squid-converter' | 'multiscale';
-export type PlotsSubTabId = 'plots-1d' | 'topology-2d' | 'skyrmion-solver';
-export type DynamicsSubTabId = 'fmr-dynamics' | 'spintronics';
-export type Mx3ThermalSubTabId = 'mx3-audit' | 'thermal';
+export type PlotsSubTabId = 'skyrmion-solver' | 'plots-1d' | 'topology-2d';
+export type DynamicsSubTabId = 'spintronics' | 'fmr-dynamics';
+export type Mx3ThermalSubTabId = 'mx3-audit' | 'ovf-post' | 'thermal';
 export type ExportsSubTabId = 'exports' | 'ab-compare';
 
 /** Legacy sub-tab union aliases preserved for backward-compatible SSR wrapper tests. */
@@ -97,37 +99,37 @@ export const FINAL_TABS: readonly FinalTabDescriptor[] = Object.freeze([
     {
         id: 'param-converters',
         group: 'lab',
-        indexTag: biCopy('LAB 01', '专项 01'),
+        indexTag: biCopy('MODULE 01', '模块 01'),
         label: biCopy('Parameter Converters & Lattice Mapping', '参数换算与晶格映射'),
-        shortLabel: biCopy('Param Converters', '参数换算与映射'),
+        shortLabel: biCopy('Parameter Converters', '参数换算与映射'),
     },
     {
         id: 'plots-solvers',
         group: 'lab',
-        indexTag: biCopy('LAB 02', '专项 02'),
+        indexTag: biCopy('MODULE 02', '模块 02'),
         label: biCopy('Plots & Variational Solvers', '图表与变分求解'),
         shortLabel: biCopy('Plots & Solvers', '图表与求解器'),
     },
     {
         id: 'dynamics-spintronics',
         group: 'lab',
-        indexTag: biCopy('LAB 03', '专项 03'),
+        indexTag: biCopy('MODULE 03', '模块 03'),
         label: biCopy('Dynamics & Spintronics', '动力学与自旋力矩'),
         shortLabel: biCopy('Dynamics & Torque', '动力学与力矩'),
     },
     {
         id: 'mx3-thermal',
         group: 'lab',
-        indexTag: biCopy('LAB 04', '专项 04'),
-        label: biCopy('.mx3 Script Audit & Thermal Effects', '.mx3 脚本审计与热效应'),
-        shortLabel: biCopy('.mx3 & Thermal', '.mx3 审计与热效应'),
+        indexTag: biCopy('MODULE 04', '模块 04'),
+        label: biCopy('.mx3 Audit, OVF Post-Processing & Thermal', '.mx3 脚本审计、OVF 工具与热效应'),
+        shortLabel: biCopy('.mx3, OVF & Thermal', '.mx3 / OVF 与热效应'),
     },
     {
         id: 'exports-compare',
         group: 'lab',
-        indexTag: biCopy('LAB 05', '专项 05'),
-        label: biCopy('Exports & A/B Compare', '多格式导出与 A/B 对比'),
-        shortLabel: biCopy('Exports & Compare', '导出与对比'),
+        indexTag: biCopy('MODULE 05', '模块 05'),
+        label: biCopy('State Exports & A/B Compare', '状态模板导出与 A/B 方案对比'),
+        shortLabel: biCopy('Exports & Compare', '导出与 A/B 对比'),
     },
 ]);
 
@@ -282,9 +284,12 @@ export function formatQuantityForDisplay(
 
     const digits = options.precisionDigits ?? 5;
     const clean = displayVal === 0 ? 0 : displayVal;
+    const isTemperatureKelvin = cleanSiUnit === 'K';
     let valueText: string;
     if (clean === 0) {
         valueText = '0';
+    } else if (isTemperatureKelvin) {
+        valueText = Number(clean.toPrecision(digits)).toString();
     } else if (options.unitSystem === 'si') {
         valueText = formatSiScientificNumber(clean, digits);
     } else {
@@ -300,8 +305,12 @@ export function formatQuantityForDisplay(
         status: 'ok',
         valueText,
         displayUnit: resolvedUnit,
-        siPreviewText: formatSiScientificNumber(siVal, digits),
-        siCopyText: formatSiScientificNumber(siVal, 12),
+        siPreviewText: isTemperatureKelvin
+            ? Number(siVal.toPrecision(digits)).toString()
+            : formatSiScientificNumber(siVal, digits),
+        siCopyText: isTemperatureKelvin
+            ? Number(siVal.toPrecision(12)).toString()
+            : formatSiScientificNumber(siVal, 12),
         reasonText: quantity.note ?? null,
     };
 }
@@ -489,9 +498,7 @@ export function formatScalarReadout(val: number | null | undefined, digits = 5):
     }
     const abs = Math.abs(clean);
     if (abs >= 1e5 || abs < 1e-3) {
-        return Number(clean.toPrecision(Math.max(2, digits - 1)))
-            .toExponential()
-            .replace('e+', 'e');
+        return formatSiScientificNumber(clean, Math.max(2, digits - 1));
     }
     return Number(clean.toPrecision(digits)).toString();
 }
@@ -669,7 +676,16 @@ export function buildActiveParameterSubtitle(
     if (tVal !== null && Number.isFinite(tVal) && tVal > 0) {
         parts.push(`t=${formatScalarReadout(tVal * 1e9, 3)} nm`);
     }
-    parts.push(store.demagMode.value === 'aharoni-prism' ? '3D Prism' : 'Thin-Film');
+    const isZh = localeSignal.value === 'zh-CN';
+    parts.push(
+        store.demagMode.value === 'aharoni-prism'
+            ? isZh
+                ? '三维棱柱'
+                : '3D Prism'
+            : isZh
+              ? '无限大薄膜'
+              : 'Thin-Film',
+    );
     if (extraClause && extraClause.trim().length > 0) {
         parts.push(extraClause.trim());
     }
@@ -690,6 +706,10 @@ export function applyExtractedMx3ToStore(
     const f = store.fields;
     const applied: string[] = [];
 
+    const hasPrimaryMaterialAssignment =
+        (ext.Msat !== undefined && Number.isFinite(ext.Msat.value) && ext.Msat.value > 0) ||
+        (ext.Aex !== undefined && Number.isFinite(ext.Aex.value) && ext.Aex.value > 0);
+
     if (ext.Msat && Number.isFinite(ext.Msat.value) && ext.Msat.value > 0) {
         f.M_s.setSiValue(ext.Msat.value);
         applied.push(`Msat=${formatScalarReadout(ext.Msat.value, 4)} A/m`);
@@ -701,25 +721,54 @@ export function applyExtractedMx3ToStore(
     if (ext.Ku1 && Number.isFinite(ext.Ku1.value)) {
         f.K_u1.setSiValue(ext.Ku1.value);
         applied.push(`Ku1=${formatScalarReadout(ext.Ku1.value, 4)} J/m\u00b3`);
+    } else if (hasPrimaryMaterialAssignment) {
+        // In MuMax3 engine semantics, omitted Ku1 defaults to 0 J/m^3 (never retain a stale prior preset's anisotropy).
+        f.K_u1.setSiValue(0);
     }
-    if (ext.Dind && Number.isFinite(ext.Dind.value)) {
+    if (
+        ext.Dind &&
+        Number.isFinite(ext.Dind.value) &&
+        ext.Dbulk &&
+        Number.isFinite(ext.Dbulk.value) &&
+        ext.Dind.value !== 0 &&
+        ext.Dbulk.value !== 0
+    ) {
+        // Keep Core form in a valid single-channel DMI state while static .mx3 audit still flags the script error.
         store.setDmiSignConvention('mumax3-lifshitz');
+        store.setActiveDmiSymmetry('interfacial');
         f.D_ind.setSiValue(ext.Dind.value);
-        if (!ext.Dbulk) {
-            f.D_bulk.setSiValue(0);
-        }
+        f.D_bulk.setSiValue(0);
         applied.push(`Dind=${formatScalarReadout(ext.Dind.value, 4)} J/m\u00b2`);
-    }
-    if (ext.Dbulk && Number.isFinite(ext.Dbulk.value)) {
-        f.D_bulk.setSiValue(ext.Dbulk.value);
-        if (!ext.Dind) {
-            f.D_ind.setSiValue(0);
+    } else {
+        if (ext.Dind && Number.isFinite(ext.Dind.value)) {
+            store.setDmiSignConvention('mumax3-lifshitz');
+            if (!ext.Dbulk) {
+                store.setActiveDmiSymmetry('interfacial');
+                f.D_bulk.setSiValue(0);
+            }
+            f.D_ind.setSiValue(ext.Dind.value);
+            applied.push(`Dind=${formatScalarReadout(ext.Dind.value, 4)} J/m\u00b2`);
         }
-        applied.push(`Dbulk=${formatScalarReadout(ext.Dbulk.value, 4)} J/m\u00b2`);
+        if (ext.Dbulk && Number.isFinite(ext.Dbulk.value)) {
+            if (!ext.Dind) {
+                store.setActiveDmiSymmetry('bulk');
+                f.D_ind.setSiValue(0);
+            }
+            f.D_bulk.setSiValue(ext.Dbulk.value);
+            applied.push(`Dbulk=${formatScalarReadout(ext.Dbulk.value, 4)} J/m\u00b2`);
+        }
+    }
+    if (!ext.Dind && !ext.Dbulk && hasPrimaryMaterialAssignment) {
+        // In MuMax3 engine semantics, omitted Dind and Dbulk default to 0 J/m^2.
+        store.setDmiSignConvention('mumax3-lifshitz');
+        f.D_ind.setSiValue(0);
+        f.D_bulk.setSiValue(0);
     }
     if (ext.alpha && Number.isFinite(ext.alpha.value) && ext.alpha.value >= 0) {
         f.alpha.setSiValue(ext.alpha.value);
         applied.push(`\u03b1=${formatScalarReadout(ext.alpha.value, 4)}`);
+    } else if (hasPrimaryMaterialAssignment) {
+        f.alpha.setSiValue(0);
     }
     if (ext.GammaLL && Number.isFinite(ext.GammaLL.value) && ext.GammaLL.value > 0) {
         const gVal = ext.GammaLL.value;
@@ -735,6 +784,9 @@ export function applyExtractedMx3ToStore(
             }
         }
         applied.push(`GammaLL=${formatScalarReadout(gVal, 4)} rad/(s\u00b7T)`);
+    } else if (hasPrimaryMaterialAssignment) {
+        // MuMax3 defaults omitted GammaLL to 1.7595e11 rad/(s*T) ('mumax3' mode).
+        store.gammaMode.value = 'mumax3';
     }
     if (ext.Temp && Number.isFinite(ext.Temp.value) && ext.Temp.value >= 0) {
         f.T.setSiValue(ext.Temp.value);
@@ -752,10 +804,16 @@ export function applyExtractedMx3ToStore(
         const bMag = Math.hypot(bx, by, bz);
         if (Number.isFinite(bMag)) {
             f.B_ext.setSiValue(bMag);
+            store.enableStaticBext.value = bMag > 0;
             if (bMag > 0) {
-                const thetaDeg = (Math.atan2(Math.hypot(bx, by), bz) * 180) / Math.PI;
+                const xyMag = Math.hypot(bx, by);
+                const thetaDeg = (Math.atan2(xyMag, bz) * 180) / Math.PI;
                 if (Number.isFinite(thetaDeg)) {
                     f.theta_B_deg.setSiValue(thetaDeg);
+                }
+                const phiDeg = xyMag > 0 ? (Math.atan2(by, bx) * 180) / Math.PI : 0;
+                if (Number.isFinite(phiDeg)) {
+                    f.phi_B_deg.setSiValue(phiDeg);
                 }
             }
         }
@@ -846,7 +904,22 @@ export function applyExtractedMx3ToStore(
 
     const hasInPlaneCurrent =
         ext.J !== undefined && (ext.J.value[0] !== 0 || ext.J.value[1] !== 0);
-    const isNativeSlonSot = !disableSlon && hasSlonIndicators;
+    const parsedLambda =
+        ext.Lambda !== undefined && Number.isFinite(ext.Lambda.value) && ext.Lambda.value > 0
+            ? ext.Lambda.value
+            : 1;
+    const fixedVec = ext.FixedLayer?.value;
+    const fixedNorm =
+        fixedVec !== undefined ? Math.hypot(fixedVec[0], fixedVec[1], fixedVec[2]) : 0;
+    const hasOutOfPlaneFixedLayer =
+        fixedVec !== undefined && fixedNorm > 0 && Math.abs(fixedVec[2]) / fixedNorm > 0.25;
+    // Distinguish perpendicular / asymmetric MTJ Slonczewski STT (Lambda != 1 or OOP FixedLayer)
+    // from Lambda = 1 in-plane-spin-Hall SOT mapping (`FixedLayer = vector(0, -1, 0)`, `Lambda = 1`).
+    const isNativeMtjSlon =
+        !disableSlon &&
+        hasSlonIndicators &&
+        (Math.abs(parsedLambda - 1) > 1e-6 || hasOutOfPlaneFixedLayer);
+    const isNativeSlonSot = !disableSlon && hasSlonIndicators && !isNativeMtjSlon;
     const isCustomFieldSot =
         ext.hasCustomFieldTerm &&
         (findCaseInsensitiveScalar(scalars, ['theta_SH', 'B_SOT_DL']) !== undefined ||
@@ -858,6 +931,31 @@ export function applyExtractedMx3ToStore(
         (ext.xi !== undefined ||
             disableSlon ||
             (!hasSlonIndicators && hasInPlaneCurrent && ext.Pol !== undefined));
+
+    if (isNativeMtjSlon) {
+        store.enableMtj.value = true;
+        store.mtjLambda.value = parsedLambda;
+        if (ext.EpsilonPrime && Number.isFinite(ext.EpsilonPrime.value)) {
+            store.mtjEpsilonPrime.value = ext.EpsilonPrime.value;
+        }
+        if (ext.FixedLayerPosition?.value === 'FIXEDLAYER_BOTTOM') {
+            store.mtjFixedLayerPos.value = 'BOTTOM';
+        } else if (ext.FixedLayerPosition?.value === 'FIXEDLAYER_TOP') {
+            store.mtjFixedLayerPos.value = 'TOP';
+        }
+        if (fixedVec !== undefined && fixedNorm > 0) {
+            store.mtjFixedLayerVec.value = [
+                fixedVec[0] / fixedNorm,
+                fixedVec[1] / fixedNorm,
+                fixedVec[2] / fixedNorm,
+            ];
+        }
+        if (!isCustomFieldSot) {
+            store.enableSot.value = false;
+        }
+    } else if (disableSlon) {
+        store.enableMtj.value = false;
+    }
 
     if (isSotActive) {
         store.enableSot.value = true;
@@ -881,10 +979,7 @@ export function applyExtractedMx3ToStore(
             ) {
                 // MuMax3 cuda/slonczewski2.cu: at m perp p, epsilon = Pol * Lambda^2 / (Lambda^2 + 1)
                 // (= Pol / 2 for Lambda = 1), while epsilonPrime is unscaled, so eta_FL = ((Lambda^2 + 1) / Lambda^2) * EpsilonPrime / Pol.
-                const lam =
-                    ext.Lambda && Number.isFinite(ext.Lambda.value) && ext.Lambda.value > 0
-                        ? ext.Lambda.value
-                        : 1;
+                const lam = parsedLambda;
                 const slonScale = (lam * lam + 1) / (lam * lam);
                 const etaRatio = (slonScale * ext.EpsilonPrime.value) / polVal;
                 if (Number.isFinite(etaRatio) && Math.abs(etaRatio) <= 10) {
@@ -892,7 +987,7 @@ export function applyExtractedMx3ToStore(
                 }
             }
         }
-        if ((isZhangLiActive || !isNativeSlonSot) && Math.abs(polVal) <= 1) {
+        if ((isNativeMtjSlon || isZhangLiActive || !isNativeSlonSot) && Math.abs(polVal) <= 1) {
             f.Pol.setSiValue(polVal);
         }
         applied.push(`Pol=${formatScalarReadout(polVal, 4)}`);
@@ -948,6 +1043,17 @@ export function applyExtractedMx3ToStore(
         f.PBC_y.setSiValue(ext.pbc.ry);
         f.PBC_z.setSiValue(ext.pbc.rz);
         applied.push(`PBC=(${ext.pbc.rx},${ext.pbc.ry},${ext.pbc.rz})`);
+    } else if (hasPrimaryMaterialAssignment && (ext.grid || ext.cellSize)) {
+        f.PBC_x.setSiValue(0);
+        f.PBC_y.setSiValue(0);
+        f.PBC_z.setSiValue(0);
+    }
+    if (ext.pbc || ext.grid || ext.cellSize) {
+        store.setDemagOverrideMode('auto');
+    }
+
+    if (applied.length > 0) {
+        store.clearPresetAttributionForCustomImport();
     }
 
     return Object.freeze(applied);
@@ -997,7 +1103,7 @@ export function recommendLabsForMx3Report(
             id: 'rec-fmr',
             tabId: 'dynamics-spintronics',
             subTabId: 'fmr-dynamics',
-            buttonLabel: biCopy('FMR & FFT Sampling Lab \u2192', '\u524d\u5f80\u94c1\u78c1\u5171\u632f\u4e0e FFT \u8bca\u65ad \u2192'),
+            buttonLabel: biCopy('FMR & FFT Diagnostics \u2192', '\u524d\u5f80\u94c1\u78c1\u5171\u632f\u4e0e FFT \u8bca\u65ad \u2192'),
             reason: biCopy(
                 `Detected ${ext.dynamicExcitation.kind} RF excitation on B_ext`,
                 `\u68c0\u6d4b\u5230 B_ext \u9ad8\u9891\u5c04\u9891 / ${ext.dynamicExcitation.kind} \u52a8\u6001\u6fc0\u53d1`,
@@ -1013,7 +1119,7 @@ export function recommendLabsForMx3Report(
             id: 'rec-thermal',
             tabId: 'mx3-thermal',
             subTabId: 'thermal',
-            buttonLabel: biCopy('Thermal Fluctuations Lab \u2192', '\u524d\u5f80\u70ed\u6da8\u843d\u4e0e\u6e29\u5ea6\u6807\u5ea6 \u2192'),
+            buttonLabel: biCopy('Thermal Fluctuations & Stability \u2192', '\u524d\u5f80\u70ed\u6da8\u843d\u4e0e\u6e29\u5ea6\u6807\u5ea6 \u2192'),
             reason: biCopy(
                 `Detected finite-temperature Langevin settings (Temp = ${ext.Temp ? formatScalarReadout(ext.Temp.value, 4) : '>0'} K)`,
                 `\u68c0\u6d4b\u5230\u6709\u9650\u6e29\u5ea6\u968f\u673a\u70ed\u6da8\u843d\u8bbe\u7f6e (Temp = ${ext.Temp ? formatScalarReadout(ext.Temp.value, 4) : '>0'} K)`,
@@ -1029,7 +1135,7 @@ export function recommendLabsForMx3Report(
             id: 'rec-skyrmion',
             tabId: 'plots-solvers',
             subTabId: 'skyrmion-solver',
-            buttonLabel: biCopy('Skyrmion & 2D L-TEM Lab \u2192', '\u524d\u5f80\u65af\u683c\u660e\u5b50\u4e0e L-TEM \u6c42\u89e3 \u2192'),
+            buttonLabel: biCopy('Skyrmion & 2D L-TEM Solver \u2192', '\u524d\u5f80\u65af\u683c\u660e\u5b50\u4e0e L-TEM \u6c42\u89e3 \u2192'),
             reason: biCopy(
                 'Detected chiral DMI (Dind / Dbulk): solve skyrmion E(R) or 2D L-TEM',
                 '\u68c0\u6d4b\u5230\u624b\u6027 DMI\uff1a\u53ef\u6c42\u89e3\u65af\u683c\u660e\u5b50 E(R) \u6216 L-TEM \u886c\u5ea6',
@@ -1092,6 +1198,12 @@ export function localizeMx3CodegenWarning(warningEn: string): BilingualCopy {
             'MuMax3 全局寄存器冲突：内置 Slonczewski 与 Zhang-Li 力矩共用 J 与 Pol 寄存器，建议禁用其中一项或通过 AddFieldTerm 解耦 SOT。',
         );
     }
+    if (w.includes('spin polarization should not be 0') || w.includes('pol == 0')) {
+        return biCopy(
+            warningEn,
+            'MuMax3 运行时断言保护：底层 engine/torque.go 在 J != 0 且 Pol == 0 时会触发致命断言退出 ("spin polarization should not be 0")；当前极化率为 0 时自旋力矩为零，导出脚本已自动将 J 置为 vector(0, 0, 0)。',
+        );
+    }
     if (w.includes('fixedlayer_bottom')) {
         return biCopy(
             warningEn,
@@ -1133,6 +1245,12 @@ export function buildExportBundleFromStore(store: CalculatorStore): CalculatorEx
     const fieldsObj: Partial<Record<CalculatorFieldKey, number | null>> = {};
     for (const k of Object.keys(store.fields) as CalculatorFieldKey[]) {
         fieldsObj[k] = store.fields[k].siValue.value;
+    }
+    if (store.gammaMode.value !== 'g-factor') {
+        const effG = resolveEffectiveGFactor({ mode: store.gammaMode.value });
+        if (effG.status === 'ok' && effG.value !== null) {
+            fieldsObj.g_factor = effG.value;
+        }
     }
     const assumed: string[] = [];
     if (

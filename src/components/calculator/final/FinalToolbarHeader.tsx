@@ -23,8 +23,8 @@ import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
 import { ChemUnit, MathSym } from './MathTokens.tsx';
 import { finalAsyncViews } from './asyncViewLoader.ts';
 import {
+    BTN_JUMP,
     BTN_SMALL,
-    BTN_SMALL_PRIMARY,
     FinalPill,
 } from './FinalPrimitives.tsx';
 import {
@@ -73,6 +73,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
     const isWide = store.wideView.value;
     const singlePresetId = store.singleSourcePresetId.value;
     const lastPreset = store.lastLoadedPreset.value;
+    const isDefaultBaseline = store.isDefaultBaseline.value;
 
     const presetBtnRef = useRef<HTMLButtonElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,14 +131,14 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
     const lexVal = statics?.l_ex.value ?? null;
 
     return (
-        <header class="space-y-2 min-w-0">
+        <header class="space-y-1.5 min-w-0">
             {/* Balanced Two-Row Utility Deck (Zero Horizontal Crowding at ~800px, Wide & 390px) */}
             <div
                 data-toolbar-utility-deck
                 class="border border-border rounded bg-background divide-y divide-border min-w-0"
             >
                 {/* Row 1: Literature Preset Source, Action-Clear .mx3 Import, Wide Toggle & Permalink */}
-                <div class="px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
+                <div class="px-2.5 py-1 flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-2 flex-wrap min-w-0">
                         <button
                             ref={presetBtnRef}
@@ -146,7 +147,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onPointerEnter={() => finalAsyncViews.warm('materials-modal')}
                             onFocus={() => finalAsyncViews.warm('materials-modal')}
                             onClick={() => onOpenMaterialsModal(presetBtnRef.current)}
-                            class="cf-btn inline-flex items-center gap-1.5 h-8 max-w-full border border-border rounded bg-background px-2.5 text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer min-w-0"
+                            class="cf-btn inline-flex items-center gap-1.5 h-7 max-w-full border border-border rounded bg-background px-2.5 text-foreground hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer min-w-0"
                         >
                             <span class="text-xs text-text-muted shrink-0">
                                 <Bi en="Preset:" zh="材料预设:" />
@@ -159,8 +160,10 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                                         en={`${lastPreset.formula} (Modified)`}
                                         zh={`${lastPreset.formula} (已修改)`}
                                     />
-                                ) : (
+                                ) : isDefaultBaseline ? (
                                     <Bi en="Pt/Co Default" zh="Pt/Co 默认基准" />
+                                ) : (
+                                    <Bi en="Custom Parameters" zh="自定义参数" />
                                 )}
                             </span>
                             <span class="text-xs text-accent font-medium shrink-0">
@@ -174,12 +177,12 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onClick={() => fileInputRef.current?.click()}
                             title={pickBilingual(
                                 biCopy(
-                                    'Click to browse for a local .mx3 script, or drag and drop a .mx3 file anywhere on this page',
-                                    '单击选择本地 .mx3 脚本，或直接将 .mx3 文件拖入本页任意区域',
+                                    'Click to browse for a local .mx3 script or .ovf/.omf magnetization file, or drag and drop anywhere on this page',
+                                    '单击选择本地 .mx3 脚本或 .ovf/.omf 磁化文件，或直接将文件拖入本页任意区域',
                                 ),
                                 locale,
                             )}
-                            class="cf-btn inline-flex items-center gap-1.5 h-8 rounded border border-dashed border-accent bg-surface px-2.5 text-foreground hover:bg-background hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer whitespace-nowrap"
+                            class="cf-btn inline-flex items-center gap-1.5 h-7 rounded border border-dashed border-accent bg-surface px-2.5 text-foreground hover:bg-background hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer whitespace-nowrap"
                         >
                             <svg
                                 aria-hidden="true"
@@ -196,13 +199,13 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                                 <path d="M8 10V2.5M8 2.5L5 5.5M8 2.5l3 3" />
                                 <path d="M2.5 10.5v2.25c0 .41.34.75.75.75h9.5c.41 0 .75-.34.75-.75V10.5" />
                             </svg>
-                            <Bi en="Click or Drop .mx3" zh="单击或拖入导入 .mx3" />
+                            <Bi en="Click or Drop .mx3 / .ovf" zh="单击或拖入导入 .mx3 / .ovf" />
                         </button>
                         <input
                             ref={fileInputRef}
                             type="file"
-                            accept=".mx3,.txt"
-                            aria-label="Import local MuMax3 .mx3 script"
+                            accept=".mx3,.txt,.ovf,.omf,.ohf,.oef"
+                            aria-label="Import local MuMax3 .mx3 script or .ovf magnetization file"
                             onChange={(e) => {
                                 const file = e.currentTarget.files?.[0];
                                 if (file) {
@@ -222,15 +225,15 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onClick={() => {
                                 store.wideView.value = !isWide;
                             }}
-                            class={`cf-btn inline-flex items-center justify-center h-8 rounded border px-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                            class={`cf-btn inline-flex items-center justify-center h-7 rounded border px-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
                                 isWide
                                     ? 'bg-accent text-background border-accent font-semibold'
                                     : 'bg-background text-foreground border-border hover:border-accent hover:text-accent'
                             }`}
                         >
                             <Bi
-                                en={isWide ? 'Wide: On' : 'Wide: Off'}
-                                zh={isWide ? '宽屏: 开' : '宽屏: 关'}
+                                en={isWide ? 'Wide Layout: On' : 'Wide Layout: Off'}
+                                zh={isWide ? '宽屏布局: 开' : '宽屏布局: 关'}
                             />
                         </button>
 
@@ -240,7 +243,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                             onClick={() => {
                                 void handleCopyLink();
                             }}
-                            class={`cf-btn inline-flex items-center justify-center h-8 rounded border px-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
+                            class={`cf-btn inline-flex items-center justify-center h-7 rounded border px-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-accent whitespace-nowrap ${
                                 linkCopied
                                     ? 'border-accent text-accent bg-background font-semibold'
                                     : 'border-border text-foreground bg-background hover:border-accent hover:text-accent'
@@ -256,11 +259,11 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                 </div>
 
                 {/* Row 2: Unit System & Basic Mode | Advanced Mode (Unmistakable Active Contrast) */}
-                <div class="px-3 py-1.5 bg-surface flex items-center justify-between gap-2 flex-wrap">
+                <div class="px-2.5 py-1 bg-surface flex items-center justify-between gap-2 flex-wrap">
                     <div
                         role="group"
                         aria-label="Unit system"
-                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
+                        class="inline-flex items-stretch h-[26px] border border-border rounded overflow-hidden bg-background"
                     >
                         <button
                             type="button"
@@ -293,7 +296,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                     <div
                         role="group"
                         aria-label="Complexity mode"
-                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
+                        class="inline-flex items-stretch h-[26px] border border-border rounded overflow-hidden bg-background"
                     >
                         <button
                             type="button"
@@ -345,12 +348,12 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
             <nav
                 data-workspace-nav
                 aria-label="Calculator workspaces"
-                class="cf-workspace-deck p-1.5 min-w-0"
+                class="cf-workspace-deck p-1 min-w-0"
             >
                 <div
                     role="tablist"
                     aria-label="Micromagnetic calculator tabs"
-                    class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 min-w-0"
+                    class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1 min-w-0"
                 >
                     {FINAL_TABS.map((tab, idx) => {
                         const isActive = activeTab === tab.id;
@@ -508,7 +511,7 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                                         }
                                     }}
                                     onClick={() => onSelectTab(rec.tabId, rec.subTabId)}
-                                    class={BTN_SMALL_PRIMARY}
+                                    class={BTN_JUMP}
                                 >
                                     <Bi text={rec.buttonLabel} />
                                 </button>
@@ -519,9 +522,9 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                                     data-action="jump-mx3-audit"
                                     onPointerEnter={() => finalAsyncViews.warm('mx3-thermal')}
                                     onClick={onJumpToMx3AuditLab}
-                                    class={BTN_SMALL}
+                                    class={BTN_JUMP}
                                 >
-                                    <Bi en=".mx3 Audit" zh="审计详情" />
+                                    <Bi en="View .mx3 Audit →" zh="查看 .mx3 审计 →" />
                                 </button>
                             ) : null}
                             <button
@@ -614,9 +617,9 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
                     <button
                         type="button"
                         onClick={() => onSelectTab('core-design')}
-                        class={BTN_SMALL}
+                        class={BTN_JUMP}
                     >
-                        <Bi en="Back to Core Design" zh="返回基础仿真设计" />
+                        <Bi en="← Back to Core Design" zh="← 返回基础仿真设计" />
                     </button>
                 </div>
             ) : null}

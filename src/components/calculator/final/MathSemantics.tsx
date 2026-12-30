@@ -763,8 +763,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '权衡界面 DMI（N\u00e9el 型，0\u00b0/180\u00b0）、体相 DMI 与偶极退磁磁通闭合（Bloch 型，\u00b190\u00b0）后的最优螺旋角。',
             ),
             convention: biCopy(
-                'Locked in pure N\u00e9el/Bloch mode; minimized analytically across [-\u03c0, +\u03c0] in free helicity mode.',
-                '在自由手性模式 (free) 下对界面/体相混合 DMI 解析求优，给出精确中间倾斜手性角。',
+                'Locked in pure N\u00e9el (0\u00b0/180\u00b0) or Bloch (\u00b190\u00b0) mode; minimized analytically across [\u2212180\u00b0, +180\u00b0] in free helicity mode.',
+                '在纯 N\u00e9el (0\u00b0/180\u00b0) 或 Bloch (\u00b190\u00b0) 模式下锁定；在自由手性模式下于 [\u2212180\u00b0, +180\u00b0] 解析求优中间倾斜手性角。',
             ),
         },
         f_OOP: {
@@ -1018,11 +1018,11 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             ),
             meaning: biCopy(
                 'Per-axis root-mean-square Brown white-noise fluctuating magnetic field per finite-difference cell and step.',
-                '每个有限差分网格在单步固定积分步长 \u0394t 内感受到的 Brown 热白噪声有效场单轴均方根幅值。',
+                '每个有限差分网格在单步积分时间步长 \u0394t 内感受到的 Brown 热白噪声有效场单轴均方根幅值。',
             ),
             convention: biCopy(
-                'Diverges as (V_cell \u0394t)^(-1/2); MuMax3 requires fixed FixDt > 0 and SetSolver(2) (Heun) whenever Temp > 0.',
-                '随网格体积与时间步长缩小按 (V_cell \u0394t)^(-1/2) 增大；MuMax3 有限温度模拟须固定 FixDt 并采用 SetSolver(2)。',
+                'Diverges as (V_cell \u0394t)^(-1/2); classic stochastic benchmarks use fixed FixDt > 0 with SetSolver(2) (Heun), while upstream MuMax3 engine/temperature.go also supports adaptive SetSolver(6) (RK56, Leliaert et al. 2017).',
+                '随网格体积与步长缩小按 (V_cell \u0394t)^(-1/2) 增大；经典随机基准采用固定步长 FixDt > 0 搭配 SetSolver(2)（Heun），而 MuMax3 原生亦支持自适应 SetSolver(6)（RK56，Leliaert 等 2017）。',
             ),
         },
         Delta_th: {
@@ -1349,7 +1349,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '单位体积内的自发饱和磁偶极矩，决定静磁退磁能 K_d 与塞曼耦合强度。',
             ),
             convention: biCopy(
-                'Strictly positive (> 0); maps to MuMax3 Msat in SI [A/m]. Use Param Converters when starting from emu/g or \u03bc_B/atom.',
+                'Strictly positive (> 0); maps to MuMax3 Msat in SI [A/m]. Use Parameter Converters when starting from emu/g or \u03bc_B/atom.',
                 '须严格大于 0；对应 MuMax3 中的 Msat [A/m]。若文献给出 emu/g 或 \u03bc_B/atom，可通过“参数换算与映射”工作区精确折算。',
             ),
         },
@@ -1406,8 +1406,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '反演破缺界面（C_nv 对称性）诱导的界面型 DMI 常数，稳定特定手性的 N\u00e9el 畴壁与斯格明子。',
             ),
             convention: biCopy(
-                'Under MuMax3 Lifshitz convention (Dind), D_ind > 0 favors left-handed cycloids (outward N\u00e9el wall for p = -1 core), opposite in sign to the BLS Damon-Eshbach convention.',
-                '在 MuMax3 标准 Lifshitz 约定 (Dind) 下，D_ind > 0 稳定左旋摆线（p = -1 负核向外 N\u00e9el 壁），与部分 BLS 文献符号相反（可在高级模式切换约定）。',
+                'In MuMax3 cuda/dmi.cu, Dind > 0 gives radial sign sgn(m_r) = -p \u00b7 sgn(Dind): outward N\u00e9el (\u03b3_h = 0) for p = -1 core and inward N\u00e9el (\u03b3_h = \u03c0) for p = +1 core (both left-handed cycloids, opposite to BLS sign).',
+                '在 MuMax3 内核 cuda/dmi.cu 中，Dind > 0 满足径向指向律 sgn(m_r) = -p \u00b7 sgn(Dind)：p = -1 负核为向外 N\u00e9el 壁 (\u03b3_h = 0)，p = +1 正核为向内 N\u00e9el 壁 (\u03b3_h = \u03c0)，均对应左旋摆线手性。',
             ),
         },
         in_D_bulk: {
@@ -2034,8 +2034,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '驱动随机热涨落有效场 B_therm 的热浴绝对温度（单位：开尔文 K）。',
             ),
             convention: biCopy(
-                'Non-negative (\u2265 0 K). Whenever Temp > 0 in MuMax3, you must set explicit FixDt > 0 and SetSolver(2) (Heun) and avoid double-counting T-softened constants.',
-                '非负开尔文温度 (\u2265 0 K)；MuMax3 开启 Temp > 0 时须配合固定步长 FixDt 与 SetSolver(2)，并避免与已按温度折减的材料参数重复计入热软化。',
+                'Non-negative (\u2265 0 K). At Temp > 0, classic benchmarks use FixDt > 0 + SetSolver(2) (Heun), while upstream MuMax3 also supports adaptive SetSolver(6) (RK56); SetSolver(1) (Euler) is invalid.',
+                '非负开尔文温度 (\u2265 0 K)；开启 Temp > 0 时经典固定步长基准采用 FixDt > 0 搭配 SetSolver(2)，自适应步长推荐 SetSolver(6)（RK56），禁止使用一阶 SetSolver(1)。',
             ),
         },
         in_dt: {
@@ -2048,12 +2048,12 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 </span>
             ),
             meaning: biCopy(
-                'Fixed stochastic Runge-Kutta / Heun integration time step required for white-noise Langevin variance scaling.',
-                '有限温度随机 Langevin 动力学积分所需的固定时间步长。',
+                'Reference or fixed integration time step governing per-step Brownian white-noise RMS amplitude.',
+                '评估单步随机热涨落均方根场幅值（或固定步长 Heun 积分）所用的时间步长。',
             ),
             convention: biCopy(
-                'Typically 5 to 50 fs (5\u00d710\u207b\u00b9\u2075 to 5\u00d710\u207b\u00b9\u2074 s); adaptive RK45 corrupts stochastic Wiener increments if FixDt is omitted.',
-                '通常取 5 至 50 fs（5e-15 至 5e-14 s）；若未指定正值 FixDt，自适应变步长将破坏随机热噪声的方差标度。',
+                'Typically 5 to 50 fs (5e-15 to 5e-14 s) for fixed-step SetSolver(2); in adaptive SetSolver(6) runs, MuMax3 engine/temperature.go rescales rejected steps by the square root of the step-size ratio.',
+                '固定步长 SetSolver(2) 常取 5 至 50 fs；在自适应 SetSolver(6) 模式下，MuMax3 内核 engine/temperature.go 对拒绝步按根号时间步长比自动重标度噪声。',
             ),
         },
         in_callen_m: {
@@ -2374,18 +2374,18 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
         in_a_lat: {
             equation: () => (
                 <span>
-                    <var class="cf-math-base">a</var> &gt; 0 [<ChemUnit unit="angstrom" />],{'  '}1{' '}
-                    <ChemUnit unit="angstrom" /> = 0.1 <ChemUnit unit="nm" /> = 10
+                    <MathSym symbol="a_0" /> &gt; 0 or <MathSym symbol="d_nn" /> &gt; 0 [
+                    <ChemUnit unit="angstrom" />],{'  '}1 <ChemUnit unit="angstrom" /> = 10
                     <sup>{'\u2212'}10</sup> <ChemUnit unit="m" />
                 </span>
             ),
             meaning: biCopy(
-                'In-plane crystallographic lattice constant (or nearest-neighbor bond distance when selected on honeycomb lattices).',
-                '晶体面内晶格常数 a（蜂窝晶格高级模式下可切换为最近邻原子键长定义）。',
+                'Characteristic crystal length entering continuum A_ex, D, K_u1, and M_s Taylor expansions (interpreted as Bravais lattice constant a_0 or nearest-neighbor bond distance d_nn per the length convention toggle).',
+                '进入连续介质 A_ex、D、K_u1 与 M_s 泰勒展开的晶体特征长度（依长度约定开关解释为晶格常数 a_0 或最近邻键长 d_nn）。',
             ),
             convention: biCopy(
-                'For 2D hexagonal vdW magnets (e.g., CrI3, Fe3GeTe2, Fe3GaTe2, a \u2248 3.99 to 4.05 \u00c5), verify lattice vs NN-bond length convention.',
-                '六方/蜂窝二维磁体中晶格常数 a 与最近邻键长相差 \u221a3 因子，转换 DFT 参数前请核对原文几何定义。',
+                'Honeycomb: a_0 = \u221a3 d_nn; BCC: a_0 = (2/\u221a3) d_nn; FCC: a_0 = \u221a2 d_nn; Simple Cubic, Square, Triangular, and HCP basal: a_0 = d_nn.',
+                '几何换算比：蜂窝晶格 a_0 = \u221a3 d_nn；体心立方 BCC a_0 = (2/\u221a3) d_nn；面心立方 FCC a_0 = \u221a2 d_nn；简立方、四方、三角与六方基面满足 a_0 = d_nn。',
             ),
         },
         in_t_z: {
@@ -2586,12 +2586,12 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 </span>
             ),
             meaning: biCopy(
-                'Selects between the infinite thin-film demagnetizing limit (N_z = 1, N_x = N_y = 0) and exact 3D Aharoni rectangular-prism factors from Lx, Ly, Lz.',
-                '切换无限大超薄膜退磁极限（N_z = 1, N_x = N_y = 0）与基于 Lx, Ly, Lz 精确积分的三维 Aharoni 矩形棱柱退磁因子。',
+                'Analytical macrospin demagnetization approximation used in K_eff, Delta_eff, and Kittel FMR (not a MuMax3 keyword; MuMax3 always solves full 3D FFT magnetostatics on Nx\u00b7dx \u00d7 Ny\u00b7dy \u00d7 Nz\u00b7dz with SetPBC image repeats).',
+                '用于解析计算 K_eff、Delta_eff 与 Kittel FMR 的宏观退磁近似模型（并非 MuMax3 脚本关键字；MuMax3 始终在有限网格盒与 SetPBC 周期镜像上求解完整三维 FFT 退磁场）。',
             ),
             convention: biCopy(
-                'Use Thin-Film for extended sheets where Lx, Ly \u226b t; switch to 3D Prism for patterned nanodots, nanowires, or thick pillars.',
-                '大面积连续薄膜或横向尺寸远大于厚度的剥离薄片取超薄膜模式；微纳图案化圆盘、条带或厚柱体请切换至三维棱柱模式。',
+                'Thin-Film corresponds to the infinite lateral limit (PBC_x, PBC_y \u226b 1 or Lx, Ly \u226b Lz so N_z \u2192 1); 3D Prism integrates Aharoni factors over finite Lx, Ly, Lz.',
+                '超薄膜极限对应大横向尺寸或开启面内周期边界 (PBC_x, PBC_y > 0) 时的 N_z = 1 近似；有限尺寸微纳圆盘、柱体或厚片请切换三维棱柱并与网格盒尺寸同步。',
             ),
         },
         in_dmi_convention: {
@@ -2641,7 +2641,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '指定用于 Kittel 铁磁共振、进动周期、随机热噪声场及导出脚本 GammaLL 的电子旋磁比标准。',
             ),
             convention: biCopy(
-                'MuMax3 built-in default is 1.7595\u00d710\u00b9\u00b9 rad/(s\u00b7T); CODATA free-electron is 1.76086\u00d710\u00b9\u00b9 rad/(s\u00b7T); Custom g computes g \u03bc_B / \u210f.',
+                'MuMax3 built-in default is 1.7595e11 rad/(s\u00b7T); CODATA free-electron is 1.76086e11 rad/(s\u00b7T); Custom g computes g \u03bc_B / \u210f.',
                 'MuMax3 默认值为 1.7595e11 rad/(s\u00b7T)，CODATA 自由电子值为 1.76086e11 rad/(s\u00b7T)，自定义 g 模式按实测朗德因子精确换算。',
             ),
         },
@@ -2679,24 +2679,24 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '在有限厚度斯格明子能量极小化过程中锁定或自由变分优化方位螺旋角 \u03b3_h。',
             ),
             convention: biCopy(
-                'N\u00e9el locks \u03b3_h \u2208 {0\u00b0, 180\u00b0}; Bloch locks \u03b3_h = \u00b190\u00b0 (required for pure dipolar D = 0 bubbles); Free \u03b3_h solves mixed D_ind + D_bulk canting.',
-                'N\u00e9el 模式锁定 0\u00b0/180\u00b0；Bloch 模式锁定 \u00b190\u00b0（纯偶极 D = 0 磁泡必选以消除体磁荷）；自由模式自动求优混合手性角。',
+                'N\u00e9el locks \u03b3_h \u2208 {0\u00b0, 180\u00b0}; Bloch locks \u03b3_h = \u00b190\u00b0 (required for pure dipolar D = 0 bubbles); Free \u03b3_h (\u2212180\u00b0..+180\u00b0) solves mixed D_ind + D_bulk canting.',
+                'N\u00e9el 模式锁定 0\u00b0/180\u00b0；Bloch 模式锁定 \u00b190\u00b0（纯偶极 D = 0 磁泡必选以消除体磁荷）；自由模式在 \u2212180\u00b0..+180\u00b0 内自动求优混合手性角。',
             ),
         },
         in_winding_order: {
             equation: () => (
                 <span>
                     {'\u0398'}(0) {'\u2212'} {'\u0398'}({'\u221e'}) = <var class="cf-math-base">k</var>
-                    {'\u03c0'} (Skyrmion family) or {'\u03c0'}/2 (Meron)
+                    {'\u00b7180\u00b0'} (Skyrmion family) or {'90\u00b0'} (Meron)
                 </span>
             ),
             meaning: biCopy(
-                'Controls radial polar rotation from core to boundary (k\u00b7\u03c0 multi-ring target/skyrmionium vs \u03c0/2 half-skyrmion meron) and SO(3) bimeron rotation.',
-                '设定由核心至远场的极角旋转阶数（k\u00b7\u03c0 斯格明子/斯格明子偶/靶状多环态，或 \u03c0/2 半整数麦纫）以及面内双麦纫 SO(3) 整体旋转。',
+                'Controls radial polar rotation from core to boundary (k\u00b7180\u00b0 multi-ring target/skyrmionium vs 90\u00b0 half-skyrmion meron) and SO(3) bimeron rotation.',
+                '设定由核心至远场的极角旋转阶数（k\u00b7180\u00b0 斯格明子/斯格明子偶/靶状多环态，或 90\u00b0 半整数麦纫）以及面内双麦纫 SO(3) 整体旋转。',
             ),
             convention: biCopy(
-                'k = 1 gives |Q| = |m|; k = 2 (2\u03c0 skyrmionium) gives net Q = 0; Meron gives |Q| = |m|/2 = 0.5; Bimeron preserves exact Q_BL under 90\u00b0 spin rotation.',
-                'k = 1 对应标准斯格明子，k = 2 对应净拓扑荷 Q = 0 的斯格明子偶，麦纫模式对应半整数拓扑荷 |Q| = 0.5，双麦纫保持 Q_BL 严格不变。',
+                'k = 1 (180\u00b0) gives |Q| = |m|; k = 2 (360\u00b0 skyrmionium) gives net Q = 0; k = 3 (540\u00b0 target skyrmion) gives |Q| = |m|; Meron (90\u00b0) gives |Q| = |m|/2 = 0.5; Bimeron preserves exact Q_BL under 90\u00b0 spin rotation.',
+                'k = 1 (180\u00b0) 对应标准斯格明子，k = 2 (360\u00b0) 对应净拓扑荷 Q = 0 的斯格明子偶，k = 3 (540\u00b0) 对应靶状多环态，麦纫模式 (90\u00b0) 对应半整数拓扑荷 |Q| = 0.5，双麦纫保持 Q_BL 严格不变。',
             ),
         },
         in_ltem_tilt: {
@@ -2761,21 +2761,45 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                     <sub>1/2</sub> = {'\u2212'}(1/2) {'\u2211'}
                     <sub>i{'\u2260'}j</sub> <MathSym symbol="J_ij" /> <MathSym symbol="S_i" />
                     {'\u00b7'}
-                    <MathSym symbol="S_j" /> vs <var class="cf-math-base">H</var>
-                    <sub>pair</sub> = {'\u2212'} {'\u2211'}
+                    <MathSym symbol="S_j" /> {'\u2261'} {'\u2212'} {'\u2211'}
                     <sub>{'\u27e8'}ij{'\u27e9'}</sub> <MathSym symbol="J_ij" />{' '}
                     <MathSym symbol="S_i" />
+                    {'\u00b7'}
+                    <MathSym symbol="S_j" />
+                    {'  vs  '}
+                    <var class="cf-math-base">H</var>
+                    <sub>2{'\u00d7'}</sub> = {'\u2212'} {'\u2211'}
+                    <sub>i{'\u2260'}j</sub> <MathSym symbol="J_ij" /> <MathSym symbol="S_i" />
                     {'\u00b7'}
                     <MathSym symbol="S_j" />
                 </span>
             ),
             meaning: biCopy(
-                'Selects 2D/3D Bravais crystal coordination geometry and reconciles factor-of-2 Heisenberg bond-summation conventions across DFT codes.',
-                '选择二维/三维晶格配位几何，并严格对齐不同第一性原理软件与自旋哈密顿量文献之间相差 2 倍的键求和约定。',
+                'Distinguishes single-bond summation (1/2 \u2211 J_ij, each undirected bond contributes -J_ij S_i \u00b7 S_j once) from ordered-pair double summation (\u2211 J_ij without 1/2, summing both (i, j) and (j, i) for -2 J_ij S_i \u00b7 S_j per bond).',
+                '区分海森堡哈密顿量的两类键求和约定：单计键约定（含 1/2 前置因子或仅对无向键对 \u27e8ij\u27e9 求和，每根键净贡献 -J_ij S_i \u00b7 S_j）与双计键有序对约定（不含 1/2 且同时对 (i, j) 与 (j, i) 求和，每根键净贡献 -2 J_ij S_i \u00b7 S_j）。',
             ),
             convention: biCopy(
-                '1/2 \u2211_{i\u2260j} counts each bond once effectively (standard VASP/TB2J convention); omitting 1/2 while summing over both (i,j) and (j,i) doubles continuum A_ex and D.',
-                '含 1/2 因子（或仅对唯一键对 <ij> 求和）为单计键标准约定；若无 1/2 因子且对有序对 (i,j) 与 (j,i) 双重求和，连续介质 A_ex 与 D 映射值将精确翻倍。',
+                'VAMPIRE, Spirit, and standard 4-state DFT fits use 1/2 \u2211 J_ij (E_FM - E_AFM = 2 J_ij per bond for |S_i| = 1); LKAG Green-function, UppASD, and some TB2J outputs omit 1/2, yielding strictly 2\u00d7 larger continuum A_ex and D for the same numerical J_ij and d_ij.',
+                'VAMPIRE、Spirit 及常规第一性原理四态法采用 1/2 \u2211 J_ij 单计键约定；格林函数 LKAG、UppASD 及部分 TB2J 输出省略 1/2 因子，在输入相同数值 J_ij 与 d_ij 时映射得到的连续介质 A_ex 与 D 精确为单计键约定的 2 倍。',
+            ),
+        },
+        in_atom_conv_double: {
+            equation: () => (
+                <span>
+                    <var class="cf-math-base">H</var>
+                    <sub>2{'\u00d7'}</sub> = {'\u2212'} {'\u2211'}
+                    <sub>i{'\u2260'}j</sub> <MathSym symbol="J_ij" /> <MathSym symbol="S_i" />
+                    {'\u00b7'}
+                    <MathSym symbol="S_j" /> (no 1/2 prefactor)
+                </span>
+            ),
+            meaning: biCopy(
+                'Ordered-pair double-counted Heisenberg Hamiltonian convention: summing over both (i, j) and (j, i) without a 1/2 prefactor gives -2 J_ij S_i \u00b7 S_j per undirected bond.',
+                '双计键有序对求和约定：哈密顿量不带 1/2 前置因子且同时对有序对 (i, j) 与 (j, i) 求和，每根无向化学键的净能量贡献为 -2 J_ij S_i \u00b7 S_j。',
+            ),
+            convention: biCopy(
+                'Used in Green-function LKAG / UppASD / some TB2J outputs. At equal numerical J_ij, continuum A_ex and D are strictly 2\u00d7 those of the 1/2 single-bond convention.',
+                '常见于格林函数 LKAG、UppASD 及部分 TB2J 输出格式；输入相同数值 J_ij 时，映射得到的连续介质 A_ex 与 D 精确为单计键约定的 2 倍。',
             ),
         },
         in_sq_source: {
@@ -2794,6 +2818,673 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             convention: biCopy(
                 'Unit-Cell mode converts \u03bc_B/atom or \u03bc_B/f.u. via V_uc; Mass-Density mode converts emu/g via \u03c1; Thin-Film mode normalizes total emu by A \u00b7 t.',
                 '晶胞模式结合 V_uc 换算微观玻尔磁子，质量密度模式结合 \u03c1 换算粉末/单晶 emu/g，薄膜体积模式按面积与有效厚度归一化总磁矩 emu。',
+            ),
+        },
+        in_phi_B_deg: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_ext" /> = <var class="cf-math-base">B</var> (sin{' '}
+                    <MathSym symbol="theta_B" /> cos <MathSym symbol="phi_B" />, sin{' '}
+                    <MathSym symbol="theta_B" /> sin <MathSym symbol="phi_B" />, cos{' '}
+                    <MathSym symbol="theta_B" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'In-plane azimuthal angle \u03c6_B measured counter-clockwise from the +x axis in the x-y sample plane.',
+                '外加偏置磁场面内分量在 x-y 平面内相对于 +x 轴逆时针测量的方位角 \u03c6_B。',
+            ),
+            convention: biCopy(
+                'Combined with polar angle \u03b8_B (from +z), unambiguously defines the full 3D vector B_ext = vector(Bx, By, Bz) in MuMax3 (\u03c6_B = 0\u00b0 lies in the x-z plane; \u03c6_B = 90\u00b0 lies in the y-z plane).',
+                '与极角 \u03b8_B 配合唯一确定 MuMax3 中的完整三维外场矢量（\u03c6_B = 0\u00b0 位于 x-z 平面，\u03c6_B = 90\u00b0 位于 y-z 平面）。',
+            ),
+        },
+        in_len_mode: {
+            equation: () => (
+                <span>
+                    Honeycomb: <MathSym symbol="a_0" /> = {'\u221a'}3 <MathSym symbol="d_nn" />;{' '}
+                    BCC: <MathSym symbol="a_0" /> = (2/{'\u221a'}3) <MathSym symbol="d_nn" />;{' '}
+                    FCC: <MathSym symbol="a_0" /> = {'\u221a'}2 <MathSym symbol="d_nn" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Specifies whether the entered crystal length represents the conventional Bravais unit-cell constant a_0 or the shortest magnetic atom-atom bond distance d_nn.',
+                '明确当前输入的晶体特征长度代表传统布拉维晶格常数 a_0 还是最近邻磁性原子间化学键长 d_nn。',
+            ),
+            convention: biCopy(
+                'Note that |D| / (2 A_ex) = |d_ij| / (J_ij d_nn) is invariant across all 2D and 3D lattices when a_0 and d_nn are distinguished properly.',
+                '正确区分晶格常数 a_0 与最近邻键长 d_nn 后，所有二维与三维晶格均严格满足螺旋波矢不变量 |D| / (2 A_ex) = |d_ij| / (J_ij d_nn)。',
+            ),
+        },
+        in_lattice_geom: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="A_ex" /> = <var class="cf-math-base">c</var>
+                    <sub>A</sub> <MathSym symbol="J_ij" /> / <var class="cf-math-base">L</var>
+                    <sub>eff</sub>,{'  '}
+                    <MathSym symbol="M_s" /> = <MathSym symbol="mu_s" /> /{' '}
+                    <MathSym symbol="V_site" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Selects the 2D layered or 3D Bravais magnetic sublattice coordination geometry determining nearest-neighbor bond vectors, coordination number z, and volume V_site per spin.',
+                '指定磁性亚晶格的二维层状或三维布拉维配位几何构型，决定最近邻键矢量排布、配位数 z 以及单自旋有效体积 V_site。',
+            ),
+            convention: biCopy(
+                '2D lattices (Honeycomb z = 3, Triangular z = 6, Square z = 4) normalize volume by effective monolayer spacing t_z; 3D cubic/close-packed lattices (SC z = 6, BCC z = 8, FCC z = 12, HCP z = 12 in Advanced Mode) derive V_site directly from a_0 (with optional c/2 override for non-ideal HCP).',
+                '二维层状晶格（蜂窝 z = 3、三角 z = 6、正方 z = 4）结合有效单层厚度 t_z 归一化体积；高级模式解锁的三维晶格（SC z = 6、BCC z = 8、FCC z = 12、六方 HCP z = 12）直接由晶胞常数 a_0 推算单格点体积（HCP 支持自定义非理想层间距 c/2）。',
+            ),
+        },
+        in_topo_state: {
+            equation: () => (
+                <span>
+                    {'\u03a6'}(<var class="cf-math-base">{'\u03c6'}</var>) ={' '}
+                    <var class="cf-math-base">m</var>
+                    <var class="cf-math-base">{'\u03c6'}</var> + <MathSym symbol="gamma_h" />,{'  '}
+                    <MathSym symbol="Q" /> = (1 / 4{'\u03c0'}) {'\u222b'} <var class="cf-math-base">m</var>{' '}
+                    {'\u00b7'} ({'\u2202'}
+                    <sub>x</sub>
+                    <var class="cf-math-base">m</var> {'\u00d7'} {'\u2202'}
+                    <sub>y</sub>
+                    <var class="cf-math-base">m</var>) d<var class="cf-math-base">x</var> d
+                    <var class="cf-math-base">y</var>
+                </span>
+            ),
+            meaning: biCopy(
+                'Selects an analytical 2D spin-texture reference morphology m(x, y) to benchmark discrete Berg-L\u00fcscher topological charge Q_BL and tilted Fresnel L-TEM phase contrast.',
+                '选择二维理想解析参考自旋织构形态 m(x, y)，用于检验有限网格下的离散 Berg-L\u00fcscher 拓扑荷 Q_BL 收敛性与倾角洛伦兹电镜散焦衬度特征。',
+            ),
+            convention: biCopy(
+                'Basic presets cover Uniform, 1D Bloch/N\u00e9el walls, Vortex (90\u00b0), and N\u00e9el/Bloch skyrmions (180\u00b0, |Q| = 1); Advanced Mode adds Type-II dipolar bubbles (m = 0, Q = 0), antiskyrmions (m = -1), skyrmionium (360\u00b0, Q = 0), target skyrmions (540\u00b0), merons (90\u00b0, |Q| = 1/2), and in-plane bimerons.',
+                '基础模式涵盖单畴、一维畴壁、磁涡旋 (90\u00b0) 及 N\u00e9el / Bloch 斯格明子 (180\u00b0, |Q| = 1)；高级模式扩展解锁 II 型偶极磁泡 (Q = 0)、反斯格明子 (m = -1)、斯格明子偶 (360\u00b0, Q = 0)、靶状多环斯格明子 (540\u00b0)、半整数麦纫 (90\u00b0, |Q| = 1/2) 与面内双麦纫。',
+            ),
+        },
+        in_torque_sot: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_DL" /> = ({'\u210f'} <MathSym symbol="theta_SH" />{' '}
+                    <MathSym symbol="J_c" />) / (2 <var class="cf-math-base">e</var>{' '}
+                    <MathSym symbol="M_s" /> <MathSym symbol="t_FM" />),{'  '}
+                    <MathSym symbol="B_FL" /> = <MathSym symbol="eta_FL" />{' '}
+                    <MathSym symbol="B_DL" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Enables interfacial Spin-Orbit Torque (SOT) generated by an in-plane charge current J_c flowing through an adjacent heavy-metal or low-symmetry SOC layer (e.g., Pt, Ta, W, WTe2).',
+                '启用面内电荷电流 J_c 流经邻近重金属或低对称强自旋轨道耦合层（如 Pt、Ta、W、WTe2）时在铁磁界面注入的自旋轨道力矩 (SOT)。',
+            ),
+            convention: biCopy(
+                'In MuMax3, standalone SOT maps to symmetric Slonczewski (Lambda = 1, FixedLayer = (0, -1, 0) for +x current); when combined with MTJ STT, Zhang-Li, or OT, codegen automatically switches SOT to a decoupled AddFieldTerm to avoid J/Pol register collisions.',
+                '单独开启时可映射为 MuMax3 对称 Slonczewski 模型 (Lambda = 1)；若同时开启 MTJ STT、Zhang-Li 或轨道力矩 OT，脚本生成器会自动将 SOT 切换为解耦的 AddFieldTerm 自定义有效场，彻底避免全局 J 与 Pol 寄存器冲突。',
+            ),
+        },
+        in_torque_mtj: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_DL_MTJ" />({'\u03b8'}) = <var class="cf-math-base">s</var>
+                    <sub>pos</sub> ({'\u210f'}/<var class="cf-math-base">e</var>)[
+                    <MathSym symbol="J_z" /> / (<MathSym symbol="M_s" /> <MathSym symbol="t_FM" />
+                    )] {'\u03b5'}({'\u03b8'})
+                </span>
+            ),
+            meaning: biCopy(
+                'Enables perpendicular or in-plane Magnetic Tunnel Junction (MTJ) Slonczewski Spin-Transfer Torque driven by vertical tunneling current J_z across an insulating barrier (e.g., CoFeB/MgO/CoFeB).',
+                '启用垂直隧穿电流 J_z 穿过绝缘势垒层（如 CoFeB/MgO/CoFeB 磁隧道结）时对自由层施加的非对称 Slonczewski 自旋转移力矩 (MTJ STT)。',
+            ),
+            convention: biCopy(
+                'Uses MuMax3 native Slonczewski registers (J = vector(0, 0, J_z), Pol, Lambda, EpsilonPrime, FixedLayer, FixedLayerPosition). Note that FIXEDLAYER_BOTTOM negates J_z internally in cuda/slonczewski2.cu.',
+                '直接对应 MuMax3 原生 Slonczewski 寄存器组（含非对称因子 Lambda 与次级类场项 EpsilonPrime）；注意底层 cuda/slonczewski2.cu 在 FIXEDLAYER_BOTTOM 构型下会自动对 J_z 取反。',
+            ),
+        },
+        in_torque_zl: {
+            equation: () => (
+                <span>
+                    {'\u03c4'}
+                    <sub>ZL</sub> = {'\u2212'}(<MathSym symbol="u_LLG" /> {'\u00b7'} {'\u2207'})
+                    <var class="cf-math-base">m</var> + <MathSym symbol="xi" />{' '}
+                    <var class="cf-math-base">m</var> {'\u00d7'} (<MathSym symbol="u_LLG" />{' '}
+                    {'\u00b7'} {'\u2207'})<var class="cf-math-base">m</var>
+                </span>
+            ),
+            meaning: biCopy(
+                'Enables bulk intralayer Zhang-Li Spin-Transfer Torque driven by spin-polarized conduction electrons flowing through spatial magnetization gradients (\u2207m) inside the ferromagnet itself.',
+                '启用自旋极化传导电子在铁磁体内部流经空间磁化梯度区（如磁畴壁与斯格明子 \u2207m）时产生的体相层内绝热与非绝热 Zhang-Li 自旋转移力矩。',
+            ),
+            convention: biCopy(
+                'Acts strictly where \u2207m \u2260 0 (zero torque on a uniform macrospin). Note that MuMax3 cuda/zhangli2.cu hardcodes g = 2 in u_mx3; when active g \u2260 2, scale Pol by (g / 2) to match physical u_LLG.',
+                '仅对非均匀磁织构 (\u2207m \u2260 0) 产生驱动力，对均匀单畴力矩为零；注意 MuMax3 内核 cuda/zhangli2.cu 在计算 u_mx3 时硬编码了 g = 2，当有效 g \u2260 2 时可按 (g / 2) 修正 Pol。',
+            ),
+        },
+        in_torque_ot: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="xi_OT" /> = <MathSym symbol="theta_OH" /> {'\u00b7'}{' '}
+                    <MathSym symbol="T_int" /> {'\u00b7'} <MathSym symbol="eta_LS" />,{'  '}
+                    <MathSym symbol="B_DL_OT" /> = ({'\u210f'} <MathSym symbol="xi_OT" />{' '}
+                    <MathSym symbol="J_c" />) / (2 <var class="cf-math-base">e</var>{' '}
+                    <MathSym symbol="M_s" /> <MathSym symbol="t_FM" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'Enables the phenomenological Orbital Torque (OT) channel modeling transverse orbital angular-momentum generation (theta_OH) in light metals/oxides, interfacial transmission (T_int), and ferromagnet L-S conversion (eta_LS).',
+                '启用实验性唯象轨道力矩 (OT) 通道，刻画轻金属或氧化物轨道源层横向轨道霍尔流产生 (theta_OH)、异质界面透射 (T_int) 与铁磁层内轨道-自旋转换 (eta_LS) 的级联效应。',
+            ),
+            convention: biCopy(
+                'Exported via RemoveCustomFields() + AddFieldTerm(Cross(m, ConstVector(...))) for damping-like B_DL_OT while folding uniform field-like B_FL_OT once into static B_ext so effective fields are never double-counted.',
+                '导出脚本通过 RemoveCustomFields() 与单树 AddFieldTerm 注入类阻尼场 B_DL_OT，并将空间均匀的类场分量 B_FL_OT 一次性折入静态外场 B_ext，严格避免有效场双重计入。',
+            ),
+        },
+        in_theta_OH: {
+            equation: () => (
+                <span>
+                    <var class="cf-math-base">J</var>
+                    <sub>L</sub> = ({'\u210f'} / 2<var class="cf-math-base">e</var>){' '}
+                    <MathSym symbol="theta_OH" /> <MathSym symbol="J_c" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless bulk orbital Hall efficiency (ratio of transverse orbital angular-momentum current to longitudinal charge current J_c in light/3d metals such as Cr, Ti, V, CuOx, Ru).',
+                '非磁性轨道源层（如 Cr、Ti、V、CuOx、Ru 等轻金属）将纵向电荷电流密度 J_c 转换为横向轨道流密度时的无量纲轨道霍尔效率。',
+            ),
+            convention: biCopy(
+                'Unlike spin Hall angle \u03b8_SH, bulk orbital Hall conductivity arises directly from crystal-field momentum-space texture even without heavy-element atomic SOC.',
+                '不同于依赖强原子自旋轨道耦合的自旋霍尔角 \u03b8_SH，体相轨道霍尔效应源于能带轨道织构，在轻金属中亦可呈现巨正值效率。',
+            ),
+        },
+        in_T_int: {
+            equation: () => (
+                <span>
+                    0 {'\u2264'} <MathSym symbol="T_int" /> {'\u2264'} 1,{'  '}
+                    <MathSym symbol="xi_OT" /> = <MathSym symbol="theta_OH" />{' '}
+                    <MathSym symbol="T_int" /> <MathSym symbol="eta_LS" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless interfacial orbital transparency governing how efficiently transverse orbital current crosses the nonmagnet/ferromagnet interface without orbital quenching.',
+                '横向轨道角动量流穿过非磁层/铁磁层异质界面而不发生晶体场弛豫淬灭的无量纲界面轨道透射系数。',
+            ),
+            convention: biCopy(
+                'Sensitive to interface lattice matching and hybridization; bounded in [0, 1] (set T_int = 1 when absorbed into effective conversion \u03b7_LS).',
+                '对界面外延匹配度与杂化态高度敏感，取值区间为 [0, 1]（若文献已将其并入有效转换率，可置为 1）。',
+            ),
+        },
+        in_eta_LS: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="xi_OT" /> = <MathSym symbol="theta_OH" />{' '}
+                    <MathSym symbol="T_int" /> <MathSym symbol="eta_LS" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Ferromagnet spin-orbit correlation conversion factor translating injected orbital angular momentum L into spin torque acting on local magnetization m.',
+                '铁磁层（或超薄重金属插层）利用自旋轨道关联 ⟨L\u00b7S⟩ 将注入的轨道角动量转化为作用在局域磁矩上有效自旋力矩的转换系数。',
+            ),
+            convention: biCopy(
+                'Depends strongly on the ferromagnet choice (e.g., Ni exhibits much stronger positive \u03b7_LS than Fe or Co, explaining FM-dependent OT sign and magnitude).',
+                '显著依赖于铁磁层元素种类（例如 Ni 的轨道-自旋转换系数显著高于 Co 与 Fe，这是区分轨道力矩 OT 与传统 SOT 的核心实验判据）。',
+            ),
+        },
+        xi_OT: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="xi_OT" /> = <MathSym symbol="theta_OH" /> {'\u00b7'}{' '}
+                    <MathSym symbol="T_int" /> {'\u00b7'} <MathSym symbol="eta_LS" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Net effective damping-like orbital torque efficiency combining orbital generation, interface transmission, and orbital-to-spin conversion.',
+                '综合轨道流产生、界面透射与铁磁层内轨道-自旋转换三步物理过程后的净有效轨道力矩效率。',
+            ),
+            convention: biCopy(
+                'Adds algebraically to companion spin Hall angle \u03b8_SH (\u03be_DL,tot = \u03b8_SH + \u03be_OT), allowing giant torque enhancement or sign reversal across FM thicknesses.',
+                '与伴随的自旋霍尔角 \u03b8_SH 代数叠加，可解释轨道-自旋协同增强或随铁磁层成分变化的力矩符号反转。',
+            ),
+        },
+        B_DL_OT: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_DL_OT" /> = ({'\u210f'} <MathSym symbol="xi_OT" />{' '}
+                    <MathSym symbol="J_c" />) / (2 <var class="cf-math-base">e</var>{' '}
+                    <MathSym symbol="M_s" /> <MathSym symbol="t_FM" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'Damping-like effective magnetic field generated by interfacial orbital torque acting as B_DL_OT (m \u00d7 p).',
+                '轨道力矩在铁磁层内产生的类阻尼 (Damping-Like) 等效有效磁场幅值。',
+            ),
+            convention: biCopy(
+                'Call RemoveCustomFields() first (AddFieldTerm is append-only in MuMax3) and inject B_DL_OT via a single tree AddFieldTerm(Cross(m, ConstVector(...))).',
+                '由于 MuMax3 中 AddFieldTerm 为仅追加列表，脚本须先调用 RemoveCustomFields()，再通过单树 Cross(m, ConstVector(...)) 注入类阻尼场。',
+            ),
+        },
+        B_FL_OT: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_FL_OT" /> = <MathSym symbol="eta_FL_OT" />{' '}
+                    <MathSym symbol="B_DL_OT" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Spatially uniform field-like orbital effective magnetic field acting parallel to orbital polarization axis p.',
+                '沿轨道极化方向 p 作用的空间均匀轨道力矩类场 (Field-Like) 等效有效磁场分量。',
+            ),
+            convention: biCopy(
+                'Fold uniform B_FL_OT once into static B_ext rather than adding a second B_OT_FL := Mul(..., p_OT) custom term, avoiding 2\u00d7 double-counting and extra RK custom-field evaluations.',
+                '空间均匀的 B_FL_OT 应一次性折入静态外场 B_ext，切勿在 AddFieldTerm 中重复构造 B_OT_FL := Mul(..., p_OT)，以杜绝有效场双重计入与冗余内核开销。',
+            ),
+        },
+        theta_SkH_SOT: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="theta_SkH_SOT" /> = atan2({'\u2212'}4{'\u03c0'}
+                    <MathSym symbol="Q" />, <MathSym symbol="alpha" /> <MathSym symbol="D_xx" />),{'  '}
+                    |<MathSym symbol="v_SOT" />| = <MathSym symbol="gamma_LL" /> |
+                    <MathSym symbol="B_DL" />| <MathSym symbol="I_SOT" /> / {'\u221a'}[(4{'\u03c0'}
+                    <MathSym symbol="Q" />)<sup>2</sup> + (<MathSym symbol="alpha" />
+                    <MathSym symbol="D_xx" />)<sup>2</sup>]
+                </span>
+            ),
+            meaning: biCopy(
+                'Transverse Magnus deflection angle (referenced to the SOT driving force direction F_SOT) and steady-state speed of a rigid skyrmion driven by interfacial damping-like SOT.',
+                '刚性孤立斯格明子在界面类阻尼自旋轨道力矩 (SOT) 驱动下，相对于 SOT 驱动力 F_SOT 方向的横向马格努斯偏转角（斯格明子霍尔角）与稳态漂移速率。',
+            ),
+            convention: biCopy(
+                'Evaluated from +(G z) \u00d7 v + \u03b1 D_xx v = F_SOT (G = 4\u03c0Q; Q = p for m = +1). Angle \u03b8_SkH is referenced to F_SOT: for pure N\u00e9el helicity (\u03b3_h = 0\u00b0 or 180\u00b0 under y-polarized spin Hall injection) F_SOT aligns with the charge-current axis, whereas mixed or Bloch helicity rotates F_SOT in-plane by \u03b3_h. Reversing core polarity p flips Q and reverses the Hall deflection sign.',
+                '由刚性 Thiele 平衡方程 +(G z) \u00d7 v + \u03b1 D_xx v = F_SOT（G = 4\u03c0Q，m = +1 时 Q = p）求得。注意 \u03b8_SkH 以驱动力 F_SOT 方向为极角基准：纯 N\u00e9el 手性（\u03b3_h = 0\u00b0 或 180\u00b0，常规面内自旋霍尔注入）下 F_SOT 与纵向电流方向一致，而在混合手性或纯 Bloch 态下驱动力方向本身随螺旋角旋转 \u03b3_h；反转核心极性 p 将直接反转横向偏转方向。',
+            ),
+        },
+        theta_SkH_STT: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="theta_SkH_STT" /> = atan2[4{'\u03c0'}
+                    <MathSym symbol="Q" />(<MathSym symbol="alpha" /> {'\u2212'}{' '}
+                    <MathSym symbol="xi" />)<MathSym symbol="D_xx" />, (4{'\u03c0'}
+                    <MathSym symbol="Q" />)<sup>2</sup> + <MathSym symbol="alpha" />
+                    <MathSym symbol="xi" />
+                    <MathSym symbol="D_xx" />
+                    <sup>2</sup>]
+                </span>
+            ),
+            meaning: biCopy(
+                'Skyrmion Hall deflection angle relative to bulk carrier spin-drift velocity u_LLG under intralayer Zhang-Li spin-transfer torque.',
+                '体相层内 Zhang-Li 自旋转移力矩驱动下，斯格明子稳态运动方向相对于自旋漂移速度 u_LLG 的斯格明子霍尔偏转角。',
+            ),
+            convention: biCopy(
+                'Vanishes identically (\u03b8_SkH = 0\u00b0, v = u_LLG) at the Galilean-invariant compensation point \u03be = \u03b1, and inverts transverse sign between \u03be < \u03b1 and \u03be > \u03b1.',
+                '在伽利略不变性补偿点 \u03be = \u03b1 处严格归零（\u03b8_SkH = 0\u00b0，斯格明子无横向偏转并以速率 u_LLG 沿电流共线运动），在 \u03be < \u03b1 与 \u03be > \u03b1 两侧偏转方向相反。',
+            ),
+        },
+        D_xx_Thiele: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="D_xx" /> = {'\u03c0'} {'\u222b'}
+                    <sub>0</sub>
+                    <sup>{'\u221e'}</sup> [<var class="cf-math-base">r</var>({'\u2202'}
+                    <sub>r</sub>
+                    {'\u0398'})<sup>2</sup> + sin<sup>2</sup>
+                    {'\u0398'} / <var class="cf-math-base">r</var>] d<var class="cf-math-base">r</var>,{'  '}
+                    <var class="cf-math-base">G</var> = 4{'\u03c0'}
+                    <MathSym symbol="Q" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless isotropic Thiele dissipation tensor component integrated directly over the solved 360\u00b0 variational skyrmion profile \u0398(r).',
+                '直接对当前求得的 360\u00b0 变分斯格明子径向剖面 \u0398(r) 进行高斯数值积分得到的无量纲各向同性 Thiele 耗散张量分量。',
+            ),
+            convention: biCopy(
+                'Satisfies the Belavin-Polyakov bound D_xx \u2265 4\u03c0 \u2248 12.57 and scales as ~4\u03c0 R_Sk / w for large bubble skyrmions. Rigid-profile Thiele approximation neglects high-current breathing/elliptical deformation.',
+                '严格满足拓扑下界 D_xx \u2265 4\u03c0 \u2248 12.57，大半径磁泡极限下近似正比于 4\u03c0 R_Sk / w；刚性 Thiele 近似适用于中低驱动电流线性区，不计大电流呼吸形变。',
+            ),
+        },
+        in_mtj_lambda: {
+            equation: () => (
+                <span>
+                    {'\u03b5'}({'\u03b8'}) = <MathSym symbol="Pol" /> <MathSym symbol="Lambda" />
+                    <sup>2</sup> / [(<MathSym symbol="Lambda" />
+                    <sup>2</sup> + 1) + (<MathSym symbol="Lambda" />
+                    <sup>2</sup> {'\u2212'} 1) cos {'\u03b8'}]
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless Slonczewski angular asymmetry parameter governing magnetoresistive torque enhancement between parallel (P) and antiparallel (AP) MTJ states.',
+                '垂直磁隧道结 (MTJ) 中表征平行态 (P) 与反平行态 (AP) 自旋转移力矩角度非对称性的无量纲 Slonczewski 非对称因子 \u039b。',
+            ),
+            convention: biCopy(
+                'Matches MuMax3 cuda/slonczewski2.cu: \u039b = 1 recovers symmetric torque (\u03b5 = P / 2), while \u039b > 1 boosts AP-to-P torque efficiency by \u03b5(180\u00b0) / \u03b5(0\u00b0) = \u039b\u00b2.',
+                '严格对齐 MuMax3 内核 cuda/slonczewski2.cu：\u039b = 1 退化为角度对称力矩，\u039b > 1 时反平行态力矩效率较平行态增强 \u039b\u00b2 倍（使 AP\u2192P 临界翻转电流降低 \u039b\u00b2 倍）。',
+            ),
+        },
+        in_mtj_eps_prime: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_FL" /> = <var class="cf-math-base">{'\u03b2'}</var>{' '}
+                    <MathSym symbol="eps_prime" />,{'  '}
+                    <var class="cf-math-base">{'\u03b2'}</var> = ({'\u210f'}/<var class="cf-math-base">e</var>){' '}
+                    <MathSym symbol="J_z" /> / (<MathSym symbol="M_s" /> <MathSym symbol="t_FM" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless secondary Slonczewski field-like torque parameter \u03b5\u2032 acting like an effective field along the pinned reference layer.',
+                '磁隧道结中沿固定参考层极化方向作用的次级类场 (Field-Like) Slonczewski 无量纲力矩系数 \u03b5\u2032。',
+            ),
+            convention: biCopy(
+                'Maps directly to MuMax3 EpsilonPrime; typically small (|\u03b5\u2032| \u2264 0.05 to 0.15) in MgO-barrier CoFeB MTJs compared with damping-like \u03b5(\u03b8).',
+                '直接对应 MuMax3 全局参数 EpsilonPrime；在 CoFeB/MgO 磁隧道结中通常显著小于主类阻尼项（典型幅值约 0.02 至 0.15）。',
+            ),
+        },
+        B_DL_MTJ: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_DL_MTJ" />(90{'\u00b0'}) = <var class="cf-math-base">s</var>
+                    <sub>pos</sub> ({'\u210f'}/<var class="cf-math-base">e</var>)[
+                    <MathSym symbol="J_z" /> / (<MathSym symbol="M_s" /> <MathSym symbol="t_FM" />
+                    )][<MathSym symbol="Pol" /> <MathSym symbol="Lambda" />
+                    <sup>2</sup> / (<MathSym symbol="Lambda" />
+                    <sup>2</sup> + 1)]
+                </span>
+            ),
+            meaning: biCopy(
+                'Perpendicular MTJ Slonczewski damping-like effective field evaluated at orthogonal magnetization (\u03b8 = 90\u00b0), with P (\u03b8 = 0\u00b0) and AP (\u03b8 = 180\u00b0) limits differing by \u039b\u00b2.',
+                '垂直电流通过磁隧道结时自由层在正交角 (\u03b8 = 90\u00b0) 处承受的类阻尼有效场（平行态 0\u00b0 与反平行态 180\u00b0 极限相差 \u039b\u00b2 倍）。',
+            ),
+            convention: biCopy(
+                'In MuMax3 cuda/slonczewski2.cu, FIXEDLAYER_TOP uses s_pos = +1 while FIXEDLAYER_BOTTOM negates J_z (s_pos = -1). Separate from interfacial SOT (\u039b = 1) and bulk Zhang-Li STT.',
+                '在 MuMax3 内核中 FIXEDLAYER_TOP 取正号而 FIXEDLAYER_BOTTOM 自动翻转电流符号；物理构型为隧穿垂直电流，切勿与面内电流 SOT 或体相 Zhang-Li 混用。',
+            ),
+        },
+        dt_CFL: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="dt_CFL" /> = 2{'\u221a'}(1 + <MathSym symbol="alpha" />
+                    <sup>2</sup>) / (<MathSym symbol="gamma_LL" /> <MathSym symbol="B_ex,max" />),{'  '}
+                    <MathSym symbol="B_ex,max" /> = (2<MathSym symbol="A_ex" /> /{' '}
+                    <MathSym symbol="M_s" />) {'\u2211'}
+                    <sub>
+                        <var class="cf-math-base">N</var>
+                        <sub>i</sub>&gt;1
+                    </sub>{' '}
+                    4/<span class="cf-math-roman">d</span>
+                    <var class="cf-math-base">x</var>
+                    <sub>i</sub>
+                    <sup>2</sup>
+                </span>
+            ),
+            meaning: biCopy(
+                'Explicit time-integration stability ceiling set by the highest-frequency Nyquist checkerboard exchange spin-wave mode across active mesh axes (N_i > 1).',
+                '由活跃差分网格轴（N_i > 1）上布里渊区边界最高频棋盘格交换自旋波模式决定的显式时间积分稳定性上限 \u0394t_CFL。',
+            ),
+            convention: biCopy(
+                'Zero-T adaptive RK45 (FixDt = 0) controls step size automatically (shrinking \u221d dx\u00b2 on fine grids), whereas fixed-step thermal Heun SetSolver(2) MUST keep FixDt \u2264 0.5 dt_CFL; in ultra-low-damping magnets (alpha \u2264 0.01, e.g., YIG or clean Permalloy), weak phase dissipation requires an even more conservative FixDt (\u2264 0.1 to 0.2 dt_CFL).',
+                '零温默认自适应 RK45 无需手设步长（但加密网格会使自适应步长按 dx\u00b2 急剧缩短）；开启定步长随机热涨落 Heun SetSolver(2) 时通常须满足 FixDt \u2264 0.5 \u0394t_CFL，而在极低阻尼体系（alpha \u2264 0.01，如 YIG 或低阻尼坡莫合金）中二阶显式格式数值耗散极弱，须取更保守的 FixDt（建议 \u2264 0.1 至 0.2 \u0394t_CFL）以防高频相位失稳。',
+            ),
+        },
+        Delta_stability: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="Delta_stab" /> = <MathSym symbol="E_b" /> / (
+                    <MathSym symbol="k_B" /> <MathSym symbol="T" />) = <MathSym symbol="K_eff" />{' '}
+                    <var class="cf-math-base">V</var> / (<MathSym symbol="k_B" />{' '}
+                    <MathSym symbol="T" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'Dimensionless single-domain macrospin thermal stability factor measuring uniaxial reversal barrier E_b = K_eff V in units of thermal energy k_B T.',
+                '衡量单畴一致转动磁各向异性能垒 E_b = K_eff V 相对于热涨落能量 k_B T 比值的无量纲单畴热稳定因子 \u0394。',
+            ),
+            convention: biCopy(
+                'Non-volatile 10-year MRAM retention requires \u0394 \u2265 40 to 60 (\u0394 \u2248 40.4 for single-device 10 yr at \u03c4_0 = 1 ns; \u2265 60 for gigabit arrays). Larger pillars reverse via domain-wall nucleation below K_eff V.',
+                '非易失性自旋存储 10 年数据保持判据通常要求 \u0394 \u2265 40 至 60（单器件 \u03c4_0 = 1 ns 对应约 40.4，大容量阵列需 \u2265 60）；若柱径远超交换长度，实际翻转受磁畴成核控制而低于宏观单畴上限。',
+            ),
+        },
+        tau_Arrhenius: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="tau_ret" /> = <MathSym symbol="tau_0" /> exp(
+                    <MathSym symbol="Delta_stab" />),{'  '}log<sub>10</sub>(
+                    <MathSym symbol="tau_ret" />) = log<sub>10</sub>(<MathSym symbol="tau_0" />) +{' '}
+                    <MathSym symbol="Delta_stab" /> / ln(10)
+                </span>
+            ),
+            meaning: biCopy(
+                'Mean N\u00e9el-Arrhenius thermally activated retention lifetime before spontaneous stochastic magnetization reversal over barrier \u0394.',
+                '在热涨落随机激发下，单畴磁矩自发跨越各向异性能垒发生热退磁翻转的平均 N\u00e9el-Arrhenius 保持寿命。',
+            ),
+            convention: biCopy(
+                'Uses attempt time \u03c4_0 (typically 0.1 to 1 ns, default 1 ns). Because exp(\u0394) varies exponentially, shifting \u0394 from 25 (~72 s) to 45 (~1,100 yr) spans 9 orders of magnitude.',
+                '尝试时间 \u03c4_0 典型取值为 0.1 至 1 ns（默认 1 ns）；由于寿命随 \u0394 呈指数暴涨，\u0394 由 25（约 72 秒超顺磁阻塞极限）增至 45（逾千年）跨越 9 个数量级。',
+            ),
+        },
+        ovf_fmt_ovf2_bin: {
+            equation: () => (
+                <span>
+                    <code class="cf-code cf-inline-code">OVF 2.0</code> +{' '}
+                    <code class="cf-code cf-inline-code">Binary 4</code> (&lt;f4, magic{' '}
+                    <code class="cf-code cf-inline-code">1234567.0</code>)
+                </span>
+            ),
+            meaning: biCopy(
+                'MuMax3 native OOMMF Vector Field 2.0 little-endian IEEE-754 float32 binary format supporting arbitrary valuedim (1 scalar or 3 vector).',
+                'MuMax3 默认原生的 OOMMF 2.0 小端 32 位浮点二进制格式，同时支持三维矢量场（valuedim = 3）与一维标量场（valuedim = 1）。',
+            ),
+            convention: biCopy(
+                'Recommended primary archive format: compact (12 B/cell for vectors), exact float32 bit fidelity with GPU memory, and directly readable by mumax3-convert, Python discretisedfield, and PyLorentz.',
+                '推荐首选归档格式：体积紧凑（每矢量格点仅 12 字节），与 GPU 显存 float32 逐比特无损一致，可直接被 mumax3-convert、Python 后处理脚本与 PyLorentz 读取。',
+            ),
+        },
+        ovf_fmt_ovf1_bin: {
+            equation: () => (
+                <span>
+                    <code class="cf-code cf-inline-code">OVF 1.0</code> +{' '}
+                    <code class="cf-code cf-inline-code">Binary 4</code> (&gt;f4, big-endian 3D vector)
+                </span>
+            ),
+            meaning: biCopy(
+                'Legacy OOMMF 1.0 big-endian float32 binary vector format (strictly 3-component vector fields, valuedim = 3).',
+                '传统 OOMMF 1.0 大端字节序 32 位浮点二进制格式（仅限三维三矢量场 valuedim = 3）。',
+            ),
+            convention: biCopy(
+                'Use only when feeding legacy OOMMF / mmDisp / older micromagnetic pipelines that expect big-endian OVF 1.0 headers.',
+                '专用于兼容要求大端字节序 OVF 1.0 头结构的旧版 OOMMF 工具链或早期第三方磁学可视化程序。',
+            ),
+        },
+        ovf_fmt_ovf2_txt: {
+            equation: () => (
+                <span>
+                    <code class="cf-code cf-inline-code">OVF 2.0</code> +{' '}
+                    <code class="cf-code cf-inline-code">Text</code> (UTF-8 ASCII whitespace-delimited)
+                </span>
+            ),
+            meaning: biCopy(
+                'Human-readable ASCII text OVF 2.0 format writing one tuple (mx my mz) per line in x-fastest, y-middle, z-slowest order.',
+                '人类可读的纯文本 ASCII OVF 2.0 格式，按 x 最快、y 次之、z 最慢的顺序每行输出一组格点分量。',
+            ),
+            convention: biCopy(
+                'Convenient for small-grid inspection or quick MATLAB/Origin/awk parsing, ~3\u00d7 larger than OVF2_BINARY (capped at 1M cells in-browser to prevent memory bloat).',
+                '便于小规模网格直接肉眼检视或用简易脚本快速读取；文件体积约为二进制格式的 3 倍（浏览器端限制 100 万格点以内以防内存膨胀）。',
+            ),
+        },
+        ovf_fmt_vtk: {
+            equation: () => (
+                <span>
+                    Legacy VTK <code class="cf-code cf-inline-code">DATASET STRUCTURED_POINTS</code>{' '}
+                    (.vtk)
+                </span>
+            ),
+            meaning: biCopy(
+                'Classic ASCII VTK 3.0 Structured Points dataset carrying physical origin, cell spacing (dx, dy, dz), and cell/point vector or scalar attributes.',
+                '经典 VTK 3.0 结构化规则网格格式 (.vtk)，完整携带物理坐标原点、网格步长 (dx, dy, dz) 及三维矢量或标量场数据。',
+            ),
+            convention: biCopy(
+                'Opens directly in ParaView, Mayavi, and VisIt for 3D Glyph arrows, StreamTracer field lines, Clip/Slice planes, and isosurfaces.',
+                '可直接拖入 ParaView、Mayavi 或 VisIt 进行三维自旋箭头 Glyph、磁力线追踪、任意平面切片与等值面渲染。',
+            ),
+        },
+        ovf_fmt_vti: {
+            equation: () => (
+                <span>
+                    Modern VTK XML <code class="cf-code cf-inline-code">ImageData</code> (.vti)
+                </span>
+            ),
+            meaning: biCopy(
+                'Modern XML-structured VTK ImageData format (.vti) storing cell-centered CellData vectors/scalars on a rectilinear finite-difference grid.',
+                '现代 XML 结构化 VTK ImageData 格式 (.vti)，以有限差分格点中心 CellData 形式精确存储三维磁化场。',
+            ),
+            convention: biCopy(
+                'Preferred modern ParaView format: preserves exact MuMax3 cell-centered voxel boundaries without half-cell corner shift artifacts.',
+                '现代 ParaView 推荐格式：严格采用格点中心体素 (CellData) 拓扑，避免节点型数据在边界处产生半个网格的几何偏移。',
+            ),
+        },
+        ovf_size: {
+            equation: () => (
+                <span>
+                    <code class="cf-code cf-inline-code">OVF2_BINARY</code> {'\u2248'} 644 B + 12{' '}
+                    <MathSym symbol="Nx" />
+                    <MathSym symbol="Ny" />
+                    <MathSym symbol="Nz" /> B;{'  '}
+                    <code class="cf-code cf-inline-code">OVF2_TEXT</code> {'\u2248'} 3{'\u00d7'} binary
+                </span>
+            ),
+            meaning: biCopy(
+                'Exact single-frame disk footprint of a 3-component magnetization snapshot m(x, y, z) saved by MuMax3 Save(m) or AutoSave(m, dt).',
+                'MuMax3 单次保存三维三矢量磁化场快照 m(x, y, z) 所需的单帧磁盘文件体积估算。',
+            ),
+            convention: biCopy(
+                'OVF2_BINARY stores 3 little-endian float32 values (12 B/cell + 4 B 1234567.0 magic float); OVF1_BINARY uses big-endian float32; OVF2_TEXT writes ASCII decimals (~36 B/cell).',
+                'OVF2_BINARY 采用小端 32 位浮点（每格点 12 字节加 4 字节字节序魔数），体积仅为文本格式 OVF2_TEXT 的约三分之一，适合大规模时间序列。',
+            ),
+        },
+        chart_domain_wall: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="m_z" />(<var class="cf-math-base">x</var>) = tanh(
+                    <var class="cf-math-base">x</var> / <MathSym symbol="Delta_eff" />),{'  '}
+                    <MathSym symbol="m_ip" />(<var class="cf-math-base">x</var>) = sech(
+                    <var class="cf-math-base">x</var> / <MathSym symbol="Delta_eff" />)
+                </span>
+            ),
+            meaning: biCopy(
+                'Idealized 1D flat-wall Walker mesh-discretization check m(x): plots an infinitely straight 180\u00b0 domain wall overlaid with cell centers spaced by dx, ignoring finite film thickness, 2D skyrmion curvature, nonlocal dipolar fields, and bias B_z.',
+                '理想一维平直磁畴壁网格离散化检验图 m(x)：展示无限长平直 180\u00b0 Walker 畴壁解析剖面与横向步长 dx 的网格采样点，不计有限薄膜厚度非局域偶极核、二维圆形曲率及偏置场 B_z（与斯格明子变分径向解 m(r) 定位完全不同）。',
+            ),
+            convention: biCopy(
+                'How to read: ensure at least 4 to 6 discrete square markers span the central wall (-\u03c0 \u0394_eff / 2 to +\u03c0 \u0394_eff / 2) to prevent artificial lattice pinning. To inspect an actual 2D circular soliton under finite t and B_z, see Skyrmion Radial Profile m(r).',
+                '读图要点：中心过渡区内至少应落入 4 至 6 个方形离散网格点以避免数值晶格钉扎；若需考察有限厚度 t 与外场 B_z 下真实圆形孤子的平衡半径与手性分量，请对照斯格明子径向剖面图 m(r)。',
+            ),
+        },
+        chart_kittel_fmr: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="f_OOP" /> = (<MathSym symbol="gamma_LL" /> / 2{'\u03c0'}) (
+                    <MathSym symbol="B_ext" /> + <MathSym symbol="B_Keff" />),{'  '}
+                    <MathSym symbol="f_IP" /> = (<MathSym symbol="gamma_LL" /> / 2{'\u03c0'}){' '}
+                    {'\u221a'}[<MathSym symbol="B_ext" />(<MathSym symbol="B_ext" /> {'\u2212'}{' '}
+                    <MathSym symbol="B_Keff" />)]
+                </span>
+            ),
+            meaning: biCopy(
+                'Uniform macrospin Kittel ferromagnetic resonance frequency dispersion versus static bias field B_ext for out-of-plane (OOP) and in-plane (IP) saturation.',
+                '面外 (OOP) 与面内 (IP) 饱和构型下均匀进动 Kittel 铁磁共振频率随静态外场 B_ext 的色散演化曲线。',
+            ),
+            convention: biCopy(
+                'Reading guide: the V-shaped zero-frequency cusp marks the hard-axis saturation field |B_Keff|; below saturation the macrospin cants into multi-domain or unsaturated states.',
+                '读图指南：频率软化归零的拐点精确对应难轴各向异性饱和场 |B_Keff|；低于该阈值时样品处于未饱和倾角态或多畴态。',
+            ),
+        },
+        chart_stoner_wohlfarth: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="B_sw" />(<MathSym symbol="theta_B" />) = |
+                    <MathSym symbol="B_Keff" />| (sin<sup>2/3</sup>
+                    <MathSym symbol="theta_B" /> + cos<sup>2/3</sup>
+                    <MathSym symbol="theta_B" />)<sup>{'\u2212'}3/2</sup>
+                </span>
+            ),
+            meaning: biCopy(
+                'Coherent single-domain Stoner-Wohlfarth irreversible switching field as a function of external field polar angle \u03b8_B.',
+                '理想单畴一致转动模型下的不可逆翻转临界场 B_sw 随外场极角 \u03b8_B 的角度依赖关系。',
+            ),
+            convention: biCopy(
+                'Reading guide: minimum occurs at \u03b8_B = 45\u00b0 (B_sw = 0.5 |B_Keff|); experimental coercivity rising with tilt (Kondorsky 1/cos \u03b8_B law) signals domain-wall depinning instead of coherent rotation.',
+                '读图指南：一致转动翻转场在 45\u00b0 处降至极小值 0.5 |B_Keff|；若实验矫顽力随倾角反而按 1/cos \u03b8_B 增大（Kondorsky 律），则表明受畴壁脱钉主导。',
+            ),
+        },
+        chart_callen_callen: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="callen_m" /> = [1 {'\u2212'} (<MathSym symbol="T" /> /{' '}
+                    <MathSym symbol="T_C" />)<sup>3/2</sup>]<sup>0.365</sup>,{'  '}
+                    <MathSym symbol="A_ex(T)" /> {'\u221d'} <MathSym symbol="callen_m" />
+                    <sup>2</sup>,{'  '}
+                    <MathSym symbol="K_u1(T)" /> {'\u221d'} <MathSym symbol="callen_m" />
+                    <sup>3</sup>
+                </span>
+            ),
+            meaning: biCopy(
+                'Monotonic thermal decay of normalized K_u1(T)/K_0, A_ex(T)/A_0, and M_s(T)/M_0 across [0, 1] plotted against increasing reduced temperature T / T_C from 0 (0 K, left) to 1 (Curie point T_C, right).',
+                '归一化单轴各向异性 K_u1(T)/K_0、交换刚度 A_ex(T)/A_0 与饱和磁化 M_s(T)/M_0 在 [0, 1] 满量程纵轴上随约化温度 T / T_C 由 0（左端 0 K）升温至 1（右端居里点 T_C）的单调热衰减曲线。',
+            ),
+            convention: biCopy(
+                'Uses m(T/T_C) = [1 - (T/T_C)^(3/2)]^0.365. Because K_u1 ~ m^3 decays faster than A_ex ~ m^2, K_d ~ m^2, and D ~ m^2, chiral stability ratio \u03ba(T) = |D(T)| / D_c(T) rises upon heating (crossing \u03ba = 1 at the diamond marker and diverging near spin reorientation K_eff \u2192 0); \u03ba(T) is omitted from the y-axis so the [0, 1] curves stay uncompressed.',
+                '采用兼顾低温 Bloch T^(3/2) 律与居里点附近三维海森堡临界指数 (\u03b2 \u2248 0.365) 的桥接式。由于 K_u1 ~ m^3 热软化快于 A_ex ~ m^2、退磁 K_d ~ m^2 及 D ~ m^2，手性稳定参数 \u03ba(T) = |D(T)| / D_c(T) 随升温单调上扬（在菱形标记点穿越 \u03ba = 1，并在自旋重取向 K_eff \u2192 0 附近发散），故不在同一纵轴混绘 \u03ba(T) 以免压缩 [0, 1] 归一化曲线。',
+            ),
+        },
+        chart_sw_astroid: {
+            equation: () => (
+                <span>
+                    (<var class="cf-math-base">B</var>
+                    <sub>x</sub> / |<MathSym symbol="B_Keff" />|)<sup>2/3</sup> + (
+                    <var class="cf-math-base">B</var>
+                    <sub>z</sub> / |<MathSym symbol="B_Keff" />|)<sup>2/3</sup> = 1
+                </span>
+            ),
+            meaning: biCopy(
+                '2D Stoner-Wohlfarth critical astroid separating bistable hysteresis states (inside) from uniquely saturated states (outside) in normalized field space.',
+                '归一化二维外场平面内区分双稳态磁滞区（星形线内部）与唯一单稳饱和区（星形线外部）的临界分界线。',
+            ),
+            convention: biCopy(
+                'Reading guide: drawing a tangent from any external field point (B_x, B_z) to the astroid determines the coherent equilibrium magnetization angle.',
+                '读图指南：从平面任意外场工作点向星形线作切线即可几何确定一致转动平衡磁化方向，穿越星形线外边界时发生突发翻转跳变。',
+            ),
+        },
+        chart_skyrmion_energy: {
+            equation: () => (
+                <span>
+                    {'\u0394'}
+                    <MathSym symbol="E_tot" />(<var class="cf-math-base">R</var>) ={' '}
+                    <var class="cf-math-base">E</var>
+                    <sub>ex</sub> + <var class="cf-math-base">E</var>
+                    <sub>anis</sub> + <var class="cf-math-base">E</var>
+                    <sub>DMI</sub> + <var class="cf-math-base">E</var>
+                    <sub>Z</sub> + <var class="cf-math-base">E</var>
+                    <sub>dip,Bessel</sub>
+                </span>
+            ),
+            meaning: biCopy(
+                'Total finite-thickness skyrmion energy relative to the uniform ferromagnetic state as a function of variational radius R.',
+                '计入精确 Bessel 非局域偶极退磁核后，有限厚度孤立斯格明子相对于均匀铁磁态的总能量随半径 R 的变分势景曲线。',
+            ),
+            convention: biCopy(
+                'Reading guide: circle markers denote local energy minima R_Sk (\u0394E < 0 thermodynamically favored; \u0394E > 0 metastable); diamond saddle markers measure radial collapse and expansion barriers (aim for \u2265 40 k_B T for room-temperature stability).',
+                '读图指南：圆点标注局域平衡态半径 R_Sk（总能量小于 0 为基态优先生长，大于 0 为亚稳态）；菱形鞍点与极小值之差给出径向坍缩能垒（室温长寿命保持通常需高于 40 k_B T）。',
+            ),
+        },
+        chart_skyrmion_radial: {
+            equation: () => (
+                <span>
+                    <MathSym symbol="m_z" />(<var class="cf-math-base">r</var>) = cos {'\u0398'}(
+                    <var class="cf-math-base">r</var>) = {'\u2212'}
+                    <var class="cf-math-base">p</var> cos <var class="cf-math-base">{'\u03b8'}</var>
+                    <sub>0</sub>(<var class="cf-math-base">r</var>),{'  '}
+                    <MathSym symbol="m_r" /> = sin {'\u0398'} cos <MathSym symbol="gamma_h" />,{'  '}
+                    <MathSym symbol="m_phi" /> = sin {'\u0398'} sin <MathSym symbol="gamma_h" />
+                </span>
+            ),
+            meaning: biCopy(
+                'Solved finite-thickness 2D circular soliton radial cross-section m(r) from core center r = 0 to far-field background (incorporating thickness t, nonlocal Bessel magnetostatics, 1/r curvature, DMI, and B_z, unlike the 1D flat-wall Walker check m(x)).',
+                '计入有限薄膜厚度 t、非局域偶极场、二维 1/r 曲率、DMI 与偏置场 B_z 后求得的孤立斯格明子真实径向剖面 m(r)（从核心中心 r = 0 到远场铁磁背景，区别于忽略厚度与曲率的一维平直畴壁网格检验图 m(x)）。',
+            ),
+            convention: biCopy(
+                'How to read: (1) m_z(r) flips from core p at r = 0 to background -p, with its zero-crossing m_z(R_Sk) = 0 defining skyrmion radius R_Sk; (2) radial m_r(r) peaks for N\u00e9el walls (\u03b3_h = 0\u00b0/180\u00b0), tangential m_\u03c6(r) peaks for Bloch walls (\u03b3_h = \u00b190\u00b0), and both appear for mixed helicity.',
+                '读图要点：(1) 面外分量 m_z(r) 由中心极性 p 翻转至远场 -p，其过零点 m_z = 0 严格定义斯格明子半径 R_Sk；(2) 面内径向分量 m_r(r) 显著代表 N\u00e9el 型（向外为正、向内为负），切向分量 m_\u03c6(r) 显著代表涡旋状 Bloch 型，两者共存则为混合螺旋手性态。',
             ),
         },
     });

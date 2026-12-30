@@ -14,22 +14,21 @@
 
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { Bi, biCopy } from '../../../utils/calculator/bi.ts';
+import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import {
     runAtomisticToContinuumAsync,
-    runUnitCellMagnetizationAsync,
 } from '../../../utils/calculator/lazyEngines.ts';
+import { localeSignal } from '../../../utils/calculator/runtime.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type { BilingualCopy } from '../../../utils/calculator/types.ts';
-import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
 import type {
     AtomisticConvention,
     AtomisticOutput,
-    HoneycombLengthMode,
+    LatticeLengthMode,
     LatticeType,
-    QuantityResult,
 } from '../../../utils/micromag/types.ts';
 import {
+    BTN_JUMP,
     BTN_PRIMARY,
     BTN_SECONDARY,
     BTN_SMALL,
@@ -38,10 +37,11 @@ import {
     StandaloneInfoPopover,
 } from './FinalPrimitives.tsx';
 import { ChemUnit, MathSym, type DerivedInfoId } from './MathTokens.tsx';
-import type {
-    FinalDisclosureMode,
-    ParamConverterFocusRequest,
-    ParamConverterFocusTarget,
+import {
+    formatScalarReadout,
+    type FinalDisclosureMode,
+    type ParamConverterFocusRequest,
+    type ParamConverterFocusTarget,
 } from './finalTypes.ts';
 
 export interface SubLabMultiscaleProps {
@@ -52,16 +52,78 @@ export interface SubLabMultiscaleProps {
     readonly focusRequest?: ParamConverterFocusRequest | null;
 }
 
+const BASIC_LATTICES: ReadonlyArray<LatticeType> = Object.freeze([
+    'honeycomb',
+    'triangular',
+    'square',
+    'cubic',
+]);
+
+const ADVANCED_EXTRA_LATTICES: ReadonlyArray<LatticeType> = Object.freeze([
+    'bcc',
+    'fcc',
+    'hexagonal',
+]);
+
+const ALL_LATTICES: ReadonlyArray<LatticeType> = Object.freeze([
+    ...BASIC_LATTICES,
+    ...ADVANCED_EXTRA_LATTICES,
+]);
+
 const LATTICE_LABEL: Readonly<Record<LatticeType, BilingualCopy>> = Object.freeze({
-    honeycomb: biCopy('Honeycomb (2D)', '蜂窝晶格'),
-    triangular: biCopy('Triangular (2D)', '三角晶格'),
-    square: biCopy('Square (2D)', '四方晶格'),
-    cubic: biCopy('Simple Cubic (3D)', '简单立方'),
+    honeycomb: biCopy('Honeycomb (2D)', '蜂窝晶格 (2D)'),
+    triangular: biCopy('Triangular (2D)', '三角晶格 (2D)'),
+    square: biCopy('Square (2D)', '正方晶格 (2D)'),
+    cubic: biCopy('Simple Cubic (3D)', '简单立方 SC (3D)'),
+    bcc: biCopy('BCC (3D)', '体心立方 BCC (3D)'),
+    fcc: biCopy('FCC (3D)', '面心立方 FCC (3D)'),
+    hexagonal: biCopy('Hexagonal / HCP (3D)', '六方密排 / 层状六方 HCP (3D)'),
 });
+
+function isCubic3DLattice(lat: LatticeType): boolean {
+    return lat === 'cubic' || lat === 'bcc' || lat === 'fcc';
+}
+
+/**
+ * Isolates optional 3D HCP `c/2` override draft (`''` = ideal close-packed `t_z = sqrt(2/3) * a_0`)
+ * from 2D layered `t_z` draft (`'8.15'` Å) so switching between 2D vdW lattices and 3D HCP never
+ * cross-contaminates `c/a` or breaks 2D evaluation upon switching back.
+ */
+export function resolveActiveMultiscaleTzDraft(
+    lattice: LatticeType,
+    tz2dAngDraft: string,
+    hcpHalfCAngDraft: string,
+): {
+    readonly activeDraft: string;
+    readonly requiresExplicitTz: boolean;
+    readonly explicitTzMeters: number | undefined;
+    readonly tzValid: boolean;
+} {
+    if (isCubic3DLattice(lattice)) {
+        return {
+            activeDraft: '',
+            requiresExplicitTz: false,
+            explicitTzMeters: undefined,
+            tzValid: true,
+        };
+    }
+    const isHcp = lattice === 'hexagonal';
+    const activeDraft = isHcp ? hcpHalfCAngDraft : tz2dAngDraft;
+    const trimmed = activeDraft.trim();
+    const parsedAng = trimmed === '' ? NaN : parseFiniteDraft(trimmed, NaN);
+    const requiresExplicitTz = !isHcp;
+    const tzValid = requiresExplicitTz ? parsedAng > 0 : trimmed === '' || parsedAng > 0;
+    const explicitTzMeters = parsedAng > 0 ? parsedAng * ANGSTROM_TO_M : undefined;
+    return {
+        activeDraft,
+        requiresExplicitTz,
+        explicitTzMeters,
+        tzValid,
+    };
+}
 
 const MEV_TO_J = 1.602176634e-22;
 const ANGSTROM_TO_M = 1e-10;
-const ANGSTROM3_TO_M3 = 1e-30;
 
 function parseFiniteDraft(raw: string, fallback: number): number {
     const n = Number(raw.trim());
@@ -76,6 +138,7 @@ function MultiscaleScalarInput(props: {
     readonly labelZh: string;
     readonly unit?: string;
     readonly value: string;
+    readonly placeholder?: string;
     readonly highlighted?: boolean;
     readonly onInput: (val: string) => void;
 }): JSX.Element {
@@ -108,6 +171,7 @@ function MultiscaleScalarInput(props: {
                 type="text"
                 inputMode="decimal"
                 value={props.value}
+                placeholder={props.placeholder}
                 onInput={(e) => props.onInput((e.currentTarget as HTMLInputElement).value)}
                 class="cf-input w-full min-w-0 border border-border rounded bg-background px-2.5 py-1 text-foreground focus:border-accent focus:outline-none"
             />
@@ -122,23 +186,25 @@ const TARGET_TO_INPUT_ID: Readonly<Partial<Record<ParamConverterFocusTarget, str
         'lattice-dind': 'cf-at-d',
         'lattice-dbulk': 'cf-at-d',
         'lattice-ku1': 'cf-at-ku',
-        'lattice-ms': 'cf-uc-mu',
+        'lattice-ms': 'cf-at-mus',
     });
 
 export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
     const { store, disclosureMode, onReturnToCore, onSwitchToSquidMs, focusRequest } = props;
     const isAdvanced = disclosureMode === 'advanced';
+    const locale = localeSignal.value;
     const f = store.fields;
 
     const [lattice, setLattice] = useState<LatticeType>('honeycomb');
     const [convention, setConvention] = useState<AtomisticConvention>('half-sum');
-    const [honeycombMode, setHoneycombMode] = useState<HoneycombLengthMode>('lattice');
+    const [lengthMode, setLengthMode] = useState<LatticeLengthMode>('lattice');
     const [jMevDraft, setJMevDraft] = useState('15.0');
     const [dMevDraft, setDMevDraft] = useState('0.8');
     const [kuMevDraft, setKuMevDraft] = useState('0.35');
     const [muSBohrDraft, setMuSBohrDraft] = useState('2.0');
     const [aAngDraft, setAAngDraft] = useState('4.02');
-    const [tzAngDraft, setTzAngDraft] = useState('8.15');
+    const [tz2dAngDraft, setTz2dAngDraft] = useState('8.15');
+    const [hcpHalfCAngDraft, setHcpHalfCAngDraft] = useState('');
     const [dmiTarget, setDmiTarget] = useState<'D_ind' | 'D_bulk'>(() => {
         if (focusRequest?.target === 'lattice-dbulk') return 'D_bulk';
         if (focusRequest?.target === 'lattice-dind') return 'D_ind';
@@ -147,12 +213,6 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
         return db !== null && db !== 0 && (di === null || di === 0) ? 'D_bulk' : 'D_ind';
     });
     const [appliedAtomTarget, setAppliedAtomTarget] = useState<'D_ind' | 'D_bulk' | null>(null);
-
-    const [zFuDraft, setZFuDraft] = useState('2');
-    const [muFuDraft, setMuFuDraft] = useState('4.8');
-    const [vUcA3Draft, setVUcA3Draft] = useState('238.5');
-    const [ucMsResult, setUcMsResult] = useState<QuantityResult | null>(null);
-    const [appliedUcSi, setAppliedUcSi] = useState<string | null>(null);
 
     const [atomOut, setAtomOut] = useState<AtomisticOutput | null>(null);
     const [activeHighlightTarget, setActiveHighlightTarget] =
@@ -184,25 +244,33 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
     useEffect(() => {
         let cancelled = false;
         setAppliedAtomTarget(null);
-        setAppliedUcSi(null);
         const jMev = parseFiniteDraft(jMevDraft, NaN);
         const dMev = parseFiniteDraft(dMevDraft, 0);
         const kuMev = parseFiniteDraft(kuMevDraft, 0);
         const muS = parseFiniteDraft(muSBohrDraft, NaN);
         const aAng = parseFiniteDraft(aAngDraft, NaN);
-        const tzAng = parseFiniteDraft(tzAngDraft, NaN);
+        const tzState = resolveActiveMultiscaleTzDraft(lattice, tz2dAngDraft, hcpHalfCAngDraft);
 
-        if (Number.isFinite(jMev) && Number.isFinite(muS) && muS >= 0 && aAng > 0) {
+        if (
+            Number.isFinite(jMev) &&
+            Number.isFinite(muS) &&
+            muS >= 0 &&
+            aAng > 0 &&
+            tzState.tzValid
+        ) {
             void runAtomisticToContinuumAsync({
                 lattice,
                 convention,
+                lengthMode,
                 J_J: jMev * MEV_TO_J,
                 d_J: dMev * MEV_TO_J,
                 k_u_J: kuMev * MEV_TO_J,
                 mu_s_bohr: muS,
                 a: aAng * ANGSTROM_TO_M,
-                ...(lattice !== 'cubic' && tzAng > 0 ? { t_z: tzAng * ANGSTROM_TO_M } : {}),
-                ...(lattice === 'honeycomb' ? { honeycombLengthMode: honeycombMode } : {}),
+                ...(tzState.explicitTzMeters !== undefined
+                    ? { t_z: tzState.explicitTzMeters }
+                    : {}),
+                ...(lattice === 'honeycomb' ? { honeycombLengthMode: lengthMode } : {}),
             })
                 .then((res) => {
                     if (!cancelled) setAtomOut(res);
@@ -212,39 +280,20 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
             setAtomOut(null);
         }
 
-        const zFu = parseFiniteDraft(zFuDraft, 0);
-        const muFu = parseFiniteDraft(muFuDraft, -1);
-        const vUcA3 = parseFiniteDraft(vUcA3Draft, 0);
-        if (zFu > 0 && muFu >= 0 && vUcA3 > 0) {
-            void runUnitCellMagnetizationAsync({
-                Z_fu: zFu,
-                mu_fu: muFu,
-                V_uc: vUcA3 * ANGSTROM3_TO_M3,
-            })
-                .then((res) => {
-                    if (!cancelled) setUcMsResult(res);
-                })
-                .catch(() => {});
-        } else {
-            setUcMsResult(null);
-        }
-
         return () => {
             cancelled = true;
         };
     }, [
         lattice,
         convention,
-        honeycombMode,
+        lengthMode,
         jMevDraft,
         dMevDraft,
         kuMevDraft,
         muSBohrDraft,
         aAngDraft,
-        tzAngDraft,
-        zFuDraft,
-        muFuDraft,
-        vUcA3Draft,
+        tz2dAngDraft,
+        hcpHalfCAngDraft,
     ]);
 
     const applyMappedAtomisticToStore = (): boolean => {
@@ -260,15 +309,13 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
         }
         if (atomOut.D.status === 'ok' && atomOut.D.value !== null) {
             if (dmiTarget === 'D_bulk') {
+                store.setActiveDmiSymmetry('bulk');
                 f.D_bulk.setSiValue(atomOut.D.value, { displaySignificantDigits: 5 });
-                if (atomOut.D.value !== 0 && (f.D_ind.siValue.value ?? 0) !== 0) {
-                    f.D_ind.setSiValue(0);
-                }
+                f.D_ind.setSiValue(0);
             } else {
+                store.setActiveDmiSymmetry('interfacial');
                 f.D_ind.setSiValue(atomOut.D.value, { displaySignificantDigits: 5 });
-                if (atomOut.D.value !== 0 && (f.D_bulk.siValue.value ?? 0) !== 0) {
-                    f.D_bulk.setSiValue(0);
-                }
+                f.D_bulk.setSiValue(0);
             }
             wrote = true;
         }
@@ -286,13 +333,11 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
         return wrote;
     };
 
-    const applyUnitCellMsToStore = (): boolean => {
-        const val = ucMsResult?.status === 'ok' ? ucMsResult.value : null;
-        if (val === null || !Number.isFinite(val) || val <= 0) return false;
-        f.M_s.setSiValue(val, { displaySignificantDigits: 5 });
-        setAppliedUcSi(`${formatSiScientificNumber(val, 5)} A/m`);
-        return true;
-    };
+    const visibleLattices: ReadonlyArray<LatticeType> = isAdvanced
+        ? ALL_LATTICES
+        : BASIC_LATTICES.includes(lattice)
+          ? BASIC_LATTICES
+          : [...BASIC_LATTICES, lattice];
 
     return (
         <section
@@ -321,117 +366,16 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                         <MathSym symbol="K_u1" />, <MathSym symbol="M_s" />.
                     </div>
                 </div>
-
-                <div class="flex items-center gap-1.5 flex-wrap">
-                    {(isAdvanced
-                        ? (['honeycomb', 'triangular', 'square', 'cubic'] as ReadonlyArray<LatticeType>)
-                        : (['honeycomb', 'triangular', 'cubic'] as ReadonlyArray<LatticeType>)
-                    ).map((lat) => (
-                        <button
-                            key={lat}
-                            type="button"
-                            aria-pressed={lattice === lat ? 'true' : 'false'}
-                            onClick={() => setLattice(lat)}
-                            class={lattice === lat ? BTN_SMALL_PRIMARY : BTN_SMALL}
-                        >
-                            <Bi text={LATTICE_LABEL[lat]} />
-                        </button>
-                    ))}
-                    {isAdvanced ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    setConvention(
-                                        convention === 'half-sum' ? 'double-sum' : 'half-sum',
-                                    )
-                                }
-                                class={BTN_SMALL}
-                            >
-                                {convention === 'half-sum' ? (
-                                    <>
-                                        1/2 {'\u2211'} <MathSym symbol="J_ij" />{' '}
-                                        <Bi en="(pair once)" zh="(单计键)" />
-                                    </>
-                                ) : (
-                                    <>
-                                        {'\u2211'} <MathSym symbol="J_ij" />{' '}
-                                        <Bi en="(double sum)" zh="(双计键)" />
-                                    </>
-                                )}
-                            </button>
-                            {lattice === 'honeycomb' ? (
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setHoneycombMode(
-                                            honeycombMode === 'lattice' ? 'bond' : 'lattice',
-                                        )
-                                    }
-                                    class={BTN_SMALL}
-                                >
-                                    {honeycombMode === 'lattice' ? (
-                                        <>
-                                            <MathSym symbol="a" />{' '}
-                                            <Bi en="= lattice" zh="= 晶格常数" />
-                                        </>
-                                    ) : (
-                                        <>
-                                            <MathSym symbol="a" />{' '}
-                                            <Bi en="= NN bond" zh="= 近邻键长" />
-                                        </>
-                                    )}
-                                </button>
-                            ) : null}
-                        </>
-                    ) : null}
-                    <div
-                        role="group"
-                        aria-label="Continuum DMI target symmetry"
-                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background text-xs"
-                    >
-                        <button
-                            type="button"
-                            data-multiscale-dmi-target="D_ind"
-                            aria-pressed={dmiTarget === 'D_ind' ? 'true' : 'false'}
-                            onClick={() => {
-                                setDmiTarget('D_ind');
-                                setAppliedAtomTarget(null);
-                            }}
-                            class={`cf-seg-btn px-2 text-xs cursor-pointer ${
-                                dmiTarget === 'D_ind'
-                                    ? 'bg-accent text-background'
-                                    : 'bg-background text-foreground hover:text-accent'
-                            }`}
-                        >
-                            <MathSym symbol="D_ind" />
-                        </button>
-                        <button
-                            type="button"
-                            data-multiscale-dmi-target="D_bulk"
-                            aria-pressed={dmiTarget === 'D_bulk' ? 'true' : 'false'}
-                            onClick={() => {
-                                setDmiTarget('D_bulk');
-                                setAppliedAtomTarget(null);
-                            }}
-                            class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
-                                dmiTarget === 'D_bulk'
-                                    ? 'bg-accent text-background'
-                                    : 'bg-background text-foreground hover:text-accent'
-                            }`}
-                        >
-                            <MathSym symbol="D_bulk" />
-                        </button>
-                    </div>
-                    <StandaloneInfoPopover
-                        infoId="in_atom_conv"
-                        symbolForAria="Atomistic Heisenberg lattice and summation convention"
+                <span class="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-[11px] text-text-muted">
+                    <Bi
+                        en="Live Preview (Core Unchanged Until Applied)"
+                        zh="实时计算预览（点击下方填入按钮前不会改动主计算器）"
                     />
-                </div>
+                </span>
             </div>
 
             <div class="p-3.5 space-y-3.5">
-                {/* Frictionless Dual-M_s Cross-Link Banner back to SQUID / VSM Magnetometry */}
+                {/* Authoritative Single-Source Cross-Link to SQUID / VSM & XRD Unit-Cell Magnetization */}
                 {onSwitchToSquidMs ? (
                     <div
                         data-ms-crosslink="to-squid"
@@ -439,23 +383,367 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                     >
                         <span class="cf-sublabel text-text-muted">
                             <Bi
-                                en={'Starting from experimental SQUID / VSM magnetometry (emu, emu/g, emu/mol, 4\u03c0'}
-                                zh={'若从实验 SQUID / VSM 磁强计测量数据 (emu, emu/g, emu/mol, 4\u03c0'}
+                                en={'Need direct XRD / CIF unit-cell magnetization ('}
+                                zh={'若需由 XRD / CIF 晶体学晶胞参数 ('}
                             />
-                            <MathSym symbol="M_s" />
-                            <Bi en=" [G])?" zh=" [G]) 出发换算饱和磁化强度：" />
+                            <MathSym symbol="Z_fu" /> · <MathSym symbol="mu_fu" /> /{' '}
+                            <MathSym symbol="V_uc" />
+                            <Bi
+                                en={') or SQUID / VSM magnetometry (emu/g, emu/mol, \u03bc'}
+                                zh={') 或 SQUID / VSM 实验磁矩 (emu/g, emu/mol, \u03bc'}
+                            />
+                            <sub>B</sub>/f.u.) {'\u2192'} <MathSym symbol="M_s" />?
                         </span>
                         <button
                             type="button"
                             data-action="crosslink-to-squid-ms"
                             onClick={onSwitchToSquidMs}
-                            class={BTN_SMALL}
+                            class={BTN_JUMP}
                         >
-                            <Bi en="SQUID / VSM Magnetometry " zh="切换至 SQUID / VSM 磁矩换算 " />
+                            <Bi
+                                en="Open XRD Unit-Cell & SQUID/VSM "
+                                zh="前往 XRD 晶胞与 SQUID/VSM 换算 "
+                            />
                             <MathSym symbol="M_s" /> {'\u2192'}
                         </button>
                     </div>
                 ) : null}
+
+                {/* Visually Separated Sub-Section 1: Crystal Lattice Geometry vs Sub-Section 2: Conventions */}
+                <div class="border border-border rounded bg-surface p-3 space-y-3">
+                    <div data-lattice-geometry-group class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="cf-label text-foreground font-semibold inline-flex items-center gap-1.5">
+                                <Bi
+                                    en="1. Crystal Lattice Geometry"
+                                    zh="1. 晶格几何构型选择"
+                                />
+                                <StandaloneInfoPopover
+                                    infoId="in_lattice_geom"
+                                    symbolForAria="Crystal lattice geometry"
+                                />
+                            </span>
+                            <span class="text-[11px] text-text-muted cf-tabular">
+                                {atomOut?.a_0?.status === 'ok' &&
+                                atomOut.a_0.value !== null &&
+                                atomOut.r_nn.status === 'ok' &&
+                                atomOut.r_nn.value !== null ? (
+                                    <>
+                                        <MathSym symbol="a_0" /> ={' '}
+                                        {formatScalarReadout(atomOut.a_0.value / ANGSTROM_TO_M, 4)}{' '}
+                                        Å {' · '}
+                                        <MathSym symbol="d_nn" /> ={' '}
+                                        {formatScalarReadout(atomOut.r_nn.value / ANGSTROM_TO_M, 4)}{' '}
+                                        Å
+                                    </>
+                                ) : null}
+                            </span>
+                        </div>
+                        <div
+                            role="group"
+                            aria-label="Crystal lattice geometry"
+                            class="flex items-center gap-1.5 flex-wrap"
+                        >
+                            {visibleLattices.map((lat) => (
+                                <button
+                                    key={lat}
+                                    type="button"
+                                    data-lattice-type={lat}
+                                    aria-pressed={lattice === lat ? 'true' : 'false'}
+                                    onClick={() => setLattice(lat)}
+                                    class={lattice === lat ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                                >
+                                    <Bi text={LATTICE_LABEL[lat]} />
+                                </button>
+                            ))}
+                            {!isAdvanced ? (
+                                <span class="cf-sublabel text-[11px] text-text-muted ml-1">
+                                    <Bi
+                                        en="(Switch to Advanced Mode for BCC, FCC & HCP)"
+                                        zh="（切换至“高级模式”可展开 BCC、FCC 与六方 HCP 晶格）"
+                                    />
+                                </span>
+                            ) : null}
+                        </div>
+                    </div>
+
+                    <div
+                        data-lattice-convention-group
+                        class="pt-2.5 border-t border-border space-y-2"
+                    >
+                        <div class="flex items-center justify-between gap-3 flex-wrap">
+                            <span class="text-xs font-semibold text-foreground">
+                                <Bi
+                                    en="2. Hamiltonian Summation, Length Basis & Target Symmetry"
+                                    zh="2. 哈密顿量求和、长度基准与目标对称性"
+                                />
+                            </span>
+
+                            <div class="flex items-center gap-2.5 flex-wrap">
+                                {/* Length parameter meaning: Lattice Constant a_0 vs NN Bond Length d_nn */}
+                                <div class="inline-flex items-center gap-1">
+                                    <div
+                                        role="group"
+                                        aria-label="Length parameter convention"
+                                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background text-xs"
+                                    >
+                                        <button
+                                            type="button"
+                                            data-length-mode="lattice"
+                                            aria-pressed={
+                                                lengthMode === 'lattice' ? 'true' : 'false'
+                                            }
+                                            onClick={() => setLengthMode('lattice')}
+                                            class={`cf-seg-btn px-2 text-xs cursor-pointer ${
+                                                lengthMode === 'lattice'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            <Bi en="Lattice Constant " zh="晶格常数 " />
+                                            <MathSym symbol="a_0" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-length-mode="bond"
+                                            aria-pressed={lengthMode === 'bond' ? 'true' : 'false'}
+                                            onClick={() => setLengthMode('bond')}
+                                            class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                                lengthMode === 'bond'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            <Bi en="NN Bond Length " zh="最近邻键长 " />
+                                            <MathSym symbol="d_nn" />
+                                        </button>
+                                    </div>
+                                    <StandaloneInfoPopover
+                                        infoId="in_len_mode"
+                                        symbolForAria="Lattice constant a0 versus nearest-neighbor bond length dnn"
+                                    />
+                                </div>
+
+                                {/* Heisenberg summation convention with single unified (i) popover */}
+                                <div class="inline-flex items-center gap-1 flex-wrap">
+                                    <div
+                                        role="group"
+                                        aria-label="Heisenberg bond summation convention"
+                                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background text-xs"
+                                    >
+                                        <button
+                                            type="button"
+                                            data-sum-convention="half-sum"
+                                            aria-pressed={
+                                                convention === 'half-sum' ? 'true' : 'false'
+                                            }
+                                            onClick={() => setConvention('half-sum')}
+                                            class={`cf-seg-btn px-2 text-xs cursor-pointer ${
+                                                convention === 'half-sum'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            1/2 {'\u2211'} <MathSym symbol="J_ij" />{' '}
+                                            <Bi en="(single bond)" zh="(单计键)" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-sum-convention="double-sum"
+                                            aria-pressed={
+                                                convention === 'double-sum' ? 'true' : 'false'
+                                            }
+                                            onClick={() => setConvention('double-sum')}
+                                            class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                                convention === 'double-sum'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            {'\u2211'} <MathSym symbol="J_ij" />{' '}
+                                            <Bi en="(double sum)" zh="(双计键)" />
+                                        </button>
+                                    </div>
+                                    <StandaloneInfoPopover
+                                        infoId="in_atom_conv"
+                                        symbolForAria="Heisenberg bond summation convention"
+                                    />
+                                </div>
+
+                                {/* Continuum DMI target symmetry with each (i) popover strictly outside its button */}
+                                <div
+                                    role="group"
+                                    aria-label="Continuum DMI target symmetry"
+                                    data-dmi-target-info
+                                    class="inline-flex items-center gap-2 flex-wrap text-xs"
+                                >
+                                    <span class="inline-flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            data-multiscale-dmi-target="D_ind"
+                                            aria-pressed={dmiTarget === 'D_ind' ? 'true' : 'false'}
+                                            onClick={() => {
+                                                setDmiTarget('D_ind');
+                                                setAppliedAtomTarget(null);
+                                            }}
+                                            class={`cf-seg-btn h-7 px-2.5 rounded border text-xs cursor-pointer ${
+                                                dmiTarget === 'D_ind'
+                                                    ? 'border-accent bg-accent text-background font-semibold'
+                                                    : 'border-border bg-background text-foreground hover:text-accent hover:border-accent'
+                                            }`}
+                                        >
+                                            <Bi en="Target " zh="写入 " />
+                                            <MathSym symbol="D_ind" />
+                                        </button>
+                                        <StandaloneInfoPopover
+                                            infoId="in_D_ind"
+                                            symbolForAria="Interfacial DMI D_ind"
+                                        />
+                                    </span>
+                                    <span class="inline-flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            data-multiscale-dmi-target="D_bulk"
+                                            aria-pressed={dmiTarget === 'D_bulk' ? 'true' : 'false'}
+                                            onClick={() => {
+                                                setDmiTarget('D_bulk');
+                                                setAppliedAtomTarget(null);
+                                            }}
+                                            class={`cf-seg-btn h-7 px-2.5 rounded border text-xs cursor-pointer ${
+                                                dmiTarget === 'D_bulk'
+                                                    ? 'border-accent bg-accent text-background font-semibold'
+                                                    : 'border-border bg-background text-foreground hover:text-accent hover:border-accent'
+                                            }`}
+                                        >
+                                            <Bi en="Target " zh="写入 " />
+                                            <MathSym symbol="D_bulk" />
+                                        </button>
+                                        <StandaloneInfoPopover
+                                            infoId="in_D_bulk"
+                                            symbolForAria="Bulk DMI D_bulk"
+                                        />
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Explicit Inline Explanation of a_0 vs d_nn Beneath Length-Convention Toggle */}
+                        <div
+                            data-len-mode-inline-note
+                            class="rounded border border-border bg-background px-2.5 py-1.5 text-[11.5px] cf-sublabel text-text-muted leading-snug"
+                        >
+                            <strong class="text-foreground">
+                                <MathSym symbol="a_0" /> <Bi en="vs" zh="与" />{' '}
+                                <MathSym symbol="d_nn" />
+                                <Bi en=": " zh=" 基准区别：" />
+                            </strong>
+                            <Bi
+                                en="Bravais lattice constant "
+                                zh="晶格常数 "
+                            />
+                            <MathSym symbol="a_0" />
+                            <Bi
+                                en=" is the conventional CIF / XRD unit-cell repeat length, whereas "
+                                zh=" 为 CIF / XRD 惯用晶胞边长，最近邻键长 "
+                            />
+                            <MathSym symbol="d_nn" />
+                            <Bi
+                                en=" is the shortest magnetic spin-spin bond distance ("
+                                zh=" 为相邻磁性原子间的实空间最短键距（当前晶格几何换算："
+                            />
+                            {lattice === 'honeycomb' ? (
+                                <>
+                                    <Bi en="Honeycomb: " zh="蜂窝晶格 " />
+                                    <MathSym symbol="a_0" /> = {'\u221a3\u00b7'}
+                                    <MathSym symbol="d_nn" />
+                                </>
+                            ) : lattice === 'bcc' ? (
+                                <>
+                                    <Bi en="BCC: " zh="体心立方 " />
+                                    <MathSym symbol="a_0" /> = {'(2/\u221a3)\u00b7'}
+                                    <MathSym symbol="d_nn" />
+                                </>
+                            ) : lattice === 'fcc' ? (
+                                <>
+                                    <Bi en="FCC: " zh="面心立方 " />
+                                    <MathSym symbol="a_0" /> = {'\u221a2\u00b7'}
+                                    <MathSym symbol="d_nn" />
+                                </>
+                            ) : (
+                                <>
+                                    <MathSym symbol="a_0" /> = <MathSym symbol="d_nn" />
+                                </>
+                            )}
+                            <Bi en=")." zh="）。" />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Highlighted Active J_ij Convention Entry Guidance Banner */}
+                <div
+                    data-jij-convention-hint={convention}
+                    class="rounded border border-border border-l-2 border-l-accent bg-surface px-3 py-2 text-xs leading-snug"
+                >
+                    {convention === 'half-sum' ? (
+                        <div class="text-foreground">
+                            <strong class="text-accent">
+                                <Bi
+                                    en="Active Coupling Input Rule ("
+                                    zh="当前交换常数输入规则（"
+                                />
+                                1/2 {'\u2211'} <MathSym symbol="J_ij" />
+                                <Bi
+                                    en=", Single-Counted Bond): "
+                                    zh=" 单计键，如 VAMPIRE / Spirit）："
+                                />
+                            </strong>
+                            <Bi
+                                en="Enter the full undirected pair coupling per bond (each bond contributes "
+                                zh="请输入每根无向最近邻键的完整交换能量系数（单根键能量为 "
+                            />
+                            {'\u2212'}
+                            <MathSym symbol="J_ij" />{' '}
+                            <MathSym symbol="S_i" />
+                            {'\u00b7'}
+                            <MathSym symbol="S_j" />
+                            <Bi
+                                en=", positive = ferromagnetic). If your DFT fit reports ordered-pair couplings without the 1/2 prefactor, switch to "
+                                zh="，正值代表铁磁耦合）。若第一性原理拟合采用不含 1/2 的有向双计求和，请切换为“"
+                            />
+                            {'\u2211'} <MathSym symbol="J_ij" />
+                            <Bi en=" (double sum)." zh=" (双计键)”。" />
+                        </div>
+                    ) : (
+                        <div class="text-foreground">
+                            <strong class="text-accent">
+                                <Bi
+                                    en="Active Coupling Input Rule ("
+                                    zh="当前交换常数输入规则（"
+                                />
+                                {'\u2211'} <MathSym symbol="J_ij" />
+                                <Bi
+                                    en=", Double-Counted Ordered Pairs): "
+                                    zh=" 双计键，如 UppASD / LKAG）："
+                                />
+                            </strong>
+                            <Bi
+                                en="Enter the directed ordered-pair parameter where both (i,j) and (j,i) are summed without 1/2 (each bond contributes "
+                                zh="请输入不含 1/2 因子的有向键对参数（对 (i,j) 与 (j,i) 分别求和，每根无向键总能量为 "
+                            />
+                            {'\u22122'}
+                            <MathSym symbol="J_ij" />{' '}
+                            <MathSym symbol="S_i" />
+                            {'\u00b7'}
+                            <MathSym symbol="S_j" />
+                            <Bi
+                                en=", yielding 2× continuum stiffness relative to "
+                                zh="，映射出的连续交换刚度与 DMI 为 "
+                            />
+                            1/2 {'\u2211'} <MathSym symbol="J_ij" />
+                            <Bi en=")." zh=" 单计键约定的 2 倍）。" />
+                        </div>
+                    )}
+                </div>
 
                 <div class="border border-border rounded grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
                     <MultiscaleScalarInput
@@ -510,24 +798,96 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                     />
                     <MultiscaleScalarInput
                         id="cf-at-a"
-                        symbol="a"
+                        symbol={lengthMode === 'lattice' ? 'a_0' : 'd_nn'}
                         infoId="in_a_lat"
-                        labelEn="Lattice Constant"
-                        labelZh="面内晶格常数"
+                        labelEn={
+                            lengthMode === 'lattice'
+                                ? 'Lattice Constant'
+                                : 'NN Bond Length'
+                        }
+                        labelZh={
+                            lengthMode === 'lattice' ? '晶格常数' : '最近邻键长'
+                        }
                         unit="angstrom"
                         value={aAngDraft}
                         onInput={setAAngDraft}
                     />
-                    <MultiscaleScalarInput
-                        id="cf-at-tz"
-                        symbol="t_z"
-                        infoId="in_t_z"
-                        labelEn="Layer Spacing"
-                        labelZh="层间有效厚度"
-                        unit="angstrom"
-                        value={tzAngDraft}
-                        onInput={setTzAngDraft}
-                    />
+                    {isCubic3DLattice(lattice) ? (
+                        <div class="p-2.5 space-y-1 min-w-0 bg-surface">
+                            <div class="text-xs font-medium text-foreground">
+                                <Bi
+                                    en="3D Cubic Volume Normalization"
+                                    zh="三维立方晶胞自动体积归一化"
+                                />
+                            </div>
+                            <div class="text-[11px] text-text-muted cf-tabular">
+                                {lattice === 'cubic' ? (
+                                    <>
+                                        z = 6 · V/spin = <MathSym symbol="a_0" />³ (
+                                        <MathSym symbol="a_0" /> = <MathSym symbol="d_nn" />)
+                                    </>
+                                ) : lattice === 'bcc' ? (
+                                    <>
+                                        z = 8 · V/spin = <MathSym symbol="a_0" />³/2 (
+                                        <MathSym symbol="a_0" /> = (2/√3)
+                                        <MathSym symbol="d_nn" />)
+                                    </>
+                                ) : (
+                                    <>
+                                        z = 12 · V/spin = <MathSym symbol="a_0" />³/4 (
+                                        <MathSym symbol="a_0" /> = √2
+                                        <MathSym symbol="d_nn" />)
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        <MultiscaleScalarInput
+                            id="cf-at-tz"
+                            symbol="t_z"
+                            infoId="in_t_z"
+                            labelEn={
+                                lattice === 'hexagonal'
+                                    ? 'Layer Spacing c/2 (blank = ideal HCP)'
+                                    : 'Layer Spacing'
+                            }
+                            labelZh={
+                                lattice === 'hexagonal'
+                                    ? '层间距 c/2（留空按理想 HCP）'
+                                    : '层间有效厚度'
+                            }
+                            unit="angstrom"
+                            placeholder={
+                                lattice === 'hexagonal'
+                                    ? (() => {
+                                          const parsedA = parseFiniteDraft(aAngDraft, NaN);
+                                          const idealHalfC =
+                                              parsedA > 0
+                                                  ? formatScalarReadout(
+                                                        Math.sqrt(2 / 3) * parsedA,
+                                                        4,
+                                                    )
+                                                  : null;
+                                          return pickBilingual(
+                                              biCopy(
+                                                  idealHalfC
+                                                      ? `Ideal HCP: ${idealHalfC} (= \u221a(2/3)a\u2080)`
+                                                      : 'Ideal HCP \u221a(2/3)a\u2080',
+                                                  idealHalfC
+                                                      ? `\u7406\u60f3\u5bc6\u6392: ${idealHalfC} (= \u221a(2/3)a\u2080)`
+                                                      : '\u7406\u60f3\u5bc6\u6392 \u221a(2/3)a\u2080',
+                                              ),
+                                              locale,
+                                          );
+                                      })()
+                                    : undefined
+                            }
+                            value={lattice === 'hexagonal' ? hcpHalfCAngDraft : tz2dAngDraft}
+                            onInput={
+                                lattice === 'hexagonal' ? setHcpHalfCAngDraft : setTz2dAngDraft
+                            }
+                        />
+                    )}
                 </div>
 
                 {atomOut?.valid ? (
@@ -587,7 +947,7 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                                     class={BTN_PRIMARY}
                                 >
                                     <Bi
-                                        en="Apply Mapped & Return to Core →"
+                                        en="Apply to Core & Return →"
                                         zh="填入主计算器并返回 →"
                                     />
                                 </button>
@@ -600,7 +960,10 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                                 }}
                                 class={BTN_SECONDARY}
                             >
-                                <Bi en="Apply & Stay Here" zh="仅填入（留在本页）" />
+                                <Bi
+                                    en="Apply to Core (Stay on Page)"
+                                    zh="填入主计算器（留在本页）"
+                                />
                             </button>
                             {appliedAtomTarget !== null ? (
                                 <span
@@ -629,100 +992,6 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                         />
                     </div>
                 )}
-
-                {/* Direct Crystallographic Unit-Cell Magnetization (Z_fu * mu_fu / V_uc -> M_s) */}
-                <div class="border border-border rounded bg-background overflow-hidden min-w-0">
-                    <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-xs">
-                        <span class="font-medium text-foreground">
-                            <Bi
-                                en="Direct Crystallographic Unit-Cell Magnetization ("
-                                zh="晶体学晶胞磁矩直接换算 ("
-                            />
-                            <MathSym symbol="Z_fu" /> · <MathSym symbol="mu_fu" /> /{' '}
-                            <MathSym symbol="V_uc" /> {'\u2192'} <MathSym symbol="M_s" />)
-                        </span>
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                            {onReturnToCore ? (
-                                <button
-                                    type="button"
-                                    data-action="apply-unitcell-ms-return"
-                                    disabled={
-                                        ucMsResult?.status !== 'ok' || ucMsResult.value === null
-                                    }
-                                    onClick={() => {
-                                        if (applyUnitCellMsToStore()) {
-                                            onReturnToCore();
-                                        }
-                                    }}
-                                    class={BTN_SMALL_PRIMARY}
-                                >
-                                    <Bi en="Apply " zh="填入 " />
-                                    <MathSym symbol="M_s" />
-                                    <Bi en=" & Return →" zh=" 并返回 →" />
-                                </button>
-                            ) : null}
-                            <button
-                                type="button"
-                                data-action="apply-unitcell-ms-stay"
-                                disabled={ucMsResult?.status !== 'ok' || ucMsResult.value === null}
-                                onClick={() => {
-                                    applyUnitCellMsToStore();
-                                }}
-                                class={BTN_SMALL}
-                            >
-                                <Bi en="Apply Only" zh="仅填入" />
-                            </button>
-                            {appliedUcSi ? (
-                                <span class="cf-code text-[11px] text-accent">
-                                    {'\u2713'} {appliedUcSi}
-                                </span>
-                            ) : null}
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border items-center">
-                        <MultiscaleScalarInput
-                            id="cf-uc-z"
-                            symbol="Z_fu"
-                            infoId="in_Z_fu"
-                            labelEn="Formula Units / Cell"
-                            labelZh="单胞化学式数"
-                            value={zFuDraft}
-                            onInput={setZFuDraft}
-                        />
-                        <MultiscaleScalarInput
-                            id="cf-uc-mu"
-                            symbol="mu_fu"
-                            infoId="in_mu_fu"
-                            labelEn="Moment / f.u."
-                            labelZh="每化学式磁矩"
-                            unit="uB"
-                            highlighted={activeHighlightTarget === 'lattice-ms'}
-                            value={muFuDraft}
-                            onInput={setMuFuDraft}
-                        />
-                        <MultiscaleScalarInput
-                            id="cf-uc-v"
-                            symbol="V_uc"
-                            infoId="in_V_uc"
-                            labelEn="Unit-Cell Volume"
-                            labelZh="晶胞体积"
-                            unit="Å^3"
-                            value={vUcA3Draft}
-                            onInput={setVUcA3Draft}
-                        />
-                        <div class="p-2.5">
-                            <FinalKpiBox
-                                symbol="M_s"
-                                infoId="M_s_uc"
-                                label={biCopy('Unit-Cell Magnetization', '晶胞换算饱和磁化')}
-                                quantity={ucMsResult}
-                                siUnit="A/m"
-                                engUnit="kA/m"
-                                store={store}
-                            />
-                        </div>
-                    </div>
-                </div>
             </div>
         </section>
     );

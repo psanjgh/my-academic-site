@@ -15,6 +15,8 @@ import {
     MU_0,
     MU_BOHR,
     PHYSICAL_CONSTANTS,
+    analyzeMx3Script,
+    analyzeTopologicalTexture,
     checkSevenSmooth,
     checkSpintronicsRegisterConflict,
     computeAharoniPrism,
@@ -22,9 +24,14 @@ import {
     computeCoreStatics,
     computeDemagFactors,
     computeDynamics,
+    computeExchangeCflAdvisory,
     computeFftWindowDiagnostics,
     computeLocalDefectModulation,
     computeMeshDiagnostics,
+    computeMtjSlonczewski,
+    computeOrbitalTorque,
+    computeSingleDomainThermalStability,
+    computeSkyrmionThieleDynamics,
     computeSot,
     computeStonerWohlfarthField,
     computeSurfaceAnisotropy,
@@ -38,10 +45,12 @@ import {
     convertField,
     convertMagnetization,
     convertSurfaceEnergy,
+    formatMx3CellStep,
     fromSIBase,
     generateMx3Script,
     getMaterialPreset,
     isSevenSmooth,
+    parseMx3Script,
     resolveEffectiveGFactor,
     resolveGammaLL,
     toSIBase,
@@ -49,6 +58,7 @@ import {
     type LatticeType,
     type QuantityResult,
 } from '../index.ts';
+import { solveSkyrmionVariational } from '../skyrmionVariational.ts';
 
 /**
  * Deeply walks any output object/array and asserts that no numeric leaf anywhere is
@@ -2732,6 +2742,756 @@ describe('10. Physics Audit Regression Suite & Non-Static Golden Benchmarks', ()
         assert.equal(
             tallZRod.warnings.some((w) => w.includes('Nonlinear FMR excitation risk')),
             false,
+        );
+    });
+});
+
+describe('10. Stage 5 Physics Upgrades: BCC/FCC/Hexagonal Continuum Mapping, Orbital Torque, Current Units, dmi.cu Polarity & Rich .mx3 Codegen', () => {
+    it('verifies BCC, FCC, and Hexagonal (HCP) continuum prefactors, a_0 vs d_nn invariants, and FCC === ideal HCP close-packed equivalence', () => {
+        const J = 12 * E_CHARGE * 1e-3; // 12 meV
+        const d = 1.5 * E_CHARGE * 1e-3; // 1.5 meV
+        const ku = 0.25 * E_CHARGE * 1e-3;
+        const muS = 2.2;
+        const a0 = 3.6e-10;
+
+        // 1. BCC (z = 8, V/spin = a_0^3 / 2, r_nn = (sqrt(3)/2) * a_0):
+        // half-sum (undirected bond counted once, c_conv = 1): A_ex = J / a_0, D = (4 / sqrt(3)) * d / a_0^2
+        const bccLat = convertAtomisticToContinuum({
+            lattice: 'bcc',
+            convention: 'half-sum',
+            lengthMode: 'lattice',
+            J_J: J,
+            d_J: d,
+            k_u_J: ku,
+            mu_s_bohr: muS,
+            a: a0,
+        });
+        assert.equal(bccLat.valid, true);
+        assertOkApprox(bccLat.A_ex, J / a0, 1e-14, 'BCC A_ex');
+        assertOkApprox(bccLat.D, (4 / Math.sqrt(3)) * (d / (a0 * a0)), 1e-14, 'BCC D');
+        assertOkApprox(bccLat.M_s, (2 * muS * MU_BOHR) / (a0 * a0 * a0), 1e-14, 'BCC M_s');
+        assertOkApprox(bccLat.K_u1, (2 * ku) / (a0 * a0 * a0), 1e-14, 'BCC K_u1');
+        assertOkApprox(bccLat.r_nn, (0.5 * Math.sqrt(3)) * a0, 1e-14, 'BCC r_nn');
+
+        // Entering d_nn = (sqrt(3)/2) * a_0 under lengthMode: 'bond' reproduces identical continuum constants
+        const bccBond = convertAtomisticToContinuum({
+            lattice: 'bcc',
+            convention: 'half-sum',
+            lengthMode: 'bond',
+            J_J: J,
+            d_J: d,
+            k_u_J: ku,
+            mu_s_bohr: muS,
+            a: (0.5 * Math.sqrt(3)) * a0,
+        });
+        assertOkApprox(bccBond.A_ex, bccLat.A_ex.value!, 1e-14, 'BCC bond-vs-lattice A_ex');
+        assertOkApprox(bccBond.D, bccLat.D.value!, 1e-14, 'BCC bond-vs-lattice D');
+        assertOkApprox(bccBond.M_s, bccLat.M_s.value!, 1e-14, 'BCC bond-vs-lattice M_s');
+
+        // 2. FCC (z = 12, V/spin = a_0^3 / 4, r_nn = a_0 / sqrt(2)):
+        // half-sum (c_conv = 1): A_ex = 2 * J / a_0, D = 4 * sqrt(2) * d / a_0^2
+        const fccLat = convertAtomisticToContinuum({
+            lattice: 'fcc',
+            convention: 'half-sum',
+            lengthMode: 'lattice',
+            J_J: J,
+            d_J: d,
+            k_u_J: ku,
+            mu_s_bohr: muS,
+            a: a0,
+        });
+        assert.equal(fccLat.valid, true);
+        assertOkApprox(fccLat.A_ex, (2 * J) / a0, 1e-14, 'FCC A_ex');
+        assertOkApprox(fccLat.D, (4 * Math.SQRT2 * d) / (a0 * a0), 1e-14, 'FCC D');
+        assertOkApprox(fccLat.M_s, (4 * muS * MU_BOHR) / (a0 * a0 * a0), 1e-14, 'FCC M_s');
+
+        // 3. Ideal HCP (z = 12, omitted t_z defaults to c/2 = sqrt(2/3) * d_nn) at equal d_nn MUST equal FCC identically!
+        const dnnClosePacked = a0 / Math.SQRT2;
+        const hcpIdeal = convertAtomisticToContinuum({
+            lattice: 'hexagonal',
+            convention: 'half-sum',
+            lengthMode: 'bond',
+            J_J: J,
+            d_J: d,
+            k_u_J: ku,
+            mu_s_bohr: muS,
+            a: dnnClosePacked,
+        });
+        assert.equal(hcpIdeal.valid, true);
+        assertOkApprox(hcpIdeal.A_ex, fccLat.A_ex.value!, 1e-14, 'Ideal HCP === FCC A_ex');
+        assertOkApprox(hcpIdeal.D, fccLat.D.value!, 1e-14, 'Ideal HCP === FCC D');
+        assertOkApprox(hcpIdeal.M_s, fccLat.M_s.value!, 1e-14, 'Ideal HCP === FCC M_s');
+        assertOkApprox(hcpIdeal.K_u1, fccLat.K_u1.value!, 1e-14, 'Ideal HCP === FCC K_u1');
+
+        // Custom c/2 layer spacing on hexagonal scales 1/t_z cleanly
+        const hcpStretched = convertAtomisticToContinuum({
+            lattice: 'hexagonal',
+            convention: 'half-sum',
+            J_J: J,
+            d_J: d,
+            k_u_J: ku,
+            mu_s_bohr: muS,
+            a: dnnClosePacked,
+            t_z: 2 * Math.sqrt(2 / 3) * dnnClosePacked,
+        });
+        assertOkApprox(hcpStretched.A_ex, 0.5 * hcpIdeal.A_ex.value!, 1e-14);
+
+        // 4. Universal chiral wavevector invariant |D| / (2 * A_ex) === |d| / (J * r_nn) across ALL 7 lattices
+        const allLattices: readonly LatticeType[] = [
+            'honeycomb',
+            'triangular',
+            'square',
+            'cubic',
+            'bcc',
+            'fcc',
+            'hexagonal',
+        ];
+        for (const lat of allLattices) {
+            const mapped = convertAtomisticToContinuum({
+                lattice: lat,
+                convention: 'half-sum',
+                lengthMode: 'lattice',
+                J_J: J,
+                d_J: d,
+                k_u_J: ku,
+                mu_s_bohr: muS,
+                a: 4.0e-10,
+                t_z: 6.5e-10,
+            });
+            assert.equal(mapped.valid, true, `Expected valid mapping on ${lat}`);
+            const lhs = Math.abs(mapped.D.value!) / (2 * mapped.A_ex.value!);
+            const rhs = d / (J * mapped.r_nn.value!);
+            assertApprox(lhs, rhs, 1e-14, `${lat} chiral wavevector invariant`);
+            assertNoNonFiniteAnywhere(mapped);
+        }
+    });
+
+    it('verifies extended CurrentDensityUnit conversions, Orbital Torque effective fields, dmi.cu Neel chirality polarity, and rich commented .mx3 codegen', () => {
+        // 1. Low-to-high current density units
+        assertOkApprox(toSIBase(50, 'A/cm^2'), 5.0e5, 1e-14);
+        assertOkApprox(toSIBase(2, 'kA/cm^2'), 2.0e7, 1e-14);
+        assertOkApprox(toSIBase(3, 'GA/m^2'), 3.0e9, 1e-14);
+        assertOkApprox(toSIBase(1.5, 'MA/cm^2'), 1.5e10, 1e-14);
+        assertOkApprox(toSIBase(2.5, 'TA/m^2'), 2.5e12, 1e-14);
+        assertOkApprox(convertCurrentDensity(1e6, 'A/m^2', 'A/cm^2'), 100, 1e-14);
+
+        // 2. Orbital Torque (OT): xi_OT = theta_OH * T_int * eta_LS
+        const ot = computeOrbitalTorque({
+            M_s: 6.0e5,
+            t_FM: 1.2e-9,
+            J: 5.0e10,
+            theta_OH: 0.4,
+            T_int: 0.5,
+            eta_LS: 0.5,
+            eta_FL_OT: 0.2,
+            theta_SH: 0.08,
+        });
+        assert.equal(ot.valid, true);
+        assertOkApprox(ot.xi_OT, 0.1, 1e-15);
+        assertOkApprox(ot.xi_DL_total, 0.18, 1e-15);
+        const expectedBdlOt = (HBAR * 0.1 * 5.0e10) / (2 * E_CHARGE * 6.0e5 * 1.2e-9);
+        assertOkApprox(ot.B_DL_OT, expectedBdlOt, 1e-14);
+        assertOkApprox(ot.B_FL_OT, 0.2 * expectedBdlOt, 1e-14);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('RemoveCustomFields()'), true);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('AddFieldTerm(Cross(m, ConstVector('), true);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('B_OT_FL := Mul('), false);
+        assertNoNonFiniteAnywhere(ot);
+
+        // 3. Upstream cuda/dmi.cu polarity parity:
+        //    D_ind > 0: p = -1 -> outward Neel (gamma_h = 0), p = +1 -> inward Neel (|gamma_h| = pi)
+        //    D_ind < 0: p = -1 -> inward Neel (|gamma_h| = pi), p = +1 -> outward Neel (gamma_h = 0)
+        const skBase = {
+            A: 15e-12,
+            K_u: 1.3e6,
+            M_s: 5.8e5,
+            t: 0.6e-9,
+            D_bulk: 0,
+            B_z: 0.05,
+            helicityMode: 'neel' as const,
+        };
+        const skPosDDown = solveSkyrmionVariational({ ...skBase, D_ind: 3.5e-3, polarity: -1 });
+        const skPosDUp = solveSkyrmionVariational({ ...skBase, D_ind: 3.5e-3, polarity: 1, B_z: -0.05 });
+        const skNegDDown = solveSkyrmionVariational({ ...skBase, D_ind: -3.5e-3, polarity: -1 });
+        const skNegDUp = solveSkyrmionVariational({ ...skBase, D_ind: -3.5e-3, polarity: 1, B_z: -0.05 });
+        assert.ok(skPosDDown.minima.length >= 1 && skPosDUp.minima.length >= 1);
+        assertApprox(skPosDDown.minima[0]!.gamma_h, 0, 1e-12, 'D_ind > 0, p = -1 -> outward 0');
+        assertApprox(Math.abs(skPosDUp.minima[0]!.gamma_h), Math.PI, 1e-12, 'D_ind > 0, p = +1 -> inward pi');
+        assertApprox(Math.abs(skNegDDown.minima[0]!.gamma_h), Math.PI, 1e-12, 'D_ind < 0, p = -1 -> inward pi');
+        assertApprox(skNegDUp.minima[0]!.gamma_h, 0, 1e-12, 'D_ind < 0, p = +1 -> outward 0');
+
+        // 4. Rich self-documenting .mx3 codegen with inline SI units, static 3D B_ext, and commented workflow block
+        const richMx3 = generateMx3Script({
+            grid: { Nx: 128, Ny: 128, Nz: 1, dx: 2e-9, dy: 2e-9, dz: 0.8e-9 },
+            material: {
+                M_s: 580e3,
+                A_ex: 15e-12,
+                K_u1: 800e3,
+                D_ind: 3.5e-3,
+                alpha: 0.05,
+                B_ext: [0.02, 0.01, 0.1],
+            },
+        });
+        assert.equal(richMx3.valid, true);
+        assert.ok(richMx3.script.includes('// Unit: A/m'));
+        assert.ok(richMx3.script.includes('// Unit: J/m'));
+        assert.ok(richMx3.script.includes('B_ext = vector(0.02, 0.01, 0.1) // Unit: T'));
+        assert.ok(richMx3.script.includes('// OutputFormat = OVF2_BINARY'));
+        assert.ok(richMx3.script.includes('// relax()'));
+        assert.ok(richMx3.script.includes('// minimize()'));
+        assert.ok(richMx3.script.includes('// AutoSave(m, 1e-10)'));
+        assert.ok(richMx3.script.includes('// TableAutoSave(1e-11)'));
+        assert.ok(richMx3.script.includes('// run(10e-9)'));
+    });
+});
+
+describe('Stage 5-R1 Physics Additions & Regression Gates', () => {
+    it('computes asymmetric MTJ Slonczewski STT (Lambda != 1) matching cuda/slonczewski2.cu and emits valid .mx3', () => {
+        const mtjTop = computeMtjSlonczewski({
+            M_s: 8.0e5,
+            t_FM: 1.2e-9,
+            J_z: 2.5e10,
+            Pol: 0.6,
+            Lambda: 2.0,
+            EpsilonPrime: 0.05,
+            p_vec: [0, 0, 1],
+            fixedLayerPosition: 'TOP',
+            alpha: 0.01,
+            B_eff_z: 0.35,
+        });
+        assert.equal(mtjTop.valid, true);
+        assertNoNonFiniteAnywhere(mtjTop);
+        // beta(AP) / beta(P) = Lambda^2 = 4.0 for Lambda = 2.0
+        assertApprox(
+            mtjTop.epsilon_AP.value! / mtjTop.epsilon_P.value!,
+            4.0,
+            1e-14,
+            'Slonczewski AP/P angular asymmetry ratio Lambda^2',
+        );
+        assertApprox(
+            mtjTop.B_DL_AP.value! / mtjTop.B_DL_P.value!,
+            4.0,
+            1e-14,
+            'B_DL_AP / B_DL_P asymmetry ratio',
+        );
+        assert.equal(mtjTop.J_c0_P_to_AP.status, 'ok');
+        assert.ok(mtjTop.J_c0_P_to_AP.value! > 0);
+        assertApprox(
+            mtjTop.J_c0_P_to_AP.value! / mtjTop.J_c0_AP_to_P.value!,
+            4.0,
+            1e-14,
+            'J_c0(P->AP) / J_c0(AP->P) = Lambda^2',
+        );
+
+        // FIXEDLAYER_BOTTOM negates J_z inside cuda/slonczewski2.cu
+        const mtjBottom = computeMtjSlonczewski({
+            M_s: 8.0e5,
+            t_FM: 1.2e-9,
+            J_z: 2.5e10,
+            Pol: 0.6,
+            Lambda: 2.0,
+            EpsilonPrime: 0.05,
+            p_vec: [0, 0, 1],
+            fixedLayerPosition: 'BOTTOM',
+        });
+        assert.equal(mtjBottom.valid, true);
+        assertApprox(mtjBottom.B_DL_P.value!, -mtjTop.B_DL_P.value!, 1e-14, 'BOTTOM negates B_DL');
+        assertApprox(mtjBottom.B_FL.value!, -mtjTop.B_FL.value!, 1e-14, 'BOTTOM negates B_FL');
+
+        // Boundary validation guards
+        assert.equal(
+            computeMtjSlonczewski({
+                M_s: 8e5,
+                t_FM: 1e-9,
+                J_z: 1e10,
+                Pol: 0.5,
+                Lambda: 0,
+            }).valid,
+            false,
+        );
+        assert.equal(
+            computeMtjSlonczewski({
+                M_s: 8e5,
+                t_FM: 1e-9,
+                J_z: 1e10,
+                Pol: 1.2,
+                Lambda: 1.5,
+            }).valid,
+            false,
+        );
+
+        // Full .mx3 codegen + parser audit parity
+        const mtjMx3 = generateMx3Script({
+            grid: { Nx: 64, Ny: 64, Nz: 1, dx: 2e-9, dy: 2e-9, dz: 1.2e-9 },
+            material: { M_s: 8e5, A_ex: 13e-12, K_u1: 5.5e5, alpha: 0.01 },
+            mtj: {
+                J_z: 2.5e10,
+                Pol: 0.6,
+                Lambda: 2.0,
+                EpsilonPrime: 0.05,
+                t_FM: 1.2e-9,
+                p_vec: [0, 0, 1],
+                fixedLayerPosition: 'TOP',
+            },
+        });
+        assert.equal(mtjMx3.valid, true);
+        assert.ok(mtjMx3.script.includes('DisableZhangLiTorque = true'));
+        assert.ok(mtjMx3.script.includes('Lambda = 2'));
+        assert.ok(mtjMx3.script.includes('Pol = 0.6'));
+        assert.ok(mtjMx3.script.includes('EpsilonPrime = 0.05'));
+        assert.ok(mtjMx3.script.includes('FixedLayerPosition = FIXEDLAYER_TOP'));
+        assert.ok(mtjMx3.script.includes('J = vector(0, 0, 25000000000)'));
+        const audited = analyzeMx3Script(mtjMx3.script);
+        assert.equal(audited.counts.error, 0);
+    });
+
+    it('prevents Orbital Torque B_OT_FL double-counting in both standalone snippets and full .mx3 codegen', () => {
+        const ot = computeOrbitalTorque({
+            M_s: 5.8e5,
+            t_FM: 1.0e-9,
+            J: 8.0e10,
+            theta_OH: 0.35,
+            T_int: 0.5,
+            eta_LS: 0.45,
+            eta_FL_OT: 0.2,
+            p_vec: [0, -1, 0],
+        });
+        assert.equal(ot.valid, true);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('RemoveCustomFields()'), true);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('B_OT_FL := Mul('), false);
+        assert.equal(ot.mx3CustomFieldSnippet.includes('AddFieldTerm(Add('), false);
+
+        // Full .mx3 codegen folds B_OT_FL ONCE into B_ext and emits ONLY 1 AddFieldTerm (Cross(m, ConstVector))
+        const fullOtMx3 = generateMx3Script({
+            grid: { Nx: 64, Ny: 64, Nz: 1, dx: 2e-9, dy: 2e-9, dz: 1e-9 },
+            material: {
+                M_s: 5.8e5,
+                A_ex: 15e-12,
+                K_u1: 8e5,
+                D_ind: 3e-3,
+                alpha: 0.05,
+                B_ext: [0.01, 0.02, 0.05],
+            },
+            ot: {
+                J: 8.0e10,
+                theta_OH: 0.35,
+                T_int: 0.5,
+                eta_LS: 0.45,
+                eta_FL_OT: 0.2,
+                t_FM: 1.0e-9,
+                p_vec: [0, -1, 0],
+            },
+        });
+        assert.equal(fullOtMx3.valid, true);
+        assert.equal(fullOtMx3.script.includes('RemoveCustomFields()'), true);
+        assert.equal(fullOtMx3.script.includes('B_OT_FL := Mul('), false);
+        const addFieldMatches = fullOtMx3.script.match(/AddFieldTerm\(/g) ?? [];
+        assert.equal(
+            addFieldMatches.length,
+            1,
+            'Full OT codegen must fold B_OT_FL once into B_ext and register only 1 Cross(m, ConstVector) custom field',
+        );
+        const parsedFull = parseMx3Script(fullOtMx3.script);
+        const expectedBy = 0.02 + ot.B_FL_OT.value! * -1;
+        assertApprox(parsedFull.extracted.B_ext?.value[0] ?? null, 0.01, 1e-12);
+        assertApprox(parsedFull.extracted.B_ext?.value[1] ?? null, expectedBy, 1e-9);
+        assertApprox(parsedFull.extracted.B_ext?.value[2] ?? null, 0.05, 1e-12);
+    });
+
+    it('computes rigid-skyrmion Thiele dynamics, scale-invariant D_xx >= 4*pi, and exact theta_SkH^STT = 0 at xi = alpha', () => {
+        const sk = solveSkyrmionVariational({
+            M_s: 376e3,
+            A: 7.5e-12,
+            K_u: 200e3,
+            D_ind: 1.07e-3,
+            D_bulk: 0,
+            t: 60e-9,
+            B_z: 0.05,
+            polarity: -1,
+            helicityMode: 'neel',
+        });
+        assert.ok(sk.minima.length >= 1);
+        const br = sk.minima[0]!;
+        const sot = computeSot({
+            M_s: 376e3,
+            t_FM: 60e-9,
+            J: 1.0e11,
+            theta_SH: 0.1,
+        });
+        const zl = computeZhangLi({
+            M_s: 376e3,
+            J: 1.0e11,
+            Pol: 0.5,
+            xi: 0.05,
+        });
+
+        // 1. At xi === alpha, Zhang-Li STT skyrmion Hall angle MUST vanish identically (0, not -0)
+        const thieleGalilean = computeSkyrmionThieleDynamics({
+            c: br.c,
+            w: br.w,
+            polarity: -1,
+            gamma_h: br.gamma_h,
+            alpha: 0.05,
+            B_DL_sot: sot.B_DL.value!,
+            u_LLG_stt: zl.u_LLG.value!,
+            xi_stt: 0.05,
+        });
+        assert.equal(thieleGalilean.valid, true);
+        assertNoNonFiniteAnywhere(thieleGalilean);
+        assert.ok(
+            thieleGalilean.D_xx.value! > 4 * Math.PI,
+            'D_xx must satisfy Bogomolnyi topological bound D_xx >= 4*pi*|Q|',
+        );
+        assertApprox(
+            Math.abs(thieleGalilean.G_gyro.value!),
+            4 * Math.PI,
+            1e-14,
+            '|G| = 4*pi*|Q| for |p| = 1',
+        );
+        assert.equal(Object.is(thieleGalilean.theta_SkH_STT_deg.value, 0), true);
+        assertApprox(
+            thieleGalilean.v_STT_mag.value!,
+            Math.abs(zl.u_LLG.value!),
+            1e-14,
+            '|v_STT| = |u_LLG| when xi = alpha',
+        );
+        assert.ok(Math.abs(thieleGalilean.theta_SkH_SOT_deg.value!) > 5);
+
+        // 2. Scale invariance of D_xx under (c, w) -> (3*c, 3*w) and polarity sign reversal
+        const thieleScaledFlip = computeSkyrmionThieleDynamics({
+            c: 3 * br.c,
+            w: 3 * br.w,
+            polarity: 1,
+            gamma_h: Math.PI,
+            alpha: 0.05,
+            B_DL_sot: sot.B_DL.value!,
+            u_LLG_stt: zl.u_LLG.value!,
+            xi_stt: 0.15,
+        });
+        assert.equal(thieleScaledFlip.valid, true);
+        assertApprox(
+            thieleScaledFlip.D_xx.value!,
+            thieleGalilean.D_xx.value!,
+            1e-10,
+            '2D conformal scale invariance of D_xx',
+        );
+        assertApprox(
+            thieleScaledFlip.theta_SkH_SOT_deg.value!,
+            -thieleGalilean.theta_SkH_SOT_deg.value!,
+            1e-10,
+            'Opposite core polarity flips SOT Hall angle sign',
+        );
+        assert.notEqual(thieleScaledFlip.theta_SkH_STT_deg.value!, 0);
+
+        // 3. Physical sign & asymptotic checks:
+        // (a) Outward Neel skyrmion (p = -1, Q = -1, gamma_h = 0) under p_SOT = (0, -1, 0) and B_DL > 0:
+        //     moves forward along +x (v_x > 0) and deflects toward +y (v_y > 0, theta_SkH^SOT > 0).
+        assert.ok(
+            thieleGalilean.theta_SkH_SOT_deg.value! > 0,
+            `Expected positive SOT Hall angle for Q = -1, got ${thieleGalilean.theta_SkH_SOT_deg.value}`,
+        );
+        assert.ok(
+            thieleGalilean.v_SOT_vec !== null &&
+                thieleGalilean.v_SOT_vec[0] > 0 &&
+                thieleGalilean.v_SOT_vec[1] > 0,
+            `Expected forward +x and transverse +y SOT velocity for p=-1, gamma_h=0, p_SOT=-y, B_DL>0; got ${JSON.stringify(thieleGalilean.v_SOT_vec)}`,
+        );
+        assertApprox(
+            (Math.atan2(thieleGalilean.v_SOT_vec![1], thieleGalilean.v_SOT_vec![0]) * 180) /
+                Math.PI,
+            thieleGalilean.theta_SkH_SOT_deg.value!,
+            1e-10,
+            'Vector velocity angle matches reported theta_SkH^SOT',
+        );
+
+        // (b) Non-adiabatic Zhang-Li limit (xi >> alpha) converges identically in sign and magnitude to theta_SkH^SOT
+        const thieleHighXi = computeSkyrmionThieleDynamics({
+            c: br.c,
+            w: br.w,
+            polarity: -1,
+            gamma_h: 0,
+            alpha: 0.05,
+            B_DL_sot: sot.B_DL.value!,
+            u_LLG_stt: zl.u_LLG.value!,
+            xi_stt: 1e6,
+        });
+        assertApprox(
+            thieleHighXi.theta_SkH_STT_deg.value!,
+            thieleGalilean.theta_SkH_SOT_deg.value!,
+            1e-4,
+            'theta_SkH^STT(xi >> alpha) must converge to theta_SkH^SOT = atan2(-4*pi*Q, alpha*D_xx)',
+        );
+
+        // (c) Large-bubble 1D wall limit (c >> w, alpha*D_xx >> |G|, Walker width Delta = w / 2 in 360-deg ansatz):
+        //     |v_SOT| -> (pi / 2) * gamma_LL * Delta * |B_DL| / alpha (Thiaville 2012, Eq. 9)
+        const wBubble = 5e-9;
+        const deltaWalker = 0.5 * wBubble;
+        const bDlTest = 10e-3;
+        const alphaBubble = 0.5;
+        const gammaMuMax3 = 1.7595e11;
+        const thieleBubble = computeSkyrmionThieleDynamics({
+            c: 4000e-9,
+            w: wBubble,
+            polarity: -1,
+            gamma_h: 0,
+            alpha: alphaBubble,
+            B_DL_sot: bDlTest,
+            gamma: { mode: 'mumax3' },
+        });
+        const thiaville1dSpeed =
+            (0.5 * Math.PI * gammaMuMax3 * deltaWalker * bDlTest) / alphaBubble;
+        assertApprox(
+            thieleBubble.v_SOT_mag.value!,
+            thiaville1dSpeed,
+            5e-5,
+            'Large-radius skyrmion bubble speed converges to Thiaville 1D SOT wall limit (pi/2)*gamma*Delta*B_DL/alpha',
+        );
+    });
+
+    it('computes single-domain thermal stability Delta & Neel-Arrhenius lifetime with overflow and T=0 / K_eff<=0 guards', () => {
+        const vol = Math.PI * (20e-9) ** 2 * 1.2e-9;
+        const stable = computeSingleDomainThermalStability({
+            K_eff: 3.5e5,
+            V: vol,
+            T: 300,
+            tau_0: 1e-9,
+        });
+        assert.equal(stable.valid, true);
+        assertNoNonFiniteAnywhere(stable);
+        const expectedDelta = (3.5e5 * vol) / (K_BOLTZMANN * 300);
+        assertApprox(stable.Delta.value!, expectedDelta, 1e-13);
+        assert.equal(
+            stable.regime === 'non-volatile-10yr',
+            expectedDelta >= stable.Delta_10yr_criterion.value!,
+        );
+
+        // Extreme barrier (Delta > 1500) where Math.exp overflows float64: must produce zero Infinity/NaN leaves
+        const huge = computeSingleDomainThermalStability({
+            K_eff: 2.0e6,
+            V: (200e-9) ** 3,
+            T: 4.2,
+            tau_0: 1e-9,
+        });
+        assert.equal(huge.valid, true);
+        assertNoNonFiniteAnywhere(huge);
+        assert.equal(huge.tau_s.status, 'na');
+        assert.ok(huge.log10_tau_years.value! > 500);
+        assert.equal(huge.regime, 'non-volatile-10yr');
+
+        // K_eff <= 0 guard
+        const easyPlane = computeSingleDomainThermalStability({
+            K_eff: -1.5e4,
+            V: vol,
+            T: 300,
+        });
+        assert.equal(easyPlane.valid, true);
+        assert.equal(easyPlane.regime, 'unstable-keff');
+
+        // T = 0 K guard
+        const zeroK = computeSingleDomainThermalStability({
+            K_eff: 3.5e5,
+            V: vol,
+            T: 0,
+        });
+        assert.equal(zeroK.valid, true);
+        assert.equal(zeroK.regime, 'zero-temperature');
+        assert.equal(zeroK.Delta.status, 'na');
+    });
+
+    it('computes explicit exchange CFL timestep ceiling (dt_CFL ~ dx^2, Nz=1 2D stencil) and Larmor period', () => {
+        const cfl2nm = computeExchangeCflAdvisory({
+            M_s: 5.8e5,
+            A_ex: 15e-12,
+            dx: 2e-9,
+            dy: 2e-9,
+            dz: 0.4e-9,
+            Nz: 1,
+            alpha: 0.02,
+            B_eff: 0.9,
+            fixDt: 1e-12,
+        });
+        const cfl1nm = computeExchangeCflAdvisory({
+            M_s: 5.8e5,
+            A_ex: 15e-12,
+            dx: 1e-9,
+            dy: 1e-9,
+            dz: 0.4e-9,
+            Nz: 1,
+            alpha: 0.02,
+            B_eff: 0.9,
+            fixDt: 1e-15,
+        });
+        assert.equal(cfl2nm.valid, true);
+        assert.equal(cfl1nm.valid, true);
+        assertNoNonFiniteAnywhere(cfl2nm);
+        assertApprox(
+            cfl2nm.dt_CFL.value! / cfl1nm.dt_CFL.value!,
+            4.0,
+            1e-13,
+            'dt_CFL scales quadratically with dx^2 for Nz=1',
+        );
+        assert.equal(cfl2nm.fixDtExceedsCfl, true);
+        assert.equal(cfl1nm.fixDtExceedsCfl, false);
+        assert.equal(cfl2nm.T_Larmor.status, 'ok');
+
+        // Nz > 1 activates vertical 1/dz^2 stencil weight and drastically tightens dt_CFL when dz = 0.4 nm
+        const cfl3d = computeExchangeCflAdvisory({
+            M_s: 5.8e5,
+            A_ex: 15e-12,
+            dx: 2e-9,
+            dy: 2e-9,
+            dz: 0.4e-9,
+            Nz: 4,
+            alpha: 0.02,
+        });
+        assert.ok(cfl3d.dt_CFL.value! < cfl2nm.dt_CFL.value! / 10);
+    });
+
+    it('emits float32-safe SetCellsize expressions without noisy 17-digit IEEE-754 decimals', () => {
+        const step = 625e-9 / 480; // 1.3020833333333334e-9
+        const formatted = formatMx3CellStep(step, 480);
+        assert.equal(formatted, '625e-9 / 480');
+        assert.equal(/\d{8,}/.test(formatted), false);
+
+        const mx3 = generateMx3Script({
+            grid: { Nx: 480, Ny: 480, Nz: 1, dx: step, dy: step, dz: 60e-9 },
+            material: { M_s: 376e3, A_ex: 7.5e-12, K_u1: 200e3, D_ind: 1.07e-3, alpha: 0.05 },
+        });
+        assert.equal(mx3.valid, true);
+        assert.ok(mx3.script.includes('SetCellsize(625e-9 / 480, 625e-9 / 480, 6e-8)'));
+        const reparsed = parseMx3Script(mx3.script);
+        assertApprox(reparsed.extracted.cellSize?.dx ?? null, step, 1e-12);
+    });
+
+    it('evaluates trivial 2D states (Uniform, 1D Bloch/Neel Domain Wall) and Q=0 Type-II Bubble accurately', () => {
+        const grid = { Nx: 48, Ny: 48, Lx: 100e-9, Ly: 100e-9, periodic: false };
+        const uniformRes = analyzeTopologicalTexture({
+            ansatz: {
+                geometryMode: 'uniform',
+                polarity: 1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: 15e-9,
+                windingMode: 'multi-pi',
+            },
+            grid,
+        });
+        assert.equal(uniformRes.valid, true);
+        assert.equal(uniformRes.textureKind, 'uniform-domain');
+        assert.equal(uniformRes.analytical.Q.value, 0);
+        assertApprox(uniformRes.discretization?.Q_BL.value ?? null, 0, 1e-12);
+
+        const blochWall = analyzeTopologicalTexture({
+            ansatz: {
+                geometryMode: 'domain-wall-1d',
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: Math.PI / 2,
+                characteristicRadius: 12e-9,
+                windingMode: 'multi-pi',
+            },
+            grid,
+        });
+        const neelWall = analyzeTopologicalTexture({
+            ansatz: {
+                geometryMode: 'domain-wall-1d',
+                polarity: -1,
+                vorticity: 1,
+                helicityRad: 0,
+                characteristicRadius: 12e-9,
+                windingMode: 'multi-pi',
+            },
+            grid,
+        });
+        assert.equal(blochWall.textureKind, 'domain-wall-1d');
+        assert.equal(neelWall.textureKind, 'domain-wall-1d');
+        assert.equal(blochWall.ltem?.visibility, 'visible');
+        assert.equal(neelWall.ltem?.visibility, 'invisible');
+        assert.equal(neelWall.ltem?.requiresSampleTilt, true);
+
+        const bubble = analyzeTopologicalTexture({
+            ansatz: {
+                geometryMode: 'polar',
+                polarity: -1,
+                vorticity: 0,
+                helicityRad: 0,
+                characteristicRadius: 18e-9,
+                windingMode: 'multi-pi',
+                radialWindingK: 1,
+            },
+            grid,
+        });
+        assert.equal(bubble.textureKind, 'trivial-radial-texture');
+        assert.equal(bubble.analytical.Q.value, 0);
+        assertApprox(bubble.discretization?.Q_BL.value ?? null, 0, 1e-12);
+    });
+
+    it('guards MuMax3 engine/torque.go Pol == 0 && J != 0 runtime assertion across MTJ, SOT, and Zhang-Li .mx3 codegen', () => {
+        const mtjZeroPol = computeMtjSlonczewski({
+            M_s: 8e5,
+            t_FM: 1.2e-9,
+            J_z: 2.5e10,
+            Pol: 0,
+            Lambda: 1.8,
+            EpsilonPrime: 0,
+            p_vec: [0, 0, 1],
+        });
+        assert.equal(mtjZeroPol.valid, true);
+        assert.ok(mtjZeroPol.mx3Snippet.includes('J = vector(0, 0, 0)'));
+        assert.ok(
+            mtjZeroPol.warnings.some((w) => w.includes('spin polarization should not be 0')),
+        );
+
+        const grid = { Nx: 64, Ny: 64, Nz: 1, dx: 2e-9, dy: 2e-9, dz: 1.2e-9 };
+        const material = { M_s: 8e5, A_ex: 13e-12, K_u1: 5e5, alpha: 0.01 };
+
+        const mtjCodegen = generateMx3Script({
+            grid,
+            material,
+            mtj: {
+                J_z: 2.5e10,
+                Pol: 0,
+                Lambda: 1.8,
+                EpsilonPrime: 0,
+                t_FM: 1.2e-9,
+                p_vec: [0, 0, 1],
+            },
+        });
+        assert.equal(mtjCodegen.valid, true);
+        assert.ok(mtjCodegen.script.includes('J = vector(0, 0, 0)'));
+        assert.ok(
+            mtjCodegen.warnings.some((w) => w.includes('spin polarization should not be 0')),
+        );
+
+        const sotSlonZeroPol = generateMx3Script({
+            grid,
+            material,
+            sot: {
+                mode: 'slonczewski',
+                J: 5e11,
+                theta_SH: 0,
+                t_FM: 1.2e-9,
+                p_vec: [0, -1, 0],
+            },
+        });
+        assert.equal(sotSlonZeroPol.valid, true);
+        assert.ok(sotSlonZeroPol.script.includes('J = vector(0, 0, 0)'));
+        assert.ok(
+            sotSlonZeroPol.warnings.some((w) => w.includes('spin polarization should not be 0')),
+        );
+
+        const zlZeroPol = generateMx3Script({
+            grid,
+            material,
+            zhangLi: {
+                J_vec: [1e12, 0, 0],
+                Pol: 0,
+                xi: 0.02,
+            },
+        });
+        assert.equal(zlZeroPol.valid, true);
+        assert.ok(zlZeroPol.script.includes('J = vector(0, 0, 0)'));
+        assert.ok(
+            zlZeroPol.warnings.some((w) => w.includes('spin polarization should not be 0')),
         );
     });
 });

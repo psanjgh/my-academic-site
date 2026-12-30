@@ -133,6 +133,8 @@ export interface ResolvedSvgPalette {
     readonly background: string;
     readonly foreground: string;
     readonly accent: string;
+    readonly series2: string;
+    readonly series3: string;
     readonly muted: string;
     readonly border: string;
     readonly fontSans: string;
@@ -140,9 +142,11 @@ export interface ResolvedSvgPalette {
 }
 
 export const CSS_VAR_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
-    background: 'var(--background)',
+    background: 'var(--cf-card-bg, var(--background))',
     foreground: 'var(--foreground)',
     accent: 'var(--accent)',
+    series2: 'var(--cf-plot-series-2, #b22222)',
+    series3: 'var(--cf-plot-series-3, #0f766e)',
     muted: 'var(--text-muted)',
     border: 'var(--border)',
     fontSans: 'var(--font-sans, Inter, system-ui, sans-serif)',
@@ -168,6 +172,8 @@ export const PUBLICATION_LIGHT_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
     background: RESOLVED_LIGHT_THEME.background,
     foreground: RESOLVED_LIGHT_THEME.foreground,
     accent: RESOLVED_LIGHT_THEME.accent,
+    series2: '#b22222',
+    series3: '#0f766e',
     muted: RESOLVED_LIGHT_THEME.muted,
     border: RESOLVED_LIGHT_THEME.border,
     fontSans:
@@ -181,6 +187,8 @@ export const PUBLICATION_DARK_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
     background: RESOLVED_DARK_THEME.background,
     foreground: RESOLVED_DARK_THEME.foreground,
     accent: RESOLVED_DARK_THEME.accent,
+    series2: '#7dd3fc',
+    series3: '#6ee7b7',
     muted: RESOLVED_DARK_THEME.muted,
     border: RESOLVED_DARK_THEME.border,
     fontSans:
@@ -188,6 +196,82 @@ export const PUBLICATION_DARK_SVG_PALETTE: ResolvedSvgPalette = Object.freeze({
     fontMono:
         '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 });
+
+/**
+ * Resolves a distinct publication curve color for multi-series 1D plots (`Post_Processing` style:
+ * primary navy/terracotta accent, secondary crimson/sky, tertiary deep-teal/mint).
+ */
+export function resolveSeriesColor(
+    seriesIndex: number,
+    strokeToken: SvgStrokeToken,
+    palette: ResolvedSvgPalette,
+): string {
+    if (seriesIndex === 0 && strokeToken === 'accent') {
+        return palette.accent;
+    }
+    if (seriesIndex === 1) {
+        return palette.series2;
+    }
+    if (seriesIndex === 2) {
+        return palette.series3;
+    }
+    switch (strokeToken) {
+        case 'accent':
+            return palette.accent;
+        case 'foreground':
+            return palette.foreground;
+        case 'muted':
+            return palette.muted;
+        case 'border':
+            return palette.border;
+    }
+}
+
+/**
+ * Computes midpoint minor-tick pixel positions (`n_minor = 2` subdivisions between
+ * adjacent evenly spaced major ticks, clamped inside `[minPx, maxPx]`) matching
+ * `Post_Processing` (`magpost/plot/core.py`) 4-sided inward minor ticks.
+ */
+export function computeAxisMinorTickPositions(
+    majorTicks: readonly SvgAxisTick[],
+    minPx: number,
+    maxPx: number,
+): readonly number[] {
+    if (majorTicks.length < 2) {
+        return Object.freeze([]);
+    }
+    const sorted = [...majorTicks].sort((a, b) => a.positionPx - b.positionPx);
+    const stepPx = sorted[1]!.positionPx - sorted[0]!.positionPx;
+    if (!Number.isFinite(stepPx) || stepPx < 14) {
+        return Object.freeze([]);
+    }
+    // Skip log-spaced ticks whose pixel spacing varies across decades
+    for (let i = 1; i < sorted.length - 1; i++) {
+        const d = sorted[i + 1]!.positionPx - sorted[i]!.positionPx;
+        if (Math.abs(d - stepPx) > 2.5) {
+            return Object.freeze([]);
+        }
+    }
+    const halfStep = 0.5 * stepPx;
+    const out: number[] = [];
+    const lo = Math.min(minPx, maxPx) + 1.5;
+    const hi = Math.max(minPx, maxPx) - 1.5;
+    const beforeFirst = fmtPx(sorted[0]!.positionPx - halfStep);
+    if (beforeFirst >= lo && beforeFirst <= hi) {
+        out.push(beforeFirst);
+    }
+    for (let i = 0; i < sorted.length - 1; i++) {
+        const mid = fmtPx(sorted[i]!.positionPx + halfStep);
+        if (mid >= lo && mid <= hi) {
+            out.push(mid);
+        }
+    }
+    const afterLast = fmtPx(sorted[sorted.length - 1]!.positionPx + halfStep);
+    if (afterLast >= lo && afterLast <= hi) {
+        out.push(afterLast);
+    }
+    return Object.freeze(out);
+}
 
 const DEFAULT_SVG_WIDTH = 640;
 const DEFAULT_SVG_HEIGHT = 360;
@@ -1085,8 +1169,27 @@ export function buildStonerWohlfarthAstroidPlot(input: StonerWohlfarthPlotInput)
 }
 
 // ---------------------------------------------------------------------------
-// 4. Callen-Callen Thermal Power-Law Scaling X(m) & Chiral / SRT Crossovers
+// 4. Callen-Callen Finite-Temperature Power-Law Scaling vs T / T_C
 // ---------------------------------------------------------------------------
+
+/** Critical exponent beta in Kuz'min / Bloch-spin-wave interpolation m(T/T_C) = [1 - (T/T_C)^(3/2)]^beta. */
+export const CALLEN_REDUCED_TEMP_BETA = 0.365;
+
+/** Evaluates reduced magnetization m(T/T_C) = [1 - (T/T_C)^(3/2)]^0.365 on t_r = T / T_C in [0, 1]. */
+export function evaluateReducedMagFromTempRatio(tRatio: number): number {
+    if (!Number.isFinite(tRatio) || tRatio <= 0) return 1;
+    if (tRatio >= 1) return 0;
+    const base = Math.max(0, 1 - Math.pow(tRatio, 1.5));
+    return normalizeZero(Math.pow(base, CALLEN_REDUCED_TEMP_BETA));
+}
+
+/** Exact inverse T / T_C = [1 - m^(1 / 0.365)]^(2/3) mapping m in [0, 1] onto T / T_C in [0, 1]. */
+export function evaluateTempRatioFromReducedMag(m: number): number {
+    if (!Number.isFinite(m) || m >= 1) return 0;
+    if (m <= 0) return 1;
+    const inner = Math.max(0, 1 - Math.pow(m, 1 / CALLEN_REDUCED_TEMP_BETA));
+    return normalizeZero(Math.pow(inner, 2 / 3));
+}
 
 export interface CallenCallenPlotInput {
     readonly reference: CoreStaticInput;
@@ -1104,8 +1207,8 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
     if (!baseStatics.valid) {
         return buildEmptyPlot({
             kind: 'callen-callen',
-            title: 'Callen-Callen Thermal Scaling vs Reduced Magnetization m',
-            xAxisLabel: 'Reduced Magnetization m = M_s(T) / M_s(0)',
+            title: 'Callen-Callen Finite-Temperature Power-Law Scaling',
+            xAxisLabel: 'Reduced Temperature T / T_C  (m = [1 - (T/T_C)^(3/2)]^0.365)',
             yAxisLabel: 'Normalized Scaling Ratio',
             reason: 'Reference T = 0 core static parameters are invalid.',
             ...(input.width !== undefined ? { width: input.width } : {}),
@@ -1120,31 +1223,33 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
     const pK = isFiniteNumber(input.pK) && input.pK >= 0 ? input.pK : 3;
     const pD = isFiniteNumber(input.pD) && input.pD >= 0 ? input.pD : 2;
 
-    const d0Abs = baseStatics.D_abs.status === 'ok' && baseStatics.D_abs.value !== null
-        ? baseStatics.D_abs.value
-        : 0;
+    const d0Abs =
+        baseStatics.D_abs.status === 'ok' && baseStatics.D_abs.value !== null
+            ? baseStatics.D_abs.value
+            : 0;
     const dN = baseStatics.demag.dN.value ?? 1;
 
-    const nPts = Math.min(240, Math.max(50, Math.floor(input.samplePoints ?? 100)));
-    const mMin = 0.05;
+    const nPts = Math.min(240, Math.max(60, Math.floor(input.samplePoints ?? 120)));
     const xDomain: readonly [number, number] = Object.freeze([0, 1]);
 
-    const aRatioRaw: Array<{ m: number; y: number }> = [];
-    const kRatioRaw: Array<{ m: number; y: number }> = [];
-    const kappaRaw: Array<{ m: number; y: number }> = [];
-    let yMax = 1.05;
+    const mRatioRaw: Array<{ tRatio: number; y: number }> = [];
+    const aRatioRaw: Array<{ tRatio: number; y: number }> = [];
+    const kRatioRaw: Array<{ tRatio: number; y: number }> = [];
+    let kappaOneCrossTr: number | null = null;
     let kappaOneCrossM: number | null = null;
     let prevKappaDiff: number | null = null;
-    let prevM = mMin;
+    let prevTr = 0;
 
     for (let i = 0; i < nPts; i++) {
-        const m = normalizeZero(mMin + ((1 - mMin) * i) / (nPts - 1));
-        const rA = normalizeZero(Math.pow(m, pA));
-        const rK = normalizeZero(Math.pow(m, pK));
-        aRatioRaw.push({ m, y: rA });
-        kRatioRaw.push({ m, y: rK });
+        const tRatio = normalizeZero(i / (nPts - 1));
+        const m = evaluateReducedMagFromTempRatio(tRatio);
+        const rA = m === 0 ? (pA === 0 ? 1 : 0) : normalizeZero(Math.pow(m, pA));
+        const rK = m === 0 ? (pK === 0 ? 1 : 0) : normalizeZero(Math.pow(m, pK));
+        mRatioRaw.push({ tRatio, y: m });
+        aRatioRaw.push({ tRatio, y: rA });
+        kRatioRaw.push({ tRatio, y: rK });
 
-        if (d0Abs > 0) {
+        if (d0Abs > 0 && m > 0.02) {
             const msT = input.reference.M_s * m;
             const aT = input.reference.A_ex * rA;
             const kuT = input.reference.K_u1 * rK;
@@ -1162,38 +1267,36 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
                     ) {
                         const denom = Math.abs(prevKappaDiff) + Math.abs(diff);
                         const frac = denom > 0 ? Math.abs(prevKappaDiff) / denom : 0;
-                        kappaOneCrossM = normalizeZero(prevM + frac * (m - prevM));
+                        const crossTr = normalizeZero(prevTr + frac * (tRatio - prevTr));
+                        kappaOneCrossTr = crossTr;
+                        kappaOneCrossM = evaluateReducedMagFromTempRatio(crossTr);
                     }
                     prevKappaDiff = diff;
-                    prevM = m;
-
-                    if (cleanKap <= 3.5) {
-                        kappaRaw.push({ m, y: cleanKap });
-                        if (cleanKap > yMax) yMax = cleanKap;
-                    }
+                    prevTr = tRatio;
                 }
             }
         }
     }
 
-    const yDomain = Object.freeze(ensureNonDegenerateDomain(0, Math.min(3.6, yMax * 1.06), 0));
+    // Keep yDomain strictly normalized to [0, 1.05] so kappa(T) > 1 never compresses the [0, 1] power-law curves.
+    const yDomain = Object.freeze(ensureNonDegenerateDomain(0, 1.05, 0));
 
-    const toPts = (arr: ReadonlyArray<{ m: number; y: number }>): SvgPoint2D[] =>
+    const toPts = (arr: ReadonlyArray<{ tRatio: number; y: number }>): SvgPoint2D[] =>
         arr.map((p) => ({
-            xData: p.m,
+            xData: p.tRatio,
             yData: p.y,
-            xPx: mapLinearX(p.m, xDomain, box),
+            xPx: mapLinearX(p.tRatio, xDomain, box),
             yPx: mapLinearY(p.y, yDomain, box),
         }));
 
+    const mPts = toPts(mRatioRaw);
     const aPts = toPts(aRatioRaw);
     const kPts = toPts(kRatioRaw);
-    const kapPts = toPts(kappaRaw);
 
     const series: SvgPlotSeries[] = [
         {
             id: 'cc-ku',
-            label: `K_u1(m)/K_0 = m^${fmtTickLabel(pK)}`,
+            label: `K_u1(T)/K_0 = m^${fmtTickLabel(pK)}`,
             strokeToken: 'accent',
             strokeWidth: 2.2,
             dashStyle: 'solid',
@@ -1202,53 +1305,55 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
         },
         {
             id: 'cc-aex',
-            label: `A_ex(m)/A_0 = m^${fmtTickLabel(pA)}`,
+            label: `A_ex(T)/A_0 = m^${fmtTickLabel(pA)}`,
             strokeToken: 'muted',
-            strokeWidth: 1.6,
+            strokeWidth: 1.8,
             dashStyle: 'dashed',
             pathD: buildPathD(aPts),
             points: Object.freeze(aPts),
         },
+        {
+            id: 'cc-ms',
+            label: 'M_s(T)/M_0 = m(T)',
+            strokeToken: 'foreground',
+            strokeWidth: 1.5,
+            dashStyle: 'solid',
+            pathD: buildPathD(mPts),
+            points: Object.freeze(mPts),
+        },
     ];
 
     const referenceLines: SvgReferenceLine[] = [];
-    if (kapPts.length >= 2) {
-        series.push({
-            id: 'cc-kappa',
-            label: 'kappa(m) = |D(m)| / D_c(m)',
-            strokeToken: 'foreground',
-            strokeWidth: 1.8,
-            dashStyle: 'dotted',
-            pathD: buildPathD(kapPts),
-            points: Object.freeze(kapPts),
-        });
-        if (yDomain[1] >= 1) {
-            referenceLines.push({
-                id: 'kappa-1',
-                orientation: 'horizontal',
-                dataValue: 1,
-                positionPx: mapLinearY(1, yDomain, box),
-                strokeToken: 'muted',
-                dashStyle: 'dotted',
-                label: 'kappa = 1 (stripe threshold)',
-            });
-        }
-    }
 
     const markers: SvgPlotMarker[] = [];
-    if (kappaOneCrossM !== null) {
+    if (kappaOneCrossTr !== null && kappaOneCrossM !== null) {
+        referenceLines.push({
+            id: 'kappa-one-tr',
+            orientation: 'vertical',
+            dataValue: kappaOneCrossTr,
+            positionPx: mapLinearX(kappaOneCrossTr, xDomain, box),
+            strokeToken: 'muted',
+            dashStyle: 'dotted',
+            label: 'kappa(T) = 1',
+        });
+        const crossY =
+            kappaOneCrossM === 0
+                ? pK === 0
+                    ? 1
+                    : 0
+                : normalizeZero(Math.pow(kappaOneCrossM, pK));
         markers.push({
             id: 'kappa-crossover',
             kind: 'barrier',
             shape: 'diamond',
-            xData: kappaOneCrossM,
-            yData: 1,
-            xPx: mapLinearX(kappaOneCrossM, xDomain, box),
-            yPx: mapLinearY(1, yDomain, box),
+            xData: kappaOneCrossTr,
+            yData: crossY,
+            xPx: mapLinearX(kappaOneCrossTr, xDomain, box),
+            yPx: mapLinearY(crossY, yDomain, box),
             radiusPx: 4,
             strokeToken: 'foreground',
             fillToken: 'background',
-            label: `kappa = 1 at m = ${kappaOneCrossM.toFixed(2)}`,
+            label: `kappa = 1 (T/T_C = ${kappaOneCrossTr.toFixed(2)}, m = ${kappaOneCrossM.toFixed(2)})`,
         });
     }
 
@@ -1260,19 +1365,20 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
         input.activeM <= 1
     ) {
         const mOp = normalizeZero(input.activeM);
+        const trOp = evaluateTempRatioFromReducedMag(mOp);
         const yOp = normalizeZero(Math.pow(mOp, pK));
         markers.push({
             id: 'cc-active-m',
             kind: 'operating-point',
             shape: 'circle',
-            xData: mOp,
+            xData: trOp,
             yData: yOp,
-            xPx: mapLinearX(mOp, xDomain, box),
+            xPx: mapLinearX(trOp, xDomain, box),
             yPx: mapLinearY(yOp, yDomain, box),
             radiusPx: 4.5,
             strokeToken: 'accent',
             fillToken: 'accent',
-            label: `m = ${fmtTickLabel(mOp)}`,
+            label: `m = ${fmtTickLabel(mOp)} (T/T_C = ${trOp.toFixed(2)})`,
         });
     }
 
@@ -1296,8 +1402,8 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
     return Object.freeze({
         valid: true,
         kind: 'callen-callen',
-        title: 'Callen-Callen Thermal Power-Law Scaling',
-        ariaLabel: `Callen-Callen scaling of anisotropy (m^${pK}), exchange (m^${pA}), and chiral stability parameter kappa(m)`,
+        title: 'Callen-Callen Finite-Temperature Power-Law Scaling',
+        ariaLabel: `Callen-Callen finite-temperature scaling vs T/T_C of anisotropy (m^${pK}), exchange (m^${pA}), and magnetization m(T)`,
         width,
         height,
         viewBox: `0 0 ${width} ${height}`,
@@ -1305,8 +1411,8 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
         xScale: 'linear',
         xDomain,
         yDomain,
-        xAxisLabel: 'Reduced Magnetization m = M_s(T) / M_s(0)',
-        yAxisLabel: 'Normalized Scaling Ratio / kappa(m)',
+        xAxisLabel: 'Reduced Temperature T / T_C  (m = [1 - (T/T_C)^(3/2)]^0.365)',
+        yAxisLabel: 'Normalized Scaling Ratio',
         xTicks: Object.freeze(xTicks),
         yTicks: Object.freeze(yTicks),
         gridlines: Object.freeze(gridlines),
@@ -1535,7 +1641,7 @@ export function buildSkyrmionEnergyPlot(input: SkyrmionEnergyPlotInput): SvgPlot
     const doc: SvgPlotDocument = {
         valid: true,
         kind: 'skyrmion-energy',
-        title: `Skyrmion Variational Energy Landscape (${res.status})`,
+        title: 'Finite-Thickness Skyrmion Variational Energy Landscape E(R)',
         ariaLabel: `Skyrmion energy E(R) landscape with ${res.minima.length} equilibrium minima and ${res.barriers.length} barriers`,
         width,
         height,
@@ -1829,6 +1935,418 @@ function measureVisualCharUnits(text: string): number {
     return total;
 }
 
+export interface SvgPlacedLabel {
+    readonly x: number;
+    readonly y: number;
+    readonly anchor: 'start' | 'end';
+    readonly bbox: {
+        readonly left: number;
+        readonly top: number;
+        readonly right: number;
+        readonly bottom: number;
+    };
+    readonly leaderTo?: { readonly x: number; readonly y: number };
+}
+
+export interface SvgAnnotationLayout {
+    readonly referenceLabels: Readonly<Record<string, SvgPlacedLabel>>;
+    readonly markerLabels: Readonly<Record<string, SvgPlacedLabel>>;
+}
+
+function pointToSegmentDistSq(
+    px: number,
+    py: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+): number {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= 1e-9) {
+        const ux = px - x1;
+        const uy = py - y1;
+        return ux * ux + uy * uy;
+    }
+    let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const qx = x1 + t * dx;
+    const qy = y1 + t * dy;
+    const rx = px - qx;
+    const ry = py - qy;
+    return rx * rx + ry * ry;
+}
+
+function segmentsIntersect2D(
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number,
+): boolean {
+    const orient = (px: number, py: number, qx: number, qy: number, rx: number, ry: number): number =>
+        (qx - px) * (ry - py) - (qy - py) * (rx - px);
+    const o1 = orient(ax, ay, bx, by, cx, cy);
+    const o2 = orient(ax, ay, bx, by, dx, dy);
+    const o3 = orient(cx, cy, dx, dy, ax, ay);
+    const o4 = orient(cx, cy, dx, dy, bx, by);
+    return (
+        ((o1 <= 0 && o2 >= 0) || (o1 >= 0 && o2 <= 0)) &&
+        ((o3 <= 0 && o4 >= 0) || (o3 >= 0 && o4 <= 0))
+    );
+}
+
+function rectToSegmentClearance(
+    rect: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+): number {
+    // Quick inside test on endpoints
+    if (
+        (x1 >= rect.left && x1 <= rect.right && y1 >= rect.top && y1 <= rect.bottom) ||
+        (x2 >= rect.left && x2 <= rect.right && y2 >= rect.top && y2 <= rect.bottom)
+    ) {
+        return 0;
+    }
+    // Quick AABB reject when segment AABB is far from rect
+    const segMinX = Math.min(x1, x2);
+    const segMaxX = Math.max(x1, x2);
+    const segMinY = Math.min(y1, y2);
+    const segMaxY = Math.max(y1, y2);
+    if (segMaxX < rect.left - 48 || segMinX > rect.right + 48 || segMaxY < rect.top - 48 || segMinY > rect.bottom + 48) {
+        const dxOut = segMaxX < rect.left ? rect.left - segMaxX : segMinX > rect.right ? segMinX - rect.right : 0;
+        const dyOut = segMaxY < rect.top ? rect.top - segMaxY : segMinY > rect.bottom ? segMinY - rect.bottom : 0;
+        return Math.hypot(dxOut, dyOut);
+    }
+    // Edge intersection check against all 4 rectangle edges
+    if (
+        segmentsIntersect2D(x1, y1, x2, y2, rect.left, rect.top, rect.right, rect.top) ||
+        segmentsIntersect2D(x1, y1, x2, y2, rect.right, rect.top, rect.right, rect.bottom) ||
+        segmentsIntersect2D(x1, y1, x2, y2, rect.right, rect.bottom, rect.left, rect.bottom) ||
+        segmentsIntersect2D(x1, y1, x2, y2, rect.left, rect.bottom, rect.left, rect.top)
+    ) {
+        return 0;
+    }
+    const dSq = Math.min(
+        pointToSegmentDistSq(rect.left, rect.top, x1, y1, x2, y2),
+        pointToSegmentDistSq(rect.right, rect.top, x1, y1, x2, y2),
+        pointToSegmentDistSq(rect.right, rect.bottom, x1, y1, x2, y2),
+        pointToSegmentDistSq(rect.left, rect.bottom, x1, y1, x2, y2),
+        pointToSegmentDistSq(x1, y1, rect.left, rect.top, rect.right, rect.top),
+        pointToSegmentDistSq(x1, y1, rect.right, rect.top, rect.right, rect.bottom),
+        pointToSegmentDistSq(x1, y1, rect.right, rect.bottom, rect.left, rect.bottom),
+        pointToSegmentDistSq(x1, y1, rect.left, rect.bottom, rect.left, rect.top),
+        pointToSegmentDistSq(x2, y2, rect.left, rect.top, rect.right, rect.top),
+        pointToSegmentDistSq(x2, y2, rect.right, rect.top, rect.right, rect.bottom),
+        pointToSegmentDistSq(x2, y2, rect.right, rect.bottom, rect.left, rect.bottom),
+        pointToSegmentDistSq(x2, y2, rect.left, rect.bottom, rect.left, rect.top),
+    );
+    return Math.sqrt(dSq);
+}
+
+function rectsOverlap(
+    a: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+    b: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+    pad: number = 3,
+): boolean {
+    return !(
+        a.right + pad < b.left ||
+        a.left - pad > b.right ||
+        a.bottom + pad < b.top ||
+        a.top - pad > b.bottom
+    );
+}
+
+/**
+ * Deterministically places all reference-line and marker labels inside `doc.plotBox`
+ * so zero label bounding boxes intersect curve polylines, markers, axes, or one another.
+ */
+export function computePlotAnnotationPlacements(doc: SvgPlotDocument): SvgAnnotationLayout {
+    if (!doc.valid) {
+        return { referenceLabels: Object.freeze({}), markerLabels: Object.freeze({}) };
+    }
+    const b = doc.plotBox;
+    const minLeft = b.left + 5;
+    const maxRight = b.right - 5;
+    const minTop = b.top + 4;
+    const maxBottom = b.bottom - 4;
+
+    const curveSegments: Array<readonly [number, number, number, number]> = [];
+    for (const s of doc.series) {
+        const pts = s.points;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[i]!;
+            const p1 = pts[i + 1]!;
+            curveSegments.push([p0.xPx, p0.yPx, p1.xPx, p1.yPx]);
+        }
+    }
+
+    const refSegments: Array<{
+        readonly id: string;
+        readonly seg: readonly [number, number, number, number];
+    }> = doc.referenceLines.map((r) => ({
+        id: r.id,
+        seg:
+            r.orientation === 'vertical'
+                ? [r.positionPx, b.top, r.positionPx, b.bottom]
+                : [b.left, r.positionPx, b.right, r.positionPx],
+    }));
+
+    const placedBoxes: Array<{
+        readonly left: number;
+        readonly top: number;
+        readonly right: number;
+        readonly bottom: number;
+    }> = [];
+
+    const makeTextRect = (
+        x: number,
+        baselineY: number,
+        anchor: 'start' | 'end',
+        w: number,
+    ): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } => {
+        const left = anchor === 'start' ? x - 1.5 : x - w + 1.5;
+        const right = anchor === 'start' ? x + w - 1.5 : x + 1.5;
+        const top = baselineY - 11;
+        const bottom = baselineY + 3.5;
+        return { left, top, right, bottom };
+    };
+
+    const scoreRect = (
+        rect: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+        ownRefId: string | null,
+        ownMarkerId: string | null,
+        prefDist: number,
+    ): number => {
+        if (
+            rect.left < minLeft ||
+            rect.right > maxRight ||
+            rect.top < minTop ||
+            rect.bottom > maxBottom
+        ) {
+            return -1e9;
+        }
+        for (const prev of placedBoxes) {
+            if (rectsOverlap(rect, prev, 5)) {
+                return -1e8;
+            }
+        }
+        for (const m of doc.markers) {
+            const mr = m.radiusPx + (m.id === ownMarkerId ? 3 : 5);
+            const mBox = {
+                left: m.xPx - mr,
+                top: m.yPx - mr,
+                right: m.xPx + mr,
+                bottom: m.yPx + mr,
+            };
+            if (rectsOverlap(rect, mBox, 0)) {
+                return -5e7;
+            }
+        }
+
+        const padded = {
+            left: rect.left - 3.5,
+            top: rect.top - 3.5,
+            right: rect.right + 3.5,
+            bottom: rect.bottom + 3.5,
+        };
+        const ownRefPadded = {
+            left: rect.left - 2,
+            top: rect.top - 2,
+            right: rect.right + 2,
+            bottom: rect.bottom + 2,
+        };
+
+        let minCurveClear = 40;
+        for (const [x1, y1, x2, y2] of curveSegments) {
+            const d = rectToSegmentClearance(padded, x1, y1, x2, y2);
+            if (d < minCurveClear) {
+                minCurveClear = d;
+                if (minCurveClear === 0) break;
+            }
+        }
+
+        let minRefClear = 20;
+        for (const rf of refSegments) {
+            const [x1, y1, x2, y2] = rf.seg;
+            const d = rectToSegmentClearance(
+                rf.id === ownRefId ? ownRefPadded : padded,
+                x1,
+                y1,
+                x2,
+                y2,
+            );
+            if (d < minRefClear) minRefClear = d;
+        }
+
+        const curveScore = minCurveClear === 0 ? -2e6 : Math.min(minCurveClear, 26) * 20;
+        const refScore = minRefClear === 0 ? -8e5 : Math.min(minRefClear, 14) * 5;
+        return curveScore + refScore - prefDist * 0.22;
+    };
+
+    const refOut: Record<string, SvgPlacedLabel> = {};
+    for (const r of doc.referenceLines) {
+        if (!r.label) continue;
+        const w = Math.ceil(measureVisualCharUnits(r.label) * 6.75) + 6;
+        let best: SvgPlacedLabel | null = null;
+        let bestScore = -Infinity;
+
+        if (r.orientation === 'vertical') {
+            const yFracs = [0.06, 0.14, 0.23, 0.33, 0.44, 0.56, 0.68, 0.79, 0.88, 0.94];
+            const anchors: ReadonlyArray<'start' | 'end'> = ['start', 'end'];
+            for (let yi = 0; yi < yFracs.length; yi++) {
+                const baseY = fmtPx(b.top + 12 + yFracs[yi]! * Math.max(10, b.height - 20));
+                for (const anchor of anchors) {
+                    const cx = fmtPx(anchor === 'start' ? r.positionPx + 8 : r.positionPx - 8);
+                    const rect = makeTextRect(cx, baseY, anchor, w);
+                    const sc = scoreRect(
+                        rect,
+                        r.id,
+                        null,
+                        yi * 2 + (anchor === 'start' ? 0 : 3),
+                    );
+                    if (sc > bestScore) {
+                        bestScore = sc;
+                        best = { x: cx, y: baseY, anchor, bbox: rect };
+                    }
+                }
+            }
+        } else {
+            const xCandidates: ReadonlyArray<{ readonly x: number; readonly anchor: 'start' | 'end'; readonly pen: number }> = [
+                { x: fmtPx(b.right - 8), anchor: 'end', pen: 0 },
+                { x: fmtPx(b.left + 8), anchor: 'start', pen: 3 },
+                { x: fmtPx(b.right - 0.25 * b.width), anchor: 'end', pen: 6 },
+                { x: fmtPx(b.left + 0.25 * b.width), anchor: 'start', pen: 8 },
+            ];
+            const yOffsets = [-7, 14, -19, 26];
+            for (const xc of xCandidates) {
+                for (let oi = 0; oi < yOffsets.length; oi++) {
+                    const baseY = fmtPx(r.positionPx + yOffsets[oi]!);
+                    const rect = makeTextRect(xc.x, baseY, xc.anchor, w);
+                    const sc = scoreRect(rect, r.id, null, xc.pen + oi * 4);
+                    if (sc > bestScore) {
+                        bestScore = sc;
+                        best = { x: xc.x, y: baseY, anchor: xc.anchor, bbox: rect };
+                    }
+                }
+            }
+        }
+
+        if (!best) {
+            const fx =
+                r.orientation === 'vertical'
+                    ? fmtPx(Math.min(maxRight - w, Math.max(minLeft, r.positionPx + 7)))
+                    : fmtPx(maxRight);
+            const fy =
+                r.orientation === 'vertical'
+                    ? fmtPx(b.top + 15)
+                    : fmtPx(Math.max(minTop + 11, r.positionPx - 6));
+            const fa: 'start' | 'end' = r.orientation === 'vertical' ? 'start' : 'end';
+            best = { x: fx, y: fy, anchor: fa, bbox: makeTextRect(fx, fy, fa, w) };
+        }
+        placedBoxes.push(best.bbox);
+        refOut[r.id] = best;
+    }
+
+    const markerOut: Record<string, SvgPlacedLabel> = {};
+    for (const m of doc.markers) {
+        if (!m.label) continue;
+        const w = Math.ceil(measureVisualCharUnits(m.label) * 6.75) + 6;
+        const rad = m.radiusPx;
+        const rawCandidates: Array<{
+            readonly x: number;
+            readonly y: number;
+            readonly anchor: 'start' | 'end';
+            readonly dist: number;
+        }> = [
+            { x: m.xPx + rad + 6, y: m.yPx - 6, anchor: 'start', dist: 6 },
+            { x: m.xPx + rad + 6, y: m.yPx + 13, anchor: 'start', dist: 8 },
+            { x: m.xPx - rad - 6, y: m.yPx - 6, anchor: 'end', dist: 8 },
+            { x: m.xPx - rad - 6, y: m.yPx + 13, anchor: 'end', dist: 10 },
+            { x: m.xPx + rad + 8, y: m.yPx - 19, anchor: 'start', dist: 18 },
+            { x: m.xPx + rad + 8, y: m.yPx + 25, anchor: 'start', dist: 20 },
+            { x: m.xPx - rad - 8, y: m.yPx - 19, anchor: 'end', dist: 20 },
+            { x: m.xPx - rad - 8, y: m.yPx + 25, anchor: 'end', dist: 22 },
+            { x: m.xPx + rad + 16, y: m.yPx - 32, anchor: 'start', dist: 34 },
+            { x: m.xPx + rad + 16, y: m.yPx + 38, anchor: 'start', dist: 36 },
+            { x: m.xPx - rad - 16, y: m.yPx - 32, anchor: 'end', dist: 36 },
+            { x: m.xPx - rad - 16, y: m.yPx + 38, anchor: 'end', dist: 38 },
+            { x: m.xPx + rad + 26, y: m.yPx - 48, anchor: 'start', dist: 50 },
+            { x: m.xPx + rad + 26, y: m.yPx + 52, anchor: 'start', dist: 52 },
+            { x: m.xPx - rad - 26, y: m.yPx - 48, anchor: 'end', dist: 52 },
+            { x: m.xPx - rad - 26, y: m.yPx + 52, anchor: 'end', dist: 54 },
+            { x: m.xPx + rad + 14, y: m.yPx - 68, anchor: 'start', dist: 68 },
+            { x: m.xPx + rad + 14, y: m.yPx + 72, anchor: 'start', dist: 72 },
+            { x: m.xPx - rad - 14, y: m.yPx - 68, anchor: 'end', dist: 68 },
+            { x: m.xPx - rad - 14, y: m.yPx + 72, anchor: 'end', dist: 72 },
+            { x: m.xPx + rad + 14, y: m.yPx - 92, anchor: 'start', dist: 92 },
+            { x: m.xPx + rad + 14, y: m.yPx + 96, anchor: 'start', dist: 96 },
+            { x: m.xPx - rad - 14, y: m.yPx - 92, anchor: 'end', dist: 92 },
+            { x: m.xPx - rad - 14, y: m.yPx + 96, anchor: 'end', dist: 96 },
+            // Open interior quadrant fallbacks (curve-free zones on dense diagonal plots)
+            { x: b.right - 10, y: b.top + 20, anchor: 'end', dist: 110 },
+            { x: b.right - 10, y: b.top + 40, anchor: 'end', dist: 116 },
+            { x: b.right - 10, y: b.top + 60, anchor: 'end', dist: 122 },
+            { x: b.left + 10, y: b.bottom - 12, anchor: 'start', dist: 114 },
+            { x: b.left + 10, y: b.bottom - 32, anchor: 'start', dist: 120 },
+            { x: b.left + 10, y: b.bottom - 52, anchor: 'start', dist: 126 },
+        ];
+
+        let best: SvgPlacedLabel | null = null;
+        let bestScore = -Infinity;
+
+        for (const c of rawCandidates) {
+            const clampedX =
+                c.anchor === 'start'
+                    ? fmtPx(Math.min(maxRight - w, Math.max(minLeft, c.x)))
+                    : fmtPx(Math.min(maxRight, Math.max(minLeft + w, c.x)));
+            const clampedY = fmtPx(Math.min(maxBottom - 3, Math.max(minTop + 10, c.y)));
+            const rect = makeTextRect(clampedX, clampedY, c.anchor, w);
+            const actualDist = Math.hypot(
+                (rect.left + rect.right) * 0.5 - m.xPx,
+                (rect.top + rect.bottom) * 0.5 - m.yPx,
+            );
+            const sc = scoreRect(rect, null, m.id, actualDist);
+            if (sc > bestScore) {
+                bestScore = sc;
+                const needsLeader = actualDist > rad + w * 0.5 + 16;
+                const nearX =
+                    c.anchor === 'start'
+                        ? Math.max(rect.left, Math.min(rect.right, m.xPx))
+                        : Math.min(rect.right, Math.max(rect.left, m.xPx));
+                const nearY = Math.max(rect.top, Math.min(rect.bottom, m.yPx));
+                best = {
+                    x: clampedX,
+                    y: clampedY,
+                    anchor: c.anchor,
+                    bbox: rect,
+                    ...(needsLeader ? { leaderTo: { x: fmtPx(nearX), y: fmtPx(nearY) } } : {}),
+                };
+            }
+        }
+
+        if (!best) {
+            const fx = fmtPx(Math.min(maxRight - w, Math.max(minLeft, m.xPx + rad + 4)));
+            const fy = fmtPx(Math.min(maxBottom - 3, Math.max(minTop + 10, m.yPx - 4)));
+            best = { x: fx, y: fy, anchor: 'start', bbox: makeTextRect(fx, fy, 'start', w) };
+        }
+        placedBoxes.push(best.bbox);
+        markerOut[m.id] = best;
+    }
+
+    return {
+        referenceLabels: Object.freeze(refOut),
+        markerLabels: Object.freeze(markerOut),
+    };
+}
+
 /**
  * Wraps header/subtitle/legend text onto multiple lines within `maxUnits` ASCII-equivalent
  * visual width, preferring `' | '` clause breaks, then whitespace, then character boundaries.
@@ -1954,6 +2472,7 @@ export function renderSvgPlotToString(
 
     interface LegendItemPlacement {
         readonly series: SvgPlotSeries;
+        readonly seriesIndex: number;
         readonly x: number;
         readonly row: number;
     }
@@ -1963,13 +2482,14 @@ export function renderSvgPlotToString(
         const rightLimit = totalWidth - 24;
         let curX = b.left;
         let curRow = 0;
-        for (const s of doc.series) {
+        for (let sIdx = 0; sIdx < doc.series.length; sIdx++) {
+            const s = doc.series[sIdx]!;
             const itemW = 34 + Math.max(4, measureVisualCharUnits(s.label)) * 6.9;
             if (curX > b.left && curX + itemW > rightLimit) {
                 curRow += 1;
                 curX = b.left;
             }
-            legendPlacements.push({ series: s, x: curX, row: curRow });
+            legendPlacements.push({ series: s, seriesIndex: sIdx, x: curX, row: curRow });
             curX += itemW;
         }
         legendRowCount = curRow + 1;
@@ -2028,7 +2548,9 @@ export function renderSvgPlotToString(
             for (const item of legendPlacements) {
                 const s = item.series;
                 const rowY = baseLegendY + item.row * 18;
-                const col = escapeXml(resolveColorToken(s.strokeToken, palette));
+                const col = escapeXml(
+                    resolveSeriesColor(item.seriesIndex, s.strokeToken, palette),
+                );
                 const dash = dashArrayAttr(s.dashStyle);
                 const lineY = fmtPx(rowY - 4);
                 lines.push(
@@ -2062,65 +2584,76 @@ export function renderSvgPlotToString(
         return lines.join('\n');
     }
 
-    // Gridlines
+    // Subtle interior gridlines
     for (const g of doc.gridlines) {
-        const opacity = g.kind === 'dx-cell' ? ' stroke-opacity="0.45"' : '';
+        const opacity =
+            g.kind === 'zero-axis'
+                ? ' stroke-opacity="0.7"'
+                : g.kind === 'dx-cell'
+                  ? ' stroke-opacity="0.4" stroke-dasharray="2 2"'
+                  : ' stroke-opacity="0.38"';
         if (g.orientation === 'vertical') {
             lines.push(
-                `  <line x1="${g.positionPx}" y1="${b.top}" x2="${g.positionPx}" y2="${b.bottom}" stroke="${escapeXml(palette.border)}" stroke-width="1"${opacity} />`,
+                `  <line x1="${g.positionPx}" y1="${b.top}" x2="${g.positionPx}" y2="${b.bottom}" stroke="${escapeXml(palette.border)}" stroke-width="0.9"${opacity} />`,
             );
         } else {
             lines.push(
-                `  <line x1="${b.left}" y1="${g.positionPx}" x2="${b.right}" y2="${g.positionPx}" stroke="${escapeXml(palette.border)}" stroke-width="1"${opacity} />`,
+                `  <line x1="${b.left}" y1="${g.positionPx}" x2="${b.right}" y2="${g.positionPx}" stroke="${escapeXml(palette.border)}" stroke-width="0.9"${opacity} />`,
             );
         }
     }
 
-    // Reference lines & labels
+    const annotationLayout = computePlotAnnotationPlacements(doc);
+
+    // Reference lines & collision-resolved labels
     for (const r of doc.referenceLines) {
         const col = escapeXml(resolveColorToken(r.strokeToken, palette));
         const dash = dashArrayAttr(r.dashStyle);
+        const placed = annotationLayout.referenceLabels[r.id];
         if (r.orientation === 'vertical') {
             lines.push(
                 `  <line x1="${r.positionPx}" y1="${b.top}" x2="${r.positionPx}" y2="${b.bottom}" stroke="${col}" stroke-width="1"${dash} />`,
             );
-            if (r.label) {
-                lines.push(
-                    `  <text x="${fmtPx(r.positionPx + 3)}" y="${fmtPx(b.top + 12)}" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(r.label)}</text>`,
-                );
-            }
         } else {
             lines.push(
                 `  <line x1="${b.left}" y1="${r.positionPx}" x2="${b.right}" y2="${r.positionPx}" stroke="${col}" stroke-width="1"${dash} />`,
             );
-            if (r.label) {
-                lines.push(
-                    `  <text x="${fmtPx(b.right - 4)}" y="${fmtPx(r.positionPx - 4)}" text-anchor="end" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(r.label)}</text>`,
-                );
-            }
+        }
+        if (r.label && placed) {
+            const anchorAttr = placed.anchor === 'end' ? ' text-anchor="end"' : '';
+            lines.push(
+                `  <text x="${fmtPx(placed.x)}" y="${fmtPx(placed.y)}"${anchorAttr} fill="${escapeXml(palette.muted)}" stroke="${escapeXml(palette.background)}" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(r.label)}</text>`,
+            );
         }
     }
 
-    // Plot frame
-    lines.push(
-        `  <rect x="${b.left}" y="${b.top}" width="${b.width}" height="${b.height}" fill="none" stroke="${escapeXml(palette.border)}" stroke-width="1" />`,
-    );
-
-    // Series paths
-    for (const s of doc.series) {
+    // Series paths (multi-curve publication color distinction)
+    for (let sIdx = 0; sIdx < doc.series.length; sIdx++) {
+        const s = doc.series[sIdx]!;
         if (!s.pathD) continue;
-        const col = escapeXml(resolveColorToken(s.strokeToken, palette));
+        const col = escapeXml(resolveSeriesColor(sIdx, s.strokeToken, palette));
         const dash = dashArrayAttr(s.dashStyle);
         lines.push(
             `  <path d="${escapeXml(s.pathD)}" fill="none" stroke="${col}" stroke-width="${s.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dash} />`,
         );
     }
 
-    // Markers & labels
+    // Enclosed 4-sided publication box frame (`Post_Processing` four_sided = True)
+    lines.push(
+        `  <rect x="${b.left}" y="${b.top}" width="${b.width}" height="${b.height}" fill="none" stroke="${escapeXml(palette.foreground)}" stroke-width="1.15" />`,
+    );
+
+    // Markers & collision-resolved labels
     for (const m of doc.markers) {
         const stroke = escapeXml(resolveColorToken(m.strokeToken, palette));
         const fill = escapeXml(resolveColorToken(m.fillToken, palette));
         const r = m.radiusPx;
+        const placed = annotationLayout.markerLabels[m.id];
+        if (m.label && placed?.leaderTo) {
+            lines.push(
+                `  <line x1="${fmtPx(m.xPx)}" y1="${fmtPx(m.yPx)}" x2="${fmtPx(placed.leaderTo.x)}" y2="${fmtPx(placed.leaderTo.y)}" stroke="${escapeXml(palette.muted)}" stroke-width="0.85" stroke-dasharray="2 2" />`,
+            );
+        }
         if (m.shape === 'diamond') {
             const pts = `${fmtPx(m.xPx)},${fmtPx(m.yPx - r)} ${fmtPx(m.xPx + r)},${fmtPx(m.yPx)} ${fmtPx(m.xPx)},${fmtPx(m.yPx + r)} ${fmtPx(m.xPx - r)},${fmtPx(m.yPx)}`;
             lines.push(
@@ -2135,30 +2668,49 @@ export function renderSvgPlotToString(
                 `  <circle cx="${m.xPx}" cy="${m.yPx}" r="${m.radiusPx}" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />`,
             );
         }
-        if (m.label) {
+        if (m.label && placed) {
+            const anchorAttr = placed.anchor === 'end' ? ' text-anchor="end"' : '';
             lines.push(
-                `  <text x="${fmtPx(m.xPx + r + 3)}" y="${fmtPx(m.yPx - 3)}" fill="${escapeXml(palette.foreground)}" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(m.label)}</text>`,
+                `  <text x="${fmtPx(placed.x)}" y="${fmtPx(placed.y)}"${anchorAttr} fill="${escapeXml(palette.foreground)}" stroke="${escapeXml(palette.background)}" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" font-family="${escapeXml(palette.fontMono)}" font-size="10">${escapeXml(m.label)}</text>`,
             );
         }
     }
 
-    // X ticks & labels
-    for (const t of doc.xTicks) {
+    // 4-sided inward-pointing major & minor ticks (`Post_Processing` inward tick convention)
+    const xMinor =
+        doc.xScale === 'linear'
+            ? computeAxisMinorTickPositions(doc.xTicks, b.left, b.right)
+            : [];
+    const yMinor = computeAxisMinorTickPositions(doc.yTicks, b.top, b.bottom);
+
+    for (const xm of xMinor) {
         lines.push(
-            `  <line x1="${t.positionPx}" y1="${b.bottom}" x2="${t.positionPx}" y2="${fmtPx(b.bottom + 4)}" stroke="${escapeXml(palette.foreground)}" stroke-width="1" />`,
+            `  <line x1="${xm}" y1="${b.bottom}" x2="${xm}" y2="${fmtPx(b.bottom - 2.75)}" stroke="${escapeXml(palette.foreground)}" stroke-width="0.85" />`,
+            `  <line x1="${xm}" y1="${b.top}" x2="${xm}" y2="${fmtPx(b.top + 2.75)}" stroke="${escapeXml(palette.foreground)}" stroke-width="0.85" />`,
         );
+    }
+    for (const ym of yMinor) {
         lines.push(
-            `  <text x="${t.positionPx}" y="${fmtPx(b.bottom + 17)}" text-anchor="middle" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(t.label)}</text>`,
+            `  <line x1="${b.left}" y1="${ym}" x2="${fmtPx(b.left + 2.75)}" y2="${ym}" stroke="${escapeXml(palette.foreground)}" stroke-width="0.85" />`,
+            `  <line x1="${b.right}" y1="${ym}" x2="${fmtPx(b.right - 2.75)}" y2="${ym}" stroke="${escapeXml(palette.foreground)}" stroke-width="0.85" />`,
         );
     }
 
-    // Y ticks & labels
+    // X major inward ticks (bottom & top) + bottom labels
+    for (const t of doc.xTicks) {
+        lines.push(
+            `  <line x1="${t.positionPx}" y1="${b.bottom}" x2="${t.positionPx}" y2="${fmtPx(b.bottom - 5)}" stroke="${escapeXml(palette.foreground)}" stroke-width="1.05" />`,
+            `  <line x1="${t.positionPx}" y1="${b.top}" x2="${t.positionPx}" y2="${fmtPx(b.top + 5)}" stroke="${escapeXml(palette.foreground)}" stroke-width="1.05" />`,
+            `  <text x="${t.positionPx}" y="${fmtPx(b.bottom + 16)}" text-anchor="middle" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(t.label)}</text>`,
+        );
+    }
+
+    // Y major inward ticks (left & right) + left labels
     for (const t of doc.yTicks) {
         lines.push(
-            `  <line x1="${fmtPx(b.left - 4)}" y1="${t.positionPx}" x2="${b.left}" y2="${t.positionPx}" stroke="${escapeXml(palette.foreground)}" stroke-width="1" />`,
-        );
-        lines.push(
-            `  <text x="${fmtPx(b.left - 8)}" y="${fmtPx(t.positionPx + 3.5)}" text-anchor="end" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(t.label)}</text>`,
+            `  <line x1="${b.left}" y1="${t.positionPx}" x2="${fmtPx(b.left + 5)}" y2="${t.positionPx}" stroke="${escapeXml(palette.foreground)}" stroke-width="1.05" />`,
+            `  <line x1="${b.right}" y1="${t.positionPx}" x2="${fmtPx(b.right - 5)}" y2="${t.positionPx}" stroke="${escapeXml(palette.foreground)}" stroke-width="1.05" />`,
+            `  <text x="${fmtPx(b.left - 7)}" y="${fmtPx(t.positionPx + 3.5)}" text-anchor="end" fill="${escapeXml(palette.muted)}" font-family="${escapeXml(palette.fontMono)}" font-size="11">${escapeXml(t.label)}</text>`,
         );
     }
 

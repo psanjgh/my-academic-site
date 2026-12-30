@@ -40,6 +40,7 @@ const FIELD_TO_QUERY_KEY: Readonly<Record<CalculatorFieldKey, string>> = Object.
     Ly: 'ly',
     Lz: 'lz',
     theta_B_deg: 'tb',
+    phi_B_deg: 'pb',
     Nx: 'nx',
     Ny: 'ny',
     Nz: 'nz',

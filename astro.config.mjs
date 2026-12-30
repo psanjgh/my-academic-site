@@ -46,6 +46,7 @@ export default defineConfig({
         if (PAGES.talks.isActive === false && (pathname === '/talks' || pathname.startsWith('/talks/'))) return false;
         if (PAGES.teaching.isActive === false && (pathname === '/teaching' || pathname.startsWith('/teaching/'))) return false;
         if (PAGES.cv.isActive === false && (pathname === '/cv' || pathname.startsWith('/cv/'))) return false;
+        if (PAGES.calculator?.isActive === false && (pathname === '/calculator' || pathname.startsWith('/calculator/'))) return false;
         return true;
       },
     }),

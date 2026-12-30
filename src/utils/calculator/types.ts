@@ -115,6 +115,7 @@ export type CalculatorFieldKey =
     | 'Ly'
     | 'Lz'
     | 'theta_B_deg'
+    | 'phi_B_deg'
     // Mesh & PBC
     | 'Nx'
     | 'Ny'

@@ -15,27 +15,30 @@ import {
     paintFresnelLtemCanvas,
     paintSpinTextureCanvas,
     type CanvasElementLike,
+    type SpinColormapMode,
 } from '../../../utils/calculator/canvas2d.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type { BilingualCopy } from '../../../utils/calculator/types.ts';
-import type { TopologyWindingMode } from '../../../utils/micromag/topology.ts';
+import type {
+    TopologyGeometryMode,
+    TopologyWindingMode,
+} from '../../../utils/micromag/topology.ts';
 import {
     Canvas2DLightboxModal,
     MagnifyingGlassZoomButton,
+    SpinColormapLegend,
     computeFitted2DFrame,
     download2DTextureAsHiDpiPng,
     download2DTextureAsHybridSvg,
     type Canvas2DExportOptions,
 } from './ChartExportLightbox.tsx';
 import {
-    BTN_PRIMARY,
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
     FinalInputRow,
     FinalPill,
     StandaloneInfoPopover,
-    StaleResultBanner,
 } from './FinalPrimitives.tsx';
 import { MathSym } from './MathTokens.tsx';
 import {
@@ -52,81 +55,178 @@ export interface SubLabTopology2DProps {
 const CANVAS_CSS_SIZE = 264;
 const TILT_PRESETS_DEG: readonly number[] = [-15, 0, 15];
 
+type QuickPresetId =
+    | 'uniform'
+    | 'domain-wall-1d'
+    | 'vortex'
+    | 'neel'
+    | 'bloch'
+    | 'type-ii-bubble'
+    | 'antiskyrmion'
+    | 'skyrmionium'
+    | 'target-skyrmion'
+    | 'antimeron'
+    | 'bimeron';
+
 interface TopologyQuickPresetSpec {
-    readonly id: 'neel' | 'bloch' | 'antiskyrmion' | 'skyrmionium' | 'meron' | 'bimeron';
+    readonly id: QuickPresetId;
+    readonly tier: 'basic' | 'advanced';
+    readonly geometryMode: TopologyGeometryMode;
     readonly polarity: 1 | -1;
     readonly m: number;
     readonly helicityDeg: number;
     readonly windingMode: TopologyWindingMode;
     readonly k: number;
     readonly bimeron: boolean;
+    readonly label: BilingualCopy;
 }
 
 const TOPOLOGY_QUICK_PRESETS: readonly TopologyQuickPresetSpec[] = Object.freeze([
     {
+        id: 'uniform',
+        tier: 'basic',
+        geometryMode: 'uniform',
+        polarity: 1,
+        m: 0,
+        helicityDeg: 0,
+        windingMode: 'multi-pi',
+        k: 1,
+        bimeron: false,
+        label: biCopy('Uniform', '均匀单畴'),
+    },
+    {
+        id: 'domain-wall-1d',
+        tier: 'basic',
+        geometryMode: 'domain-wall-1d',
+        polarity: -1,
+        m: 0,
+        helicityDeg: 90,
+        windingMode: 'multi-pi',
+        k: 1,
+        bimeron: false,
+        label: biCopy('1D Domain Wall (Bloch/N\u00e9el)', '一维磁畴壁 (Bloch/N\u00e9el)'),
+    },
+    {
+        id: 'vortex',
+        tier: 'basic',
+        geometryMode: 'polar',
+        polarity: 1,
+        m: 1,
+        helicityDeg: 90,
+        windingMode: 'meron',
+        k: 1,
+        bimeron: false,
+        label: biCopy('Vortex', '磁涡旋'),
+    },
+    {
         id: 'neel',
+        tier: 'basic',
+        geometryMode: 'polar',
         polarity: -1,
         m: 1,
         helicityDeg: 0,
         windingMode: 'multi-pi',
         k: 1,
         bimeron: false,
+        label: biCopy('N\u00e9el Skyrmion (0\u00b0/180\u00b0)', 'N\u00e9el 型斯格明子 (0\u00b0/180\u00b0)'),
     },
     {
         id: 'bloch',
+        tier: 'basic',
+        geometryMode: 'polar',
         polarity: -1,
         m: 1,
         helicityDeg: 90,
         windingMode: 'multi-pi',
         k: 1,
         bimeron: false,
+        label: biCopy('Bloch Skyrmion (\u00b190\u00b0)', 'Bloch 型斯格明子 (\u00b190\u00b0)'),
+    },
+    {
+        id: 'type-ii-bubble',
+        tier: 'advanced',
+        geometryMode: 'polar',
+        polarity: -1,
+        m: 0,
+        helicityDeg: 0,
+        windingMode: 'multi-pi',
+        k: 1,
+        bimeron: false,
+        label: biCopy('Type-II Bubble (Q = 0)', 'II 型偶极磁泡 (Q = 0)'),
     },
     {
         id: 'antiskyrmion',
+        tier: 'advanced',
+        geometryMode: 'polar',
         polarity: -1,
         m: -1,
         helicityDeg: 0,
         windingMode: 'multi-pi',
         k: 1,
         bimeron: false,
+        label: biCopy('Antiskyrmion', '反斯格明子'),
     },
     {
         id: 'skyrmionium',
+        tier: 'advanced',
+        geometryMode: 'polar',
         polarity: -1,
         m: 1,
         helicityDeg: 90,
         windingMode: 'multi-pi',
         k: 2,
         bimeron: false,
+        label: biCopy('Skyrmionium (360\u00b0)', '斯格明子偶 (360\u00b0)'),
     },
     {
-        id: 'meron',
+        id: 'target-skyrmion',
+        tier: 'advanced',
+        geometryMode: 'polar',
         polarity: -1,
         m: 1,
         helicityDeg: 90,
+        windingMode: 'multi-pi',
+        k: 3,
+        bimeron: false,
+        label: biCopy('Target Skyrmion (540\u00b0)', '靶状斯格明子 (540\u00b0)'),
+    },
+    {
+        id: 'antimeron',
+        tier: 'advanced',
+        geometryMode: 'polar',
+        polarity: -1,
+        m: -1,
+        helicityDeg: 0,
         windingMode: 'meron',
         k: 1,
         bimeron: false,
+        label: biCopy('Meron / Antimeron (90\u00b0)', '麦纫 / 反麦纫 (90\u00b0)'),
     },
     {
         id: 'bimeron',
+        tier: 'advanced',
+        geometryMode: 'polar',
         polarity: -1,
         m: 1,
         helicityDeg: 0,
         windingMode: 'multi-pi',
         k: 1,
         bimeron: true,
+        label: biCopy('Bimeron', '面内双麦纫'),
     },
 ]);
 
 const TEXTURE_KIND_LABEL: Readonly<Record<string, BilingualCopy>> = Object.freeze({
-    skyrmion: biCopy('Skyrmion', '斯格明子'),
-    antiskyrmion: biCopy('Antiskyrmion', '反斯格明子'),
-    skyrmionium: biCopy('Skyrmionium (2\u03c0)', '斯格明子偶 (2\u03c0)'),
-    'target-skyrmion': biCopy('Target Skyrmion (k\u03c0)', '靶状多环斯格明子'),
-    meron: biCopy('Meron (\u03c0/2)', '麦纫 (\u03c0/2)'),
-    antimeron: biCopy('Antimeron (\u03c0/2)', '反麦纫 (\u03c0/2)'),
-    bimeron: biCopy('In-Plane Bimeron', '面内双麦纫'),
+    'uniform-domain': biCopy('Uniform Single Domain (Q = 0)', '均匀单畴态 (Q = 0)'),
+    'domain-wall-1d': biCopy('1D Planar Domain Wall (Q = 0)', '一维平直磁畴壁 (Q = 0)'),
+    'trivial-radial-texture': biCopy('Type-II Dipolar Bubble (Q = 0)', 'II 型偶极磁泡 (Q = 0)'),
+    skyrmion: biCopy('Skyrmion (180\u00b0)', '斯格明子 (180\u00b0)'),
+    antiskyrmion: biCopy('Antiskyrmion (180\u00b0)', '反斯格明子 (180\u00b0)'),
+    skyrmionium: biCopy('Skyrmionium (360\u00b0)', '斯格明子偶 (360\u00b0)'),
+    'target-skyrmion': biCopy('Target Skyrmion (540\u00b0)', '靶状多环斯格明子 (540\u00b0)'),
+    meron: biCopy('Vortex / Meron (90\u00b0)', '磁涡旋 / 麦纫 (90\u00b0)'),
+    antimeron: biCopy('Antimeron (90\u00b0)', '反麦纫 (90\u00b0)'),
+    bimeron: biCopy('In-Plane Bimeron (180\u00b0)', '面内双麦纫 (180\u00b0)'),
     trivial: biCopy('Trivial / Uniform', '拓扑平庸态'),
 });
 
@@ -136,16 +236,20 @@ function normalizeAngleDeg360(deg: number): number {
 }
 
 function detectActiveQuickPresetId(
+    geomMode: TopologyGeometryMode,
     mVal: number | null,
     helicityDegVal: number | null,
     windingMode: TopologyWindingMode,
     kVal: number,
     bimeron: boolean,
-): TopologyQuickPresetSpec['id'] | null {
+): QuickPresetId | null {
+    if (geomMode === 'uniform') return 'uniform';
+    if (geomMode === 'domain-wall-1d') return 'domain-wall-1d';
     if (mVal === null || helicityDegVal === null) return null;
     if (!Number.isFinite(mVal) || !Number.isFinite(helicityDegVal)) return null;
     const normHel = normalizeAngleDeg360(helicityDegVal);
     for (const preset of TOPOLOGY_QUICK_PRESETS) {
+        if (preset.geometryMode !== 'polar') continue;
         if (Math.round(mVal) !== preset.m) continue;
         if (windingMode !== preset.windingMode) continue;
         if (windingMode === 'multi-pi' && kVal !== preset.k) continue;
@@ -165,8 +269,8 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
     const f = store.fields;
     const locale = localeSignal.value;
 
-    const [topoBusy, setTopoBusy] = useState(false);
     const [showQuiver, setShowQuiver] = useState(true);
+    const [spinColormap, setSpinColormap] = useState<SpinColormapMode>('mumax3-hsl');
     const [defocusSign, setDefocusSign] = useState<1 | -1>(1);
     const [ltemTiltDeg, setLtemTiltDeg] = useState<number>(0);
     const [ltemMetrics, setLtemMetrics] = useState<{
@@ -185,15 +289,12 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
     const ltemZoomTriggerRef = useRef<HTMLButtonElement | null>(null);
 
     const committedTopo = store.committedTopology.value;
+    const liveTopoSig = store.topologyStaleGuard.liveSignature.value;
 
-    // Auto-seed initial 2D ansatz texture strictly when this sub-module mounts on demand
-    const autoSeededRef = useRef(false);
+    // Live reactive 2D ansatz evaluation whenever parameters change while `SubLabTopology2D` is mounted
     useEffect(() => {
-        if (!autoSeededRef.current && store.committedTopology.value === null) {
-            autoSeededRef.current = true;
-            void store.commitTier2TopologyAsync();
-        }
-    }, [store]);
+        void store.commitTier2TopologyAsync();
+    }, [store, liveTopoSig]);
 
     const committedR =
         (store.topologyStaleGuard.committedParams.value?.R_tex as number | undefined) ?? undefined;
@@ -216,10 +317,11 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                     cssHeight: fitted.heightPx,
                     showQuiver,
                     targetArrowsPerAxis: 16,
+                    colormap: spinColormap,
                 },
             );
         }
-    }, [committedTopo, showQuiver]);
+    }, [committedTopo, showQuiver, spinColormap]);
 
     // Decoupled Fresnel L-TEM canvas effect: tilting beta or toggling defocus never repaints spinCanvasRef
     useEffect(() => {
@@ -259,32 +361,28 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
         committedPeriodic,
     ]);
 
-    const handleCommitTopology = async (): Promise<void> => {
-        setTopoBusy(true);
-        try {
-            await store.commitTier2TopologyAsync();
-        } finally {
-            setTopoBusy(false);
-        }
-    };
-
     const applyTopologyQuickPreset = (preset: TopologyQuickPresetSpec): void => {
+        store.topologyGeometryMode.value = preset.geometryMode;
         store.topologyPolarity.value = preset.polarity;
         f.m.setSiValue(preset.m);
         f.helicity_deg.setSiValue(preset.helicityDeg);
         store.topologyWindingMode.value = preset.windingMode;
         store.topologyRadialWindingK.value = preset.k;
         store.topologyInPlaneBimeron.value = preset.bimeron;
-        void handleCommitTopology();
     };
 
+    const geomMode = store.topologyGeometryMode.value;
     const activePresetId = detectActiveQuickPresetId(
+        geomMode,
         f.m.siValue.value,
         f.helicity_deg.siValue.value,
         store.topologyWindingMode.value,
         store.topologyRadialWindingK.value,
         store.topologyInPlaneBimeron.value,
     );
+    const visibleQuickPresets = isAdvanced
+        ? TOPOLOGY_QUICK_PRESETS
+        : TOPOLOGY_QUICK_PRESETS.filter((p) => p.tier === 'basic');
 
     const sampledGrid = committedTopo?.sampledGrid ?? null;
     const ansatzMetaClause = [
@@ -337,6 +435,7 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                   paramSummary: buildActiveParameterSubtitle(store, ansatzMetaClause),
                   showQuiver,
                   periodic: committedPeriodic,
+                  colormap: spinColormap,
               }
             : null;
 
@@ -400,32 +499,9 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                     </div>
                 </div>
 
-                <button
-                    type="button"
-                    data-action="compute-2d-topology"
-                    disabled={topoBusy}
-                    onClick={() => {
-                        void handleCommitTopology();
-                    }}
-                    class={BTN_PRIMARY}
-                >
-                    <Bi
-                        en={
-                            topoBusy
-                                ? 'Sampling...'
-                                : committedTopo
-                                  ? 'Refresh 2D Texture'
-                                  : 'Compute 2D Texture'
-                        }
-                        zh={
-                            topoBusy
-                                ? '正在采样...'
-                                : committedTopo
-                                  ? '刷新二维织构'
-                                  : '计算二维织构'
-                        }
-                    />
-                </button>
+                <FinalPill tone="ok">
+                    <Bi en="Live 2D Ansatz" zh="实时二维拟设" />
+                </FinalPill>
             </div>
 
             <div class="p-3.5 space-y-3.5">
@@ -447,61 +523,154 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                     />
                 </div>
 
-                {/* Quick Topological Sector Templates (Default Néel visibly selected) */}
-                <div
-                    role="group"
-                    aria-label="2D topological ansatz presets"
-                    class="flex items-center gap-1.5 flex-wrap"
-                >
-                    <span class="text-xs text-text-muted mr-1">
-                        <Bi en="Quick Texture:" zh="快捷拓扑态:" />
-                    </span>
-                    {TOPOLOGY_QUICK_PRESETS.map((preset) => {
-                        const isSelected = activePresetId === preset.id;
-                        return (
+                {/* Quick Topological & Trivial Sector Templates (Basic vs Advanced Tiered) */}
+                <div class="space-y-1.5">
+                    <div
+                        role="group"
+                        aria-label="2D topological ansatz presets"
+                        class="flex items-center gap-1.5 flex-wrap"
+                    >
+                        <span class="text-xs text-text-muted mr-1 inline-flex items-center gap-1">
+                            <Bi
+                                en={
+                                    isAdvanced
+                                        ? 'Texture Morphology (All):'
+                                        : 'Texture Morphology:'
+                                }
+                                zh={isAdvanced ? '织构形态 (含高阶态):' : '织构形态:'}
+                            />
+                            <StandaloneInfoPopover
+                                infoId="in_topo_state"
+                                symbolForAria="2D spin texture morphology"
+                            />
+                        </span>
+                        {visibleQuickPresets.map((preset) => {
+                            const isSelected = activePresetId === preset.id;
+                            return (
+                                <button
+                                    key={preset.id}
+                                    type="button"
+                                    data-topo-preset={preset.id}
+                                    aria-pressed={isSelected ? 'true' : 'false'}
+                                    onClick={() => applyTopologyQuickPreset(preset)}
+                                    class={isSelected ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                                >
+                                    <Bi text={preset.label} />
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {geomMode === 'domain-wall-1d' ? (
+                        <div
+                            data-dw1d-helicity-bar
+                            class="flex items-center gap-1.5 flex-wrap text-xs pl-1"
+                        >
+                            <span class="text-text-muted">
+                                <Bi en="1D Wall Type:" zh="一维畴壁手性构型:" />
+                            </span>
                             <button
-                                key={preset.id}
                                 type="button"
-                                data-topo-preset={preset.id}
-                                aria-pressed={isSelected ? 'true' : 'false'}
-                                onClick={() => applyTopologyQuickPreset(preset)}
-                                class={isSelected ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                                data-dw1d-type="bloch"
+                                aria-pressed={
+                                    Math.abs(Math.cos(((f.helicity_deg.siValue.value ?? 90) * Math.PI) / 180)) <=
+                                    1e-3
+                                        ? 'true'
+                                        : 'false'
+                                }
+                                onClick={() => f.helicity_deg.setSiValue(90)}
+                                class={
+                                    Math.abs(Math.cos(((f.helicity_deg.siValue.value ?? 90) * Math.PI) / 180)) <=
+                                    1e-3
+                                        ? BTN_SMALL_PRIMARY
+                                        : BTN_SMALL
+                                }
                             >
-                                {preset.id === 'neel' ? (
-                                    <>
-                                        <Bi en="Néel Skyrmion (" zh="Néel 斯格明子 (" />
-                                        <MathSym symbol="helicity_deg" /> = 0°)
-                                    </>
-                                ) : preset.id === 'bloch' ? (
-                                    <>
-                                        <Bi en="Bloch Skyrmion (" zh="Bloch 斯格明子 (" />
-                                        <MathSym symbol="helicity_deg" /> = 90°)
-                                    </>
-                                ) : preset.id === 'antiskyrmion' ? (
-                                    <Bi en="Antiskyrmion (m = -1)" zh="反斯格明子 (m = -1)" />
-                                ) : preset.id === 'skyrmionium' ? (
-                                    <Bi en="Skyrmionium (2π)" zh="斯格明子偶 (2π)" />
-                                ) : preset.id === 'meron' ? (
-                                    <Bi en="Meron (π/2)" zh="麦纫 (π/2)" />
-                                ) : (
-                                    <Bi en="In-Plane Bimeron" zh="面内双麦纫" />
-                                )}
+                                <Bi
+                                    en="Bloch Wall (±90°, Zero-Tilt Visible)"
+                                    zh="Bloch 畴壁 (±90°，零倾角可见)"
+                                />
                             </button>
-                        );
-                    })}
+                            <button
+                                type="button"
+                                data-dw1d-type="neel"
+                                aria-pressed={
+                                    Math.abs(Math.sin(((f.helicity_deg.siValue.value ?? 90) * Math.PI) / 180)) <=
+                                    1e-3
+                                        ? 'true'
+                                        : 'false'
+                                }
+                                onClick={() => f.helicity_deg.setSiValue(0)}
+                                class={
+                                    Math.abs(Math.sin(((f.helicity_deg.siValue.value ?? 90) * Math.PI) / 180)) <=
+                                    1e-3
+                                        ? BTN_SMALL_PRIMARY
+                                        : BTN_SMALL
+                                }
+                            >
+                                <Bi
+                                    en="Néel Wall (0°/180°, Tilt Required)"
+                                    zh="Néel 畴壁 (0°/180°，需倾转显像)"
+                                />
+                            </button>
+                        </div>
+                    ) : null}
                 </div>
 
                 {/* Primary Controls (Basic: R_tex + Polarity; Advanced: adds m, helicity_deg, winding k, Bimeron, Periodic) */}
                 <div class="border border-border rounded divide-y divide-border overflow-hidden">
                     {isAdvanced ? (
                         <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border">
-                            <FinalInputRow store={store} fieldKey="m" />
-                            <FinalInputRow store={store} fieldKey="helicity_deg" />
-                            <FinalInputRow store={store} fieldKey="R_tex" />
+                            <FinalInputRow store={store} fieldKey="m" stacked />
+                            <FinalInputRow
+                                store={store}
+                                fieldKey="helicity_deg"
+                                stacked
+                                compactLabel={biCopy(
+                                    f.helicity_deg.displayUnit.value === 'rad'
+                                        ? 'Helicity Offset Angle (rad)'
+                                        : 'Helicity Offset Angle (\u00b0)',
+                                    f.helicity_deg.displayUnit.value === 'rad'
+                                        ? '螺旋度偏移角 (rad)'
+                                        : '螺旋度偏移角 (\u00b0)',
+                                )}
+                            />
+                            <FinalInputRow
+                                store={store}
+                                fieldKey="R_tex"
+                                stacked
+                                compactLabel={biCopy(
+                                    `Characteristic Texture Radius (${
+                                        f.R_tex.displayUnit.value === 'um'
+                                            ? '\u03bcm'
+                                            : f.R_tex.displayUnit.value || 'nm'
+                                    })`,
+                                    `自旋织构特征半径 (${
+                                        f.R_tex.displayUnit.value === 'um'
+                                            ? '\u03bcm'
+                                            : f.R_tex.displayUnit.value || 'nm'
+                                    })`,
+                                )}
+                            />
                         </div>
                     ) : (
                         <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
-                            <FinalInputRow store={store} fieldKey="R_tex" />
+                            <FinalInputRow
+                                store={store}
+                                fieldKey="R_tex"
+                                compactLabel={biCopy(
+                                    `Characteristic Texture Radius (${
+                                        f.R_tex.displayUnit.value === 'um'
+                                            ? '\u03bcm'
+                                            : f.R_tex.displayUnit.value || 'nm'
+                                    })`,
+                                    `自旋织构特征半径 (${
+                                        f.R_tex.displayUnit.value === 'um'
+                                            ? '\u03bcm'
+                                            : f.R_tex.displayUnit.value || 'nm'
+                                    })`,
+                                )}
+                            />
                             <div class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap text-xs">
                                 <span class="text-text-muted inline-flex items-center gap-1.5">
                                     <Bi en="Core Polarity:" zh="核心极性:" />
@@ -518,7 +687,6 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                             }
                                             onClick={() => {
                                                 store.topologyPolarity.value = p;
-                                                void handleCommitTopology();
                                             }}
                                             class={
                                                 store.topologyPolarity.value === p
@@ -581,20 +749,23 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                 >
                                     <option value="multi-pi">
                                         {pickBilingual(
-                                            biCopy('k\u00b7\u03c0 (Skyrmion)', 'k\u00b7\u03c0 (斯格明子族)'),
+                                            biCopy(
+                                                'k\u00b7180\u00b0 (Skyrmion)',
+                                                'k\u00b7180\u00b0 (斯格明子族)',
+                                            ),
                                             locale,
                                         )}
                                     </option>
                                     <option value="meron">
                                         {pickBilingual(
-                                            biCopy('\u03c0/2 (Meron)', '\u03c0/2 (半整数麦纫)'),
+                                            biCopy('90\u00b0 (Meron)', '90\u00b0 (半整数麦纫)'),
                                             locale,
                                         )}
                                     </option>
                                 </select>
                                 {store.topologyWindingMode.value === 'multi-pi' ? (
                                     <select
-                                        aria-label="Radial multi-pi integer k"
+                                        aria-label="Radial multi-180deg integer k"
                                         value={String(store.topologyRadialWindingK.value)}
                                         onChange={(e) => {
                                             store.topologyRadialWindingK.value = Number(
@@ -603,9 +774,9 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                         }}
                                         class="cf-select h-7 border border-border rounded bg-background pl-2 py-0.5 text-xs text-foreground cursor-pointer"
                                     >
-                                        <option value="1">k = 1</option>
-                                        <option value="2">k = 2 (2{'\u03c0'})</option>
-                                        <option value="3">k = 3 (3{'\u03c0'})</option>
+                                        <option value="1">k = 1 (180{'\u00b0'})</option>
+                                        <option value="2">k = 2 (360{'\u00b0'})</option>
+                                        <option value="3">k = 3 (540{'\u00b0'})</option>
                                     </select>
                                 ) : null}
                                 <StandaloneInfoPopover
@@ -671,16 +842,6 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                     </div>
                 ) : null}
 
-                <StaleResultBanner
-                    guard={store.topologyStaleGuard}
-                    workspaceLabel={biCopy('2D Spin Texture & L-TEM', '二维自旋织构与 L-TEM')}
-                    ctaLabel={biCopy('Refresh 2D Texture', '刷新二维织构')}
-                    onRecompute={() => {
-                        void handleCommitTopology();
-                    }}
-                    disabled={topoBusy}
-                />
-
                 {/* Side-by-Side 2D Canvases: Spin Texture + Tilted Fresnel L-TEM */}
                 {committedTopo && sampledGrid && sampledGrid.valid ? (
                     <div class="space-y-3">
@@ -738,6 +899,54 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                     </div>
                                 </div>
 
+                                {/* Dual Real-Space Spin Colormap Toggle (MuMax3 B/W + IP HSL default vs Pure m_z Blue-Red) */}
+                                <div class="px-2.5 py-1.5 border border-border rounded bg-surface flex items-center justify-between gap-2 flex-wrap text-xs">
+                                    <span class="text-text-muted">
+                                        <Bi en="Colormap:" zh="配色方案:" />
+                                    </span>
+                                    <div
+                                        role="group"
+                                        aria-label="Real-space spin texture colormap"
+                                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
+                                    >
+                                        <button
+                                            type="button"
+                                            data-spin-colormap="mumax3-hsl"
+                                            aria-pressed={
+                                                spinColormap === 'mumax3-hsl' ? 'true' : 'false'
+                                            }
+                                            onClick={() => setSpinColormap('mumax3-hsl')}
+                                            class={`cf-seg-btn px-2 text-xs cursor-pointer ${
+                                                spinColormap === 'mumax3-hsl'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            <Bi
+                                                en="MuMax3 B/W + IP HSL"
+                                                zh="MuMax3 黑白 + 面内 HSL"
+                                            />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-spin-colormap="mz-burd"
+                                            aria-pressed={
+                                                spinColormap === 'mz-burd' ? 'true' : 'false'
+                                            }
+                                            onClick={() => setSpinColormap('mz-burd')}
+                                            class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                                spinColormap === 'mz-burd'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
+                                            }`}
+                                        >
+                                            <Bi en="Pure " zh="纯 " />
+                                            <MathSym symbol="m_z" />
+                                            <Bi en=" Blue-Red" zh=" 蓝红" />
+                                        </button>
+                                    </div>
+                                </div>
+
                                 <div class="relative flex justify-center min-w-0">
                                     <MagnifyingGlassZoomButton
                                         buttonRef={spinZoomTriggerRef}
@@ -754,29 +963,37 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                     />
                                 </div>
 
-                                {/* Visible Inline Colorbar Legend */}
-                                <div
-                                    data-chart-legend
-                                    class="flex items-center gap-2 text-[11px] text-text-muted"
-                                >
-                                    <span class="shrink-0">
-                                        <MathSym symbol="m_z" /> = {'\u2212'}1
-                                    </span>
-                                    <div
-                                        class="flex-1 h-2 rounded-sm border border-border"
-                                        style={{
-                                            background:
-                                                'linear-gradient(90deg, #0a0a0a 0%, #dc2626 50%, #f8fafc 100%)',
-                                        }}
-                                    />
-                                    <span class="cf-code shrink-0">+1</span>
-                                    <span class="shrink-0">
-                                        <Bi en="(HSL wheel)" zh="(HSL 方位角色轮)" />
-                                    </span>
-                                </div>
+                                {/* Visible Inline Colorbar / HSL Color Wheel Legend */}
+                                <SpinColormapLegend colormap={spinColormap} />
 
                                 <div class="flex items-center justify-between gap-2 flex-wrap text-xs cf-tabular text-text-muted">
                                     <div class="flex items-center gap-2 flex-wrap">
+                                        <span
+                                            data-topo-rtex-readout
+                                            class="inline-flex items-center gap-1"
+                                        >
+                                            <MathSym symbol="R_tex" /> ={' '}
+                                            <strong class="text-foreground">
+                                                {f.R_tex.displayText.value || '--'}{' '}
+                                                {f.R_tex.displayUnit.value === 'um'
+                                                    ? '\u03bcm'
+                                                    : f.R_tex.displayUnit.value || 'nm'}
+                                            </strong>
+                                        </span>
+                                        <span>|</span>
+                                        <span
+                                            data-topo-helicity-readout
+                                            class="inline-flex items-center gap-1"
+                                        >
+                                            <MathSym symbol="helicity_deg" /> ={' '}
+                                            <strong class="text-foreground">
+                                                {f.helicity_deg.displayText.value || '0'}
+                                                {f.helicity_deg.displayUnit.value === 'rad'
+                                                    ? ' rad'
+                                                    : '\u00b0'}
+                                            </strong>
+                                        </span>
+                                        <span>|</span>
                                         <span class="inline-flex items-center gap-1">
                                             <MathSym symbol="Q" /> ={' '}
                                             <strong class="text-foreground">
@@ -836,19 +1053,40 @@ export function SubLabTopology2D(props: SubLabTopology2DProps): JSX.Element {
                                         />
                                     </figcaption>
                                     <div class="flex items-center gap-1.5 flex-wrap">
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setDefocusSign(defocusSign === 1 ? -1 : 1)
-                                            }
-                                            class={BTN_SMALL}
+                                        <div
+                                            role="group"
+                                            aria-label="Fresnel L-TEM defocus sign"
+                                            class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background text-xs"
                                         >
-                                            {defocusSign === 1 ? (
+                                            <button
+                                                type="button"
+                                                data-ltem-focus="over"
+                                                aria-pressed={defocusSign === 1 ? 'true' : 'false'}
+                                                onClick={() => setDefocusSign(1)}
+                                                class={`cf-seg-btn px-2 text-xs cursor-pointer ${
+                                                    defocusSign === 1
+                                                        ? 'bg-accent text-background font-semibold'
+                                                        : 'bg-background text-foreground hover:text-accent'
+                                                }`}
+                                            >
                                                 <Bi en="Overfocus (+Δf)" zh="过焦 (+Δf)" />
-                                            ) : (
+                                            </button>
+                                            <button
+                                                type="button"
+                                                data-ltem-focus="under"
+                                                aria-pressed={
+                                                    defocusSign === -1 ? 'true' : 'false'
+                                                }
+                                                onClick={() => setDefocusSign(-1)}
+                                                class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                                    defocusSign === -1
+                                                        ? 'bg-accent text-background font-semibold'
+                                                        : 'bg-background text-foreground hover:text-accent'
+                                                }`}
+                                            >
                                                 <Bi en="Underfocus (−Δf)" zh="欠焦 (−Δf)" />
-                                            )}
-                                        </button>
+                                            </button>
+                                        </div>
                                         <button
                                             type="button"
                                             data-canvas-png="fresnel-ltem"

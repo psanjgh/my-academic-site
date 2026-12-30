@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Bi, biCopy } from '../../../utils/calculator/bi.ts';
 import type { SvgPlotDocument } from '../../../utils/calculator/chartsSvg.ts';
 import { analyzeMx3ScriptAsync } from '../../../utils/calculator/lazyEngines.ts';
-import { mountBrowserRuntime } from '../../../utils/calculator/runtime.ts';
+import { localeSignal, mountBrowserRuntime } from '../../../utils/calculator/runtime.ts';
 import { createCalculatorStoreCore } from '../../../utils/calculator/storeCore.ts';
 import type { CalculatorFieldKey } from '../../../utils/calculator/types.ts';
 import { CoreDesignView, type CoreFocusFieldRequest } from './CoreDesignView.tsx';
 import { BTN_SMALL, BTN_SMALL_PRIMARY, FinalPill } from './FinalPrimitives.tsx';
 import { FinalToolbarHeader } from './FinalToolbarHeader.tsx';
+import type { ImportedOvfPayload } from './SubLabOvfPost.tsx';
 import { finalAsyncViews, useFinalAsyncViewsVersion } from './asyncViewLoader.ts';
 import {
     FINAL_TABS,
@@ -31,15 +32,14 @@ import {
 } from './finalTypes.ts';
 
 const ADVANCED_ONLY_CORE_FIELDS: ReadonlySet<CalculatorFieldKey> = new Set<CalculatorFieldKey>([
-    'alpha',
+    'Lx',
+    'Ly',
+    'Lz',
     'g_factor',
-    'K_s',
-    'D_s',
+    'B_ext',
     'theta_B_deg',
+    'phi_B_deg',
     'B_z',
-    'PBC_x',
-    'PBC_y',
-    'PBC_z',
 ]);
 
 function hasDraggedFiles(dt: DataTransfer | null | undefined): boolean {
@@ -141,14 +141,77 @@ function LabWorkspaceErrorCard(props: {
     );
 }
 
-export default function CalcFinalApp(): JSX.Element {
+export interface LocaleDocumentMeta {
+    readonly titleEn: string;
+    readonly titleZh: string;
+    readonly descriptionEn: string;
+    readonly descriptionZh: string;
+}
+
+export interface CalcFinalAppProps {
+    readonly localeDocumentMeta?: LocaleDocumentMeta;
+}
+
+export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
     const store = useMemo(() => createCalculatorStoreCore(), []);
+    const activeLocale = localeSignal.value;
+    const docMeta = props?.localeDocumentMeta;
+
+    // Keep live browser document.title and head description/OpenGraph metadata reactive on `en` <-> `zh-CN`
+    // and re-apply on `astro:page-load` so `<ClientRouter />` head swaps never leave the static crawler title active.
+    useEffect(() => {
+        if (!docMeta || typeof document === 'undefined') return;
+        const syncDocMeta = (): void => {
+            const htmlLang = document.documentElement?.getAttribute('lang') ?? activeLocale;
+            const isZh = htmlLang.toLowerCase().startsWith('zh') || activeLocale === 'zh-CN';
+            const nextTitle = isZh ? docMeta.titleZh : docMeta.titleEn;
+            const nextDesc = isZh ? docMeta.descriptionZh : docMeta.descriptionEn;
+            const nextOgLocale = isZh ? 'zh_CN' : 'en_US';
+            const nextOgAlt = isZh ? 'en_US' : 'zh_CN';
+
+            if (nextTitle) {
+                document.title = nextTitle;
+            }
+            const updateMetaContent = (selector: string, content: string): void => {
+                if (!content) return;
+                const el = document.head?.querySelector<HTMLMetaElement>(selector);
+                if (el) {
+                    el.setAttribute('content', content);
+                }
+            };
+            updateMetaContent('meta[name="title"]', nextTitle);
+            updateMetaContent('meta[name="description"]', nextDesc);
+            updateMetaContent('meta[property="og:title"]', nextTitle);
+            updateMetaContent('meta[property="og:description"]', nextDesc);
+            updateMetaContent('meta[property="og:locale"]', nextOgLocale);
+            updateMetaContent('meta[property="og:locale:alternate"]', nextOgAlt);
+            updateMetaContent('meta[name="twitter:title"]', nextTitle);
+            updateMetaContent('meta[name="twitter:description"]', nextDesc);
+        };
+
+        syncDocMeta();
+        document.addEventListener('astro:page-load', syncDocMeta);
+        let langObserver: MutationObserver | null = null;
+        if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+            langObserver = new MutationObserver(() => {
+                syncDocMeta();
+            });
+            langObserver.observe(document.documentElement, {
+                attributes: true,
+                attributeFilter: ['lang'],
+            });
+        }
+        return () => {
+            document.removeEventListener('astro:page-load', syncDocMeta);
+            langObserver?.disconnect();
+        };
+    }, [activeLocale, docMeta]);
 
     const [activeTab, setActiveTab] = useState<FinalTabId>('core-design');
     const [paramConvSubTab, setParamConvSubTab] =
         useState<ParamConvertersSubTabId>('squid-converter');
     const [plotsSubTab, setPlotsSubTab] = useState<PlotsSubTabId>('plots-1d');
-    const [dynamicsSubTab, setDynamicsSubTab] = useState<DynamicsSubTabId>('fmr-dynamics');
+    const [dynamicsSubTab, setDynamicsSubTab] = useState<DynamicsSubTabId>('spintronics');
     const [mx3ThermalSubTab, setMx3ThermalSubTab] = useState<Mx3ThermalSubTabId>('mx3-audit');
     const [exportsSubTab, setExportsSubTab] = useState<ExportsSubTabId>('exports');
     const [converterFocusReq, setConverterFocusReq] =
@@ -158,6 +221,7 @@ export default function CalcFinalApp(): JSX.Element {
     const [materialsOpen, setMaterialsOpen] = useState(false);
     const [committedAstroidPlot, setCommittedAstroidPlot] = useState<SvgPlotDocument | null>(null);
     const [mx3ImportState, setMx3ImportState] = useState<Mx3ImportedState | null>(null);
+    const [importedOvfState, setImportedOvfState] = useState<ImportedOvfPayload | null>(null);
     const [isDraggingFile, setIsDraggingFile] = useState(false);
     const [focusFieldRequest, setFocusFieldRequest] = useState<CoreFocusFieldRequest | null>(null);
 
@@ -175,6 +239,9 @@ export default function CalcFinalApp(): JSX.Element {
             if (tab === 'plots-solvers' && subTab === 'topology-2d') {
                 void finalAsyncViews.load('topology-2d').catch(() => {});
             }
+            if (tab === 'mx3-thermal' && subTab === 'ovf-post') {
+                void finalAsyncViews.load('ovf-post').catch(() => {});
+            }
         }
         if (subTab !== undefined) {
             if (subTab === 'squid-converter' || subTab === 'multiscale') {
@@ -187,7 +254,11 @@ export default function CalcFinalApp(): JSX.Element {
                 setPlotsSubTab(subTab);
             } else if (subTab === 'fmr-dynamics' || subTab === 'spintronics') {
                 setDynamicsSubTab(subTab);
-            } else if (subTab === 'mx3-audit' || subTab === 'thermal') {
+            } else if (
+                subTab === 'mx3-audit' ||
+                subTab === 'ovf-post' ||
+                subTab === 'thermal'
+            ) {
                 setMx3ThermalSubTab(subTab);
             } else if (subTab === 'exports' || subTab === 'ab-compare') {
                 setExportsSubTab(subTab);
@@ -196,6 +267,21 @@ export default function CalcFinalApp(): JSX.Element {
         setActiveTab(tab);
     }, []);
 
+    const handleJumpToKittelPlot = useCallback((): void => {
+        const loadTask = finalAsyncViews.load('plots-solvers').catch(() => {});
+        setDisclosureMode('advanced');
+        setPlotsSubTab('plots-1d');
+        setActiveTab('plots-solvers');
+        if (typeof window !== 'undefined') {
+            void loadTask.then(() => {
+                window.setTimeout(() => {
+                    document
+                        .getElementById('cf-plot-kittel-fmr')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }, 60);
+            });
+        }
+    }, []);
     const handleOpenParamConverter = useCallback((target: ParamConverterFocusTarget): void => {
         const subTab: ParamConvertersSubTabId =
             target === 'squid-ms' ? 'squid-converter' : 'multiscale';
@@ -215,7 +301,7 @@ export default function CalcFinalApp(): JSX.Element {
                 fieldKey === 'Ly' ||
                 fieldKey === 'Lz'
             ) {
-                store.demagMode.value = 'aharoni-prism';
+                store.setDemagOverrideMode('aharoni-prism');
             }
             if (ADVANCED_ONLY_CORE_FIELDS.has(fieldKey)) {
                 void finalAsyncViews.load('core-advanced-drawers').catch(() => {});
@@ -268,7 +354,13 @@ export default function CalcFinalApp(): JSX.Element {
 
     const handleCloseMaterialsModal = useCallback((): void => {
         setMaterialsOpen(false);
-        modalTriggerRef.current?.focus({ preventScroll: true });
+        const isCoarseTouch =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+        if (!isCoarseTouch) {
+            modalTriggerRef.current?.focus({ preventScroll: true });
+        }
     }, []);
 
     const handleImportMx3Text = useCallback(
@@ -366,9 +458,43 @@ export default function CalcFinalApp(): JSX.Element {
     );
 
     const MAX_MX3_IMPORT_BYTES = 5 * 1024 * 1024;
+    const MAX_OVF_IMPORT_BYTES = 128 * 1024 * 1024;
 
     const handleImportMx3File = useCallback(
         (file: File): void => {
+            if (/\.(ovf|omf|ohf|oef)$/i.test(file.name)) {
+                if (file.size > MAX_OVF_IMPORT_BYTES) {
+                    setImportedOvfState((prev) => ({
+                        fileName: file.name,
+                        buffer: null,
+                        oversizedBytes: file.size,
+                        seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    handleNavigateTab('mx3-thermal', 'ovf-post');
+                    return;
+                }
+                void file.arrayBuffer().then(
+                    (buffer) => {
+                        setImportedOvfState((prev) => ({
+                            fileName: file.name,
+                            buffer,
+                            seq: (prev?.seq ?? 0) + 1,
+                        }));
+                        handleNavigateTab('mx3-thermal', 'ovf-post');
+                    },
+                    () => {
+                        setImportedOvfState((prev) => ({
+                            fileName: file.name,
+                            buffer: null,
+                            readError: true,
+                            seq: (prev?.seq ?? 0) + 1,
+                        }));
+                        handleNavigateTab('mx3-thermal', 'ovf-post');
+                    },
+                );
+                return;
+            }
+
             if (file.size > MAX_MX3_IMPORT_BYTES) {
                 setMx3ImportState({
                     ok: false,
@@ -402,7 +528,7 @@ export default function CalcFinalApp(): JSX.Element {
                 },
             );
         },
-        [handleImportMx3Text],
+        [handleImportMx3Text, handleNavigateTab],
     );
 
     const handleDragEnter = useCallback((e: DragEvent): void => {
@@ -447,9 +573,8 @@ export default function CalcFinalApp(): JSX.Element {
             dragDepthRef.current = 0;
             setIsDraggingFile(false);
             const file = e.dataTransfer?.files?.[0];
-            if (file) {
-                handleImportMx3File(file);
-            }
+            if (!file) return;
+            handleImportMx3File(file);
         },
         [handleImportMx3File],
     );
@@ -528,6 +653,7 @@ export default function CalcFinalApp(): JSX.Element {
                         disclosureMode={disclosureMode}
                         activeSubTab={dynamicsSubTab}
                         onSelectSubTab={setDynamicsSubTab}
+                        onJumpToKittelPlot={handleJumpToKittelPlot}
                     />
                 );
             }
@@ -539,9 +665,13 @@ export default function CalcFinalApp(): JSX.Element {
                         store={store}
                         disclosureMode={disclosureMode}
                         importedMx3State={mx3ImportState}
+                        importedOvf={importedOvfState}
                         activeSubTab={mx3ThermalSubTab}
                         onSelectSubTab={setMx3ThermalSubTab}
                         onJumpToField={handleJumpToField}
+                        onNavigateExports={() =>
+                            handleNavigateTab('exports-compare', 'exports')
+                        }
                     />
                 );
             }
@@ -556,6 +686,9 @@ export default function CalcFinalApp(): JSX.Element {
                         activeSubTab={exportsSubTab}
                         onSelectSubTab={setExportsSubTab}
                         onJumpToField={handleJumpToField}
+                        onNavigateMx3Ovf={() =>
+                            handleNavigateTab('mx3-thermal', 'mx3-audit')
+                        }
                     />
                 );
             }
@@ -580,7 +713,7 @@ export default function CalcFinalApp(): JSX.Element {
     };
 
     return (
-        <div data-calc-final-root class="cf-root relative space-y-3 min-w-0">
+        <div data-calc-final-root class="cf-root relative space-y-2 min-w-0">
             {/* Global .mx3 Drag-and-Drop Dashed Overlay */}
             {isDraggingFile ? (
                 <div
@@ -591,8 +724,8 @@ export default function CalcFinalApp(): JSX.Element {
                     <div class="text-center space-y-1">
                         <div class="cf-section-title text-base text-accent">
                             <Bi
-                                en="Drop .mx3 Script to Populate Parameters & Run Physics Audit"
-                                zh="松开鼠标以导入 .mx3 脚本参数并执行静态物理审计"
+                                en="Drop .mx3 Script or .ovf File for Local Audit & Conversion"
+                                zh="松开鼠标以导入 .mx3 脚本或 .ovf 磁化文件进行本地解析"
                             />
                         </div>
                         <div class="cf-sublabel text-text-muted">

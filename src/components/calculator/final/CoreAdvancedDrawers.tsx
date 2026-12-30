@@ -8,21 +8,23 @@
 
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
-import { localeSignal } from '../../../utils/calculator/runtime.ts';
+import { Bi, biCopy } from '../../../utils/calculator/bi.ts';
 import { runGuidedMeshAdvisorAsync } from '../../../utils/calculator/lazyEngines.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type { BilingualCopy } from '../../../utils/calculator/types.ts';
-import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
+import {
+    estimateSingleFrameOvfSizes,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
+import type { SnapshotSlotId } from '../../../utils/calculator/snapshots.ts';
+import { resolveGammaLL } from '../../../utils/micromag/constants.ts';
 import type { GuidedMeshAdvisorResult } from '../../../utils/micromag/diagnostics.ts';
 import type { GammaMode } from '../../../utils/micromag/types.ts';
 import { ChemUnit, MathSym } from './MathTokens.tsx';
 import {
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
-    BulkDmiChiralityStateHint,
     CollapsibleDrawer,
-    DmiChiralityStateHint,
     FinalInputRow,
     FinalPill,
     FinalReadoutRow,
@@ -59,15 +61,13 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
         onSelectTab,
         forceOpenPhysicsSeq = 0,
     } = props;
-    const locale = localeSignal.value;
 
-    const [openAdvPhysics, setOpenAdvPhysics] = useState(forceOpenPhysicsSeq > 0);
-    const [openAbCompare, setOpenAbCompare] = useState(false);
-    const [openFullQuantities, setOpenFullQuantities] = useState(false);
+    const [openAdvPhysics, setOpenAdvPhysics] = useState(true);
+    const [previewSlot, setPreviewSlot] = useState<SnapshotSlotId | null>(null);
+    const [openFullQuantities, setOpenFullQuantities] = useState(true);
     const [openMeshAdvisor, setOpenMeshAdvisor] = useState(false);
     const [advisorRes, setAdvisorRes] = useState<GuidedMeshAdvisorResult | null>(null);
     const [advisorBusy, setAdvisorBusy] = useState(false);
-    const [snapshotLabelDraft, setSnapshotLabelDraft] = useState('');
 
     useEffect(() => {
         if (forceOpenPhysicsSeq > 0) {
@@ -77,11 +77,34 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
 
     const statics = store.coreStatics.value;
     const mh = store.meshHealth.value;
+    const ovfSizes = estimateSingleFrameOvfSizes(
+        store.fields.Nx.siValue.value,
+        store.fields.Ny.siValue.value,
+        store.fields.Nz.siValue.value,
+    );
     const dmiConv = store.dmiSignConvention.value;
+    const demagOverride = store.demagOverrideMode.value;
     const gammaMode = store.gammaMode.value;
+    const gFactorVal = store.fields.g_factor.siValue.value;
+    const activeGammaRes = resolveGammaLL(
+        gammaMode === 'g-factor'
+            ? gFactorVal !== null && gFactorVal > 0
+                ? { mode: 'g-factor', g: gFactorVal }
+                : store.confirmedFallbackGamma.value !== null
+                  ? { mode: store.confirmedFallbackGamma.value }
+                  : { mode: 'g-factor', g: NaN }
+            : { mode: gammaMode },
+    );
+    const activeGammaText =
+        activeGammaRes.status === 'ok' && activeGammaRes.value !== null
+            ? formatSiScientificNumber(activeGammaRes.value, 5)
+            : null;
+    const enableBext = store.enableStaticBext.value;
+    const bVec = store.resolvedBextVector.value;
     const activeSlot = store.snapshots.activeComparisonSlot.value;
     const snapA = store.snapshots.slotA.value;
     const snapB = store.snapshots.slotB.value;
+    const previewSnap = previewSlot === 'A' ? snapA : previewSlot === 'B' ? snapB : null;
 
     const handleRunMeshAdvisor = async (): Promise<void> => {
         const nx = store.fields.Nx.siValue.value;
@@ -111,6 +134,9 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                 dx,
                 dy,
                 dz,
+                PBC_x: store.fields.PBC_x.siValue.value ?? 0,
+                PBC_y: store.fields.PBC_y.siValue.value ?? 0,
+                PBC_z: store.fields.PBC_z.siValue.value ?? 0,
                 statics,
                 ...(mh ? { baselineMesh: mh.raw } : {}),
             });
@@ -132,14 +158,80 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     )}
                     badge={
                         <FinalPill tone="muted">
-                            <MathSym symbol="alpha" />, <MathSym symbol="g" />,{' '}
-                            <MathSym symbol="K_s" />, PBC
+                            <Bi en="Demag, " zh="退磁覆盖, " />
+                            <MathSym symbol="gamma_LL" />, <MathSym symbol="theta_B" />/
+                            <MathSym symbol="phi_B" />
                         </FinalPill>
                     }
                     open={openAdvPhysics}
                     onToggle={() => setOpenAdvPhysics(!openAdvPhysics)}
                 >
                     <div class="divide-y divide-border">
+                        {/* Analytical Demagnetization Override (Auto from PBC vs Manual Thin-Film / 3D Prism) */}
+                        <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
+                            <span class="cf-label text-text-muted">
+                                <Bi
+                                    en="Analytical Demag Override:"
+                                    zh="解析退磁模型覆盖:"
+                                />
+                            </span>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <div
+                                    role="group"
+                                    aria-label="Analytical demagnetization override"
+                                    class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background"
+                                >
+                                    <button
+                                        type="button"
+                                        data-demag-override="auto"
+                                        aria-pressed={demagOverride === 'auto' ? 'true' : 'false'}
+                                        onClick={() => store.setDemagOverrideMode('auto')}
+                                        class={`cf-seg-btn px-2 text-xs cursor-pointer ${
+                                            demagOverride === 'auto'
+                                                ? 'bg-accent text-background'
+                                                : 'bg-background text-foreground hover:text-accent'
+                                        }`}
+                                    >
+                                        <Bi en="Auto (from PBC)" zh="自动 (随 PBC)" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-demag-override="thin-film"
+                                        aria-pressed={
+                                            demagOverride === 'thin-film' ? 'true' : 'false'
+                                        }
+                                        onClick={() => store.setDemagOverrideMode('thin-film')}
+                                        class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                            demagOverride === 'thin-film'
+                                                ? 'bg-accent text-background'
+                                                : 'bg-background text-foreground hover:text-accent'
+                                        }`}
+                                    >
+                                        <Bi en="Thin Film" zh="无限大薄膜" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-demag-override="aharoni-prism"
+                                        aria-pressed={
+                                            demagOverride === 'aharoni-prism' ? 'true' : 'false'
+                                        }
+                                        onClick={() => store.setDemagOverrideMode('aharoni-prism')}
+                                        class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
+                                            demagOverride === 'aharoni-prism'
+                                                ? 'bg-accent text-background'
+                                                : 'bg-background text-foreground hover:text-accent'
+                                        }`}
+                                    >
+                                        <Bi en="3D Prism" zh="三维棱柱" />
+                                    </button>
+                                </div>
+                                <StandaloneInfoPopover
+                                    infoId="in_demag_mode"
+                                    symbolForAria="Analytical demagnetization override"
+                                />
+                            </div>
+                        </div>
+
                         {/* Interfacial DMI Sign Convention */}
                         <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
                             <span class="cf-label text-text-muted inline-flex items-center gap-1.5">
@@ -192,10 +284,10 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                             </div>
                         </div>
 
-                        {/* DMI Symmetry Switch (Interfacial vs Bulk) */}
+                        {/* Mutually Exclusive Active DMI Symmetry Switch (Interfacial vs Bulk, auto-zeroes inactive channel) */}
                         <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
                             <span class="cf-label text-text-muted">
-                                <Bi en="Active DMI Symmetry:" zh="DMI 对称性类别:" />
+                                <Bi en="Active DMI Symmetry (Exclusive):" zh="有效 DMI 对称性 (互斥单通道):" />
                             </span>
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <div class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden">
@@ -212,7 +304,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                                 : 'bg-background text-foreground'
                                         }`}
                                     >
-                                        <Bi en="Interfacial (" zh="界面型 (" />
+                                        <Bi en="Interfacial (" zh="界面 Néel (" />
                                         <MathSym symbol="D_ind" />)
                                     </button>
                                     <button
@@ -228,7 +320,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                                 : 'bg-background text-foreground'
                                         }`}
                                     >
-                                        <Bi en="Bulk (" zh="体相型 (" />
+                                        <Bi en="Bulk (" zh="体相 Bloch (" />
                                         <MathSym symbol="D_bulk" />)
                                     </button>
                                 </div>
@@ -239,64 +331,29 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                             </div>
                         </div>
 
-                        {/* Secondary DMI channel so both are inspectable in Advanced */}
-                        <FinalInputRow
-                            store={store}
-                            fieldKey={
-                                effectiveDmiChannel === 'interfacial' ? 'D_bulk' : 'D_ind'
-                            }
-                            showProvenance
-                            showSiPreview
-                            showDelta={showDelta}
-                            inlineHint={
-                                effectiveDmiChannel === 'interfacial' ? (
-                                    <BulkDmiChiralityStateHint store={store} />
-                                ) : (
-                                    <DmiChiralityStateHint store={store} />
-                                )
-                            }
-                            labelAction={
-                                <button
-                                    type="button"
-                                    onPointerEnter={() =>
-                                        finalAsyncViews.warm('param-converters')
-                                    }
-                                    onFocus={() => finalAsyncViews.warm('param-converters')}
-                                    onClick={() => {
-                                        const secondaryTarget: ParamConverterFocusTarget =
-                                            effectiveDmiChannel === 'interfacial'
-                                                ? 'lattice-dbulk'
-                                                : 'lattice-dind';
-                                        if (props.onOpenConverter) {
-                                            props.onOpenConverter(secondaryTarget);
-                                        } else {
-                                            onSelectTab('param-converters', 'multiscale');
-                                        }
-                                    }}
-                                    class="cf-convert-link inline-flex items-center focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
-                                >
-                                    <Bi en="Convert →" zh="换算 →" />
-                                </button>
-                            }
-                        />
-
-                        {/* Dimensionless Gilbert damping alpha */}
-                        <FinalInputRow
-                            store={store}
-                            fieldKey="alpha"
-                            showProvenance
-                            showDelta={showDelta}
-                        />
-
                         {/* Gyromagnetic ratio standard */}
                         <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
-                            <span class="cf-label text-text-muted">
-                                <Bi en="Gyromagnetic Ratio " zh="旋磁比标准 " />(
-                                <MathSym symbol="gamma_LL" />
-                                ):
+                            <span class="cf-label text-text-muted inline-flex items-center gap-1.5 flex-wrap">
+                                <span>
+                                    <Bi en="Gyromagnetic Ratio " zh="旋磁比标准 " />(
+                                    <MathSym symbol="gamma_LL" />
+                                    ):
+                                </span>
+                                {activeGammaText !== null ? (
+                                    <span
+                                        data-active-gamma-ll={activeGammaText}
+                                        class="cf-code text-[11px] text-foreground font-medium"
+                                    >
+                                        {activeGammaText} rad/(s{'\u00b7'}T)
+                                    </span>
+                                ) : null}
                             </span>
                             <div class="flex items-center gap-1.5 flex-wrap">
-                                <div class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden">
+                                <div
+                                    role="group"
+                                    aria-label="Gyromagnetic ratio standard"
+                                    class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden"
+                                >
                                     {(
                                         [
                                             {
@@ -319,6 +376,8 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                         <button
                                             key={gm.id}
                                             type="button"
+                                            data-gamma-mode={gm.id}
+                                            aria-pressed={gammaMode === gm.id ? 'true' : 'false'}
                                             onClick={() => {
                                                 store.gammaMode.value = gm.id;
                                             }}
@@ -327,7 +386,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                             } ${
                                                 gammaMode === gm.id
                                                     ? 'bg-accent text-background'
-                                                    : 'bg-background text-foreground'
+                                                    : 'bg-background text-foreground hover:text-accent'
                                             }`}
                                         >
                                             <Bi text={gm.label} />
@@ -350,17 +409,36 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                             />
                         ) : null}
 
+                        {/* 3D External Magnetic Field Direction & Amplitude (B_ext, theta_B, phi_B) */}
+                        <div class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap text-xs">
+                            <span class="font-medium text-foreground inline-flex items-center gap-1.5 flex-wrap">
+                                <Bi en="3D External Field Vector" zh="三维外加磁场矢量" />
+                                <span class="cf-code text-[11px] text-text-muted">
+                                    ({formatScalarReadout(bVec[0], 3)},{' '}
+                                    {formatScalarReadout(bVec[1], 3)},{' '}
+                                    {formatScalarReadout(bVec[2], 3)}) T
+                                </span>
+                            </span>
+                            <button
+                                type="button"
+                                data-action="toggle-static-bext-export"
+                                aria-pressed={enableBext ? 'true' : 'false'}
+                                onClick={() => {
+                                    store.enableStaticBext.value = !enableBext;
+                                }}
+                                class={enableBext ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                            >
+                                <Bi en="Emit " zh="写入 .mx3 静态 " />
+                                <code class="cf-code">B_ext</code>
+                                <Bi
+                                    en={enableBext ? ' in .mx3: On' : ' in .mx3: Off'}
+                                    zh={enableBext ? ': 开' : ': 关'}
+                                />
+                            </button>
+                        </div>
                         <FinalInputRow
                             store={store}
-                            fieldKey="K_s"
-                            showProvenance
-                            showSiPreview
-                            showDelta={showDelta}
-                        />
-                        <FinalInputRow
-                            store={store}
-                            fieldKey="D_s"
-                            showProvenance
+                            fieldKey="B_ext"
                             showSiPreview
                             showDelta={showDelta}
                         />
@@ -372,180 +450,239 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                         />
                         <FinalInputRow
                             store={store}
-                            fieldKey="B_z"
+                            fieldKey="phi_B_deg"
                             showSiPreview
                             showDelta={showDelta}
                         />
 
-                        {/* Periodic Boundary Condition Repeats */}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
-                            <FinalInputRow
-                                store={store}
-                                fieldKey="PBC_x"
-                                compactLabel={biCopy('PBC X', 'X 周期重复')}
-                            />
-                            <FinalInputRow
-                                store={store}
-                                fieldKey="PBC_y"
-                                compactLabel={biCopy('PBC Y', 'Y 周期重复')}
-                            />
-                            <FinalInputRow
-                                store={store}
-                                fieldKey="PBC_z"
-                                compactLabel={biCopy('PBC Z', 'Z 周期重复')}
-                            />
+                        {/* Surface Anisotropy K_s/t & Surface DMI D_s/t Cross-Link (No Fake MuMax3 Keywords in Core) */}
+                        <div class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap text-xs">
+                            <span class="cf-sublabel text-text-muted">
+                                <Bi en="MuMax3 uses volume " zh="MuMax3 原生仅含体积项 " />
+                                <code class="cf-code">Ku1</code> &amp;{' '}
+                                <code class="cf-code">Dind</code>
+                                <Bi
+                                    en=" (no native Ks/Ds); convert thickness-scaled "
+                                    zh="（无 Ks/Ds 关键字）；界面 "
+                                />
+                                <MathSym symbol="K_s" />/<MathSym symbol="t" /> &amp;{' '}
+                                <MathSym symbol="D_s" />/<MathSym symbol="t" />
+                                <Bi en=" in:" zh=" 厚度折算请前往：" />
+                            </span>
+                            <button
+                                type="button"
+                                onPointerEnter={() => finalAsyncViews.warm('mx3-thermal')}
+                                onFocus={() => finalAsyncViews.warm('mx3-thermal')}
+                                onClick={() => onSelectTab('mx3-thermal', 'thermal')}
+                                class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                            >
+                                <Bi
+                                    en="Surface Anisotropy & DMI Scaling →"
+                                    zh="界面各向异性与 DMI 厚度标度 →"
+                                />
+                            </button>
                         </div>
                     </div>
                 </CollapsibleDrawer>
 
-                {/* ADVANCED LEFT DRAWER 2: A/B Snapshot Compare & Quick Export */}
-                <CollapsibleDrawer
-                    id="adv-ab-compare"
-                    title={biCopy(
-                        'A/B Snapshot Compare & Quick Export',
-                        'A/B 基准快照对比与快捷导出',
-                    )}
-                    badge={
-                        activeSlot !== null ? (
-                            <FinalPill tone="accent">
-                                <Bi
-                                    en={`Comparing vs ${activeSlot}`}
-                                    zh={`正在对比 ${activeSlot}`}
-                                />
-                            </FinalPill>
-                        ) : (
-                            <FinalPill tone="muted">
-                                <Bi en="Compare: Off" zh="对比: 关" />
-                            </FinalPill>
-                        )
-                    }
-                    open={openAbCompare || activeSlot !== null}
-                    onToggle={() => setOpenAbCompare(!openAbCompare)}
+                {/* COMPACT LOW-HEIGHT A/B SNAPSHOT STRIP (Section 2.6) */}
+                <section
+                    data-core-snapshot-strip
+                    class="border border-border rounded bg-background overflow-hidden text-xs min-w-0"
                 >
-                    <div class="p-3 space-y-3 text-xs">
+                    <div class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap">
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <input
-                                type="text"
-                                value={snapshotLabelDraft}
-                                onInput={(e) =>
-                                    setSnapshotLabelDraft(
-                                        (e.currentTarget as HTMLInputElement).value,
-                                    )
+                            <span class="font-semibold text-foreground mr-1">
+                                <Bi en="A/B Snapshots:" zh="A/B 方案快照:" />
+                            </span>
+                            <button
+                                type="button"
+                                data-action="save-snapshot-a"
+                                onClick={() => {
+                                    const wasComparing = activeSlot;
+                                    store.pinCurrentSnapshot('A');
+                                    store.snapshots.selectComparisonSlot(wasComparing);
+                                }}
+                                class={BTN_SMALL}
+                            >
+                                <Bi en="Save as A" zh="存为方案 A" />
+                            </button>
+                            <button
+                                type="button"
+                                data-action="save-snapshot-b"
+                                onClick={() => {
+                                    const wasComparing = activeSlot;
+                                    store.pinCurrentSnapshot('B');
+                                    store.snapshots.selectComparisonSlot(wasComparing);
+                                }}
+                                class={BTN_SMALL}
+                            >
+                                <Bi en="Save as B" zh="存为方案 B" />
+                            </button>
+                            <button
+                                type="button"
+                                data-action="preview-snapshot-a"
+                                disabled={snapA === null}
+                                aria-pressed={previewSlot === 'A' ? 'true' : 'false'}
+                                onClick={() =>
+                                    setPreviewSlot(previewSlot === 'A' ? null : 'A')
                                 }
-                                placeholder={pickBilingual(
-                                    biCopy('Optional baseline label...', '可选快照备注名称...'),
-                                    locale,
-                                )}
-                                aria-label="Snapshot label"
-                                class="flex-1 min-w-[9rem] h-7 border border-border rounded bg-background px-2 text-xs text-foreground focus:border-accent focus:outline-none"
-                            />
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const lbl = snapshotLabelDraft.trim();
-                                    store.pinCurrentSnapshot('A', lbl || undefined);
-                                    store.snapshots.selectComparisonSlot('A');
-                                    setSnapshotLabelDraft('');
-                                }}
-                                class={BTN_SMALL_PRIMARY}
-                            >
-                                <Bi en="Pin & Compare A" zh="固定并对比 A" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const lbl = snapshotLabelDraft.trim();
-                                    store.pinCurrentSnapshot('B', lbl || undefined);
-                                    store.snapshots.selectComparisonSlot('B');
-                                    setSnapshotLabelDraft('');
-                                }}
-                                class={BTN_SMALL}
-                            >
-                                <Bi en="Pin & Compare B" zh="固定并对比 B" />
-                            </button>
-                        </div>
-
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                {snapA ? (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            store.snapshots.selectComparisonSlot(
-                                                activeSlot === 'A' ? null : 'A',
-                                            )
-                                        }
-                                        class={
-                                            activeSlot === 'A' ? BTN_SMALL_PRIMARY : BTN_SMALL
-                                        }
-                                    >
-                                        <Bi en="Slot A" zh="快照 A" />: {snapA.label}
-                                    </button>
-                                ) : null}
-                                {snapB ? (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            store.snapshots.selectComparisonSlot(
-                                                activeSlot === 'B' ? null : 'B',
-                                            )
-                                        }
-                                        class={
-                                            activeSlot === 'B' ? BTN_SMALL_PRIMARY : BTN_SMALL
-                                        }
-                                    >
-                                        <Bi en="Slot B" zh="快照 B" />: {snapB.label}
-                                    </button>
-                                ) : null}
-                                {activeSlot !== null ? (
-                                    <button
-                                        type="button"
-                                        data-action="turn-off-compare"
-                                        onClick={() =>
-                                            store.snapshots.selectComparisonSlot(null)
-                                        }
-                                        class={BTN_SMALL}
-                                    >
-                                        <Bi en="Turn Off Compare" zh="关闭对比" />
-                                    </button>
-                                ) : null}
-                                {snapA !== null || snapB !== null ? (
-                                    <button
-                                        type="button"
-                                        data-action="clear-all-snapshots"
-                                        onClick={() => store.snapshots.clearAll()}
-                                        class={BTN_SMALL}
-                                    >
-                                        <Bi en="Clear Slots" zh="清空快照" />
-                                    </button>
-                                ) : null}
-                            </div>
-
-                            <button
-                                type="button"
-                                onClick={() => onSelectTab('exports-compare')}
-                                class={BTN_SMALL}
+                                class={previewSlot === 'A' ? BTN_SMALL_PRIMARY : BTN_SMALL}
                             >
                                 <Bi
-                                    en="Open .mx3 / LaTeX / Diff Lab →"
-                                    zh="打开完整导出与对比页 →"
+                                    en={snapA ? 'Preview A' : 'Preview A (Empty)'}
+                                    zh={snapA ? '速览 A' : '速览 A (空)'}
                                 />
                             </button>
+                            <button
+                                type="button"
+                                data-action="preview-snapshot-b"
+                                disabled={snapB === null}
+                                aria-pressed={previewSlot === 'B' ? 'true' : 'false'}
+                                onClick={() =>
+                                    setPreviewSlot(previewSlot === 'B' ? null : 'B')
+                                }
+                                class={previewSlot === 'B' ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                            >
+                                <Bi
+                                    en={snapB ? 'Preview B' : 'Preview B (Empty)'}
+                                    zh={snapB ? '速览 B' : '速览 B (空)'}
+                                />
+                            </button>
+                            <button
+                                type="button"
+                                data-action="quick-compare-toggle"
+                                disabled={snapA === null && snapB === null}
+                                aria-pressed={activeSlot !== null ? 'true' : 'false'}
+                                onClick={() => {
+                                    if (activeSlot !== null) {
+                                        store.snapshots.selectComparisonSlot(null);
+                                    } else if (previewSlot === 'B' && snapB !== null) {
+                                        store.snapshots.selectComparisonSlot('B');
+                                    } else if (snapA !== null) {
+                                        store.snapshots.selectComparisonSlot('A');
+                                    } else if (snapB !== null) {
+                                        store.snapshots.selectComparisonSlot('B');
+                                    }
+                                }}
+                                class={activeSlot !== null ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                            >
+                                {activeSlot !== null ? (
+                                    <Bi
+                                        en={`Quick Compare: vs ${activeSlot}`}
+                                        zh={`快速对比: 基准 ${activeSlot}`}
+                                    />
+                                ) : (
+                                    <Bi en="Quick Compare" zh="快速对比" />
+                                )}
+                            </button>
                         </div>
+
+                        <button
+                            type="button"
+                            data-action="jump-full-ab-compare"
+                            onPointerEnter={() => finalAsyncViews.warm('exports-compare')}
+                            onFocus={() => finalAsyncViews.warm('exports-compare')}
+                            onClick={() => onSelectTab('exports-compare', 'ab-compare')}
+                            class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                        >
+                            <Bi en="Full Compare & Export →" zh="完整对比与导出 →" />
+                        </button>
                     </div>
-                </CollapsibleDrawer>
+
+                    {previewSnap !== null && previewSlot !== null ? (
+                        <div
+                            data-snapshot-preview-card={previewSlot}
+                            class="px-3 py-2.5 border-t border-border bg-background flex items-center justify-between gap-2 flex-wrap"
+                        >
+                            <div class="space-y-0.5 min-w-0">
+                                <div class="font-semibold text-foreground">
+                                    <Bi
+                                        en={`Scheme ${previewSlot}: `}
+                                        zh={`方案 ${previewSlot}: `}
+                                    />
+                                    {previewSnap.label === 'Baseline A' ? (
+                                        <Bi en="Baseline A" zh="快照基准 A" />
+                                    ) : previewSnap.label === 'Baseline B' ? (
+                                        <Bi en="Baseline B" zh="快照基准 B" />
+                                    ) : (
+                                        previewSnap.label
+                                    )}
+                                </div>
+                                <div class="cf-tabular text-text-muted">
+                                    <MathSym symbol="M_s" /> ={' '}
+                                    {previewSnap.inputs.M_s !== null &&
+                                    previewSnap.inputs.M_s !== undefined
+                                        ? `${formatScalarReadout(previewSnap.inputs.M_s * 1e-3, 4)} kA/m`
+                                        : '--'}{' '}
+                                    | <MathSym symbol="A_ex" /> ={' '}
+                                    {previewSnap.inputs.A_ex !== null &&
+                                    previewSnap.inputs.A_ex !== undefined
+                                        ? `${formatScalarReadout(previewSnap.inputs.A_ex * 1e12, 4)} pJ/m`
+                                        : '--'}{' '}
+                                    | <MathSym symbol="K_u1" /> ={' '}
+                                    {previewSnap.inputs.K_u1 !== null &&
+                                    previewSnap.inputs.K_u1 !== undefined
+                                        ? `${formatScalarReadout(previewSnap.inputs.K_u1 * 1e-3, 4)} kJ/m\u00b3`
+                                        : '--'}{' '}
+                                    | <MathSym symbol="D_ind" /> ={' '}
+                                    {previewSnap.inputs.D_ind !== null &&
+                                    previewSnap.inputs.D_ind !== undefined
+                                        ? `${formatScalarReadout(previewSnap.inputs.D_ind * 1e3, 4)} mJ/m\u00b2`
+                                        : '--'}
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                {activeSlot !== previewSlot ? (
+                                    <button
+                                        type="button"
+                                        data-action={`set-quick-baseline-${previewSlot.toLowerCase()}`}
+                                        onClick={() =>
+                                            store.snapshots.selectComparisonSlot(previewSlot)
+                                        }
+                                        class={BTN_SMALL}
+                                    >
+                                        <Bi
+                                            en={`Compare vs ${previewSlot}`}
+                                            zh={`以 ${previewSlot} 为快速对比基准`}
+                                        />
+                                    </button>
+                                ) : null}
+                                <button
+                                    type="button"
+                                    data-action={`load-snapshot-${previewSlot.toLowerCase()}`}
+                                    onClick={() => store.loadSnapshotIntoForm(previewSnap)}
+                                    class={BTN_SMALL_PRIMARY}
+                                >
+                                    <Bi en="Load into Core" zh="载入此方案" />
+                                </button>
+                                <button
+                                    type="button"
+                                    data-action={`delete-snapshot-${previewSlot.toLowerCase()}`}
+                                    onClick={() => {
+                                        store.snapshots.clearSlot(previewSlot);
+                                        setPreviewSlot(null);
+                                    }}
+                                    class={BTN_SMALL}
+                                >
+                                    <Bi en="Delete Snapshot" zh="删除快照" />
+                                </button>
+                            </div>
+                        </div>
+                    ) : null}
+                </section>
             </>
         );
     }
 
     return (
         <>
-            {/* ADVANCED RIGHT DRAWER 1: Full 27 Derived Quantities Table */}
+            {/* ADVANCED RIGHT DRAWER 1: Full 28 Derived Quantities Table */}
             <CollapsibleDrawer
                 id="adv-full-quantities"
                 title={biCopy(
-                    'Full Derived Quantities Table (27)',
-                    '完整导出特征物理量表 (27 项)',
+                    'Full Derived Quantities Table (28)',
+                    '完整导出特征物理量表 (28 项)',
                 )}
                 badge={
                     <FinalPill tone="muted">
@@ -586,6 +723,38 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                         siUnit=""
                         store={store}
                     />
+                    <FinalReadoutRow
+                        symbol="K_d"
+                        infoId="K_d"
+                        label={biCopy('Demag Energy Density', '静磁退磁能量密度')}
+                        quantity={statics?.K_d}
+                        siUnit="J/m^3"
+                        engUnit="kJ/m^3"
+                        store={store}
+                        deltaKey="K_d"
+                        showDelta={showDelta}
+                        showSiCopy
+                    />
+                    <FinalReadoutRow
+                        symbol="Q"
+                        infoId="Q"
+                        label={biCopy('Quality Factor', '无量纲品质因数')}
+                        quantity={statics?.Q}
+                        siUnit=""
+                        store={store}
+                        deltaKey="Q"
+                        showDelta={showDelta}
+                    />
+                    <FinalReadoutRow
+                        symbol="kappa"
+                        infoId="kappa"
+                        label={biCopy('DMI Stability Ratio', 'DMI 手性稳定参数')}
+                        quantity={statics?.kappa}
+                        siUnit=""
+                        store={store}
+                        deltaKey="kappa"
+                        showDelta={showDelta}
+                    />
 
                     <div class="px-3 py-1.5 bg-surface text-[11.5px] font-semibold text-text-muted">
                         <Bi
@@ -620,7 +789,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="R_sd"
                         infoId="R_sd"
-                        label={biCopy('Spherical Single-Domain Radius', '球形单畴临界半径')}
+                        label={biCopy('Single-Domain Radius', '球形单畴临界半径')}
                         quantity={statics?.R_sd}
                         siUnit="m"
                         engUnit="nm"
@@ -667,6 +836,18 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                         engUnit="mJ/m^2"
                         store={store}
                         deltaKey="D_c"
+                        showDelta={showDelta}
+                        showSiCopy
+                    />
+                    <FinalReadoutRow
+                        symbol="L_D"
+                        infoId="L_D"
+                        label={biCopy('Zero-Field Helical Pitch', '零场螺旋调制周期')}
+                        quantity={statics?.L_D}
+                        siUnit="m"
+                        engUnit="nm"
+                        store={store}
+                        deltaKey="L_D"
                         showDelta={showDelta}
                         showSiCopy
                     />
@@ -736,12 +917,24 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="B_K"
                         infoId="B_K"
-                        label={biCopy('Crystalline Anisotropy Field', '本征磁晶各向异性场')}
+                        label={biCopy('Crystalline Aniso. Field', '本征磁晶各向异性场')}
                         quantity={statics?.B_K}
                         siUnit="T"
                         engUnit="mT"
                         store={store}
                         deltaKey="B_K"
+                        showDelta={showDelta}
+                        showSiCopy
+                    />
+                    <FinalReadoutRow
+                        symbol="B_Keff"
+                        infoId="B_Keff"
+                        label={biCopy('Effective Aniso. Field', '有效各向异性场')}
+                        quantity={statics?.B_Keff}
+                        siUnit="T"
+                        engUnit="mT"
+                        store={store}
+                        deltaKey="B_Keff"
                         showDelta={showDelta}
                         showSiCopy
                     />
@@ -760,7 +953,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="B_D"
                         infoId="B_D"
-                        label={biCopy('Conical Helix Saturation Field', '螺旋圆锥饱和场')}
+                        label={biCopy('Conical Saturation Field', '螺旋圆锥饱和场')}
                         quantity={statics?.B_D}
                         siUnit="T"
                         engUnit="mT"
@@ -780,7 +973,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="B_W_DMI"
                         infoId="B_W_DMI"
-                        label={biCopy('DMI-Enhanced Walker Field', 'DMI 增强 Walker 击穿场')}
+                        label={biCopy('DMI Walker Field', 'DMI 增强 Walker 击穿场')}
                         quantity={statics?.B_W_DMI}
                         siUnit="T"
                         engUnit="mT"
@@ -790,7 +983,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="B_sw"
                         infoId="B_sw"
-                        label={biCopy('Stoner-Wohlfarth Switching Field', 'Stoner-Wohlfarth 翻转场')}
+                        label={biCopy('Stoner-Wohlfarth Field', 'Stoner-Wohlfarth 翻转场')}
                         quantity={statics?.B_sw}
                         siUnit="T"
                         engUnit="mT"
@@ -824,7 +1017,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                         symbol="l_min"
                         infoId="l_min"
                         label={biCopy(
-                            `Controlling Scale (${mh?.raw.controllingScale ?? 'min'})`,
+                            `Limiting Scale (${mh?.raw.controllingScale ?? 'min'})`,
                             `最严格控制尺度 (${mh?.raw.controllingScale ?? 'min'})`,
                         )}
                         quantity={mh?.raw.l_min}
@@ -835,7 +1028,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="lateralResolutionRatio"
                         infoId="lateralResolutionRatio"
-                        label={biCopy('Lateral Resolution Ratio', '面内离散步长比')}
+                        label={biCopy('Lateral Cell Ratio', '面内离散步长比')}
                         quantity={mh?.lateralResolutionRatio}
                         siUnit=""
                         store={store}
@@ -845,8 +1038,8 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                         infoId="dz/l_min"
                         label={biCopy(
                             mh?.isSingle2DLayer
-                                ? 'Vertical Ratio (Nz = 1 Bypassed)'
-                                : 'Vertical Resolution Ratio',
+                                ? 'Vertical Ratio (Nz = 1)'
+                                : 'Vertical Cell Ratio',
                             mh?.isSingle2DLayer
                                 ? '纵向步长比 (Nz = 1 已豁免)'
                                 : '纵向离散步长比',
@@ -858,7 +1051,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="dtheta_max_deg"
                         infoId="dtheta_max_deg"
-                        label={biCopy('Max Neighbor Spin Angle', '最大相邻格点自旋夹角')}
+                        label={biCopy('Max Neighbor Angle', '最大相邻格点自旋夹角')}
                         quantity={mh?.raw.dtheta_max_deg}
                         siUnit="deg"
                         store={store}
@@ -866,7 +1059,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="cells_per_DW"
                         infoId="cells_per_DW"
-                        label={biCopy('Cells Across Domain Wall', '横跨畴壁全宽格点数')}
+                        label={biCopy('Cells per Wall Width', '横跨畴壁全宽格点数')}
                         quantity={mh?.raw.cells_per_DW}
                         siUnit=""
                         store={store}
@@ -874,11 +1067,34 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="vramEstimateMB"
                         infoId="vramEstimateMB"
-                        label={biCopy('Estimated MuMax3 GPU VRAM', 'MuMax3 预估显存占用')}
+                        label={biCopy('Est. GPU VRAM', 'MuMax3 预估显存占用')}
                         quantity={mh?.raw.vramEstimateMB}
                         siUnit="MB"
                         store={store}
                     />
+
+                    {ovfSizes.valid ? (
+                        <div class="px-3 py-2 bg-surface flex items-center justify-between gap-2 flex-wrap text-xs cf-tabular">
+                            <span class="text-text-muted inline-flex items-center gap-1">
+                                <Bi
+                                    en="Single-Frame 3D Vector OVF Footprint:"
+                                    zh="单帧三维磁化场 OVF 磁盘体积:"
+                                />
+                                <StandaloneInfoPopover
+                                    infoId="ovf_size"
+                                    symbolForAria="Single-frame OVF footprint"
+                                />
+                            </span>
+                            <span class="text-foreground">
+                                <code class="cf-code cf-inline-code">OVF2_BINARY</code>{' '}
+                                <strong>{ovfSizes.ovf2BinaryFormatted}</strong> {'\u00b7'}{' '}
+                                <code class="cf-code cf-inline-code">OVF1_BINARY</code>{' '}
+                                {ovfSizes.ovf1BinaryFormatted} {'\u00b7'}{' '}
+                                <code class="cf-code cf-inline-code">OVF2_TEXT</code>{' '}
+                                {ovfSizes.ovf2TextFormatted}
+                            </span>
+                        </div>
+                    ) : null}
 
                     {/* Lazy 1-Click Guided 7-Smooth Mesh Advisor */}
                     <div class="p-3 space-y-2 text-xs bg-background">

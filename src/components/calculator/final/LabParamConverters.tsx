@@ -10,7 +10,7 @@
  */
 
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { biCopy } from '../../../utils/calculator/bi.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import { LabSubTabStrip, type LabSubTabItem } from './FinalPrimitives.tsx';
@@ -54,8 +54,8 @@ const PARAM_CONVERTER_SUBTABS: ReadonlyArray<LabSubTabItem<ParamConvertersSubTab
                 '第一性原理与晶格参数映射',
             ),
             subtitle: biCopy(
-                'Heisenberg J, DMI d & unit-cell crystal moment to continuum parameters',
-                '晶格交换常数、DMI 矢量与晶胞磁矩至连续微磁参数映射',
+                'Heisenberg J, DMI d & site moment to continuum parameters',
+                '晶格交换常数、DMI 矢量与格点磁矩至连续微磁参数映射',
             ),
         },
     ]);
@@ -66,6 +66,11 @@ export function LabParamConverters(props: LabParamConvertersProps): JSX.Element 
     const [internalSubTab, setInternalSubTab] = useState<ParamConvertersSubTabId>(
         props.activeSubTab ?? 'squid-converter',
     );
+    useEffect(() => {
+        if (props.activeSubTab) {
+            setInternalSubTab(props.activeSubTab);
+        }
+    }, [props.activeSubTab]);
     const currentSubTab: ParamConvertersSubTabId = props.activeSubTab ?? internalSubTab;
 
     const handleSelectSubTab = (next: ParamConvertersSubTabId): void => {

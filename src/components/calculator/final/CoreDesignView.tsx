@@ -14,7 +14,7 @@
  */
 
 import type { JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Bi, biCopy } from '../../../utils/calculator/bi.ts';
 import { runGuidedMeshAdvisorAsync } from '../../../utils/calculator/lazyEngines.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
@@ -22,7 +22,10 @@ import type {
     BilingualCopy,
     CalculatorFieldKey,
 } from '../../../utils/calculator/types.ts';
-import { formatSiScientificNumber } from '../../../utils/calculator/units.ts';
+import {
+    estimateSingleFrameOvfSizes,
+    formatSiScientificNumber,
+} from '../../../utils/calculator/units.ts';
 import { ChemUnit, MathSym, RichBiProse } from './MathTokens.tsx';
 import { finalAsyncViews, useFinalAsyncViewsVersion } from './asyncViewLoader.ts';
 import {
@@ -32,6 +35,7 @@ import {
     DmiChiralityStateHint,
     FinalInputRow,
     FinalMeshPairCell,
+    FinalPbcCell,
     FinalPill,
     FinalReadoutRow,
     Ku1PhysicalStateHint,
@@ -51,16 +55,34 @@ import {
 } from './finalTypes.ts';
 
 const ADVANCED_PHYSICS_DRAWER_FIELDS: ReadonlySet<CalculatorFieldKey> = new Set<CalculatorFieldKey>([
-    'alpha',
     'g_factor',
-    'K_s',
-    'D_s',
+    'B_ext',
     'theta_B_deg',
-    'B_z',
-    'PBC_x',
-    'PBC_y',
-    'PBC_z',
+    'phi_B_deg',
+    'Lx',
+    'Ly',
+    'Lz',
 ]);
+
+function formatMeshBoxDimension(
+    meters: number | null,
+    unitSystem: 'engineering' | 'si',
+): string {
+    if (meters === null || !Number.isFinite(meters) || meters <= 0) {
+        return '--';
+    }
+    if (unitSystem === 'si') {
+        return `${formatSiScientificNumber(meters, 4)} m`;
+    }
+    const nm = meters * 1e9;
+    if (nm >= 10_000) {
+        return `${formatScalarReadout(meters * 1e6, 4)} \u03bcm`;
+    }
+    if (nm < 0.1) {
+        return `${formatScalarReadout(meters * 1e10, 4)} \u00c5`;
+    }
+    return `${formatScalarReadout(nm, 4)} nm`;
+}
 
 export interface CoreFocusFieldRequest {
     readonly fieldKey: CalculatorFieldKey;
@@ -129,51 +151,12 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
         readonly copy: BilingualCopy;
     } | null>(null);
 
-    // Track active DMI channel (`D_ind` vs `D_bulk`) with deterministic sync on preset / .mx3 / permalink loads
-    // while strictly obeying manual user toggle clicks.
-    const dBulkVal = store.fields.D_bulk.siValue.value;
-    const dIndVal = store.fields.D_ind.siValue.value;
+    // Active DMI channel (`D_ind` vs `D_bulk`) backed directly by mutually exclusive store state
+    const effectiveDmiChannel = store.activeDmiSymmetry.value;
     const lastLoadedPreset = store.lastLoadedPreset.value;
-    const [dmiChannel, setDmiChannel] = useState<'interfacial' | 'bulk'>(() =>
-        dBulkVal !== null && dBulkVal !== 0 && (dIndVal === null || dIndVal === 0)
-            ? 'bulk'
-            : 'interfacial',
-    );
-    const prevDmiTupleRef = useRef({
-        dInd: dIndVal,
-        dBulk: dBulkVal,
-        preset: lastLoadedPreset,
-    });
     useEffect(() => {
-        const prev = prevDmiTupleRef.current;
-        prevDmiTupleRef.current = { dInd: dIndVal, dBulk: dBulkVal, preset: lastLoadedPreset };
-
-        if (lastLoadedPreset !== prev.preset && lastLoadedPreset !== null) {
-            setAutoFitNoteState(null);
-            if (lastLoadedPreset.params.D_type === 'bulk') {
-                setDmiChannel('bulk');
-                return;
-            }
-            if (lastLoadedPreset.params.D_type === 'interfacial') {
-                setDmiChannel('interfacial');
-                return;
-            }
-        }
-        const prevHasBulkOnly =
-            prev.dBulk !== null && prev.dBulk !== 0 && (prev.dInd === null || prev.dInd === 0);
-        const nowHasBulkOnly =
-            dBulkVal !== null && dBulkVal !== 0 && (dIndVal === null || dIndVal === 0);
-        const prevHasIndOnly =
-            prev.dInd !== null && prev.dInd !== 0 && (prev.dBulk === null || prev.dBulk === 0);
-        const nowHasIndOnly =
-            dIndVal !== null && dIndVal !== 0 && (dBulkVal === null || dBulkVal === 0);
-
-        if (!prevHasBulkOnly && nowHasBulkOnly) {
-            setDmiChannel('bulk');
-        } else if (!prevHasIndOnly && nowHasIndOnly) {
-            setDmiChannel('interfacial');
-        }
-    }, [dIndVal, dBulkVal, lastLoadedPreset]);
+        setAutoFitNoteState(null);
+    }, [lastLoadedPreset]);
 
     // Load CoreAdvancedDrawers strictly on demand when Advanced Mode is active
     useEffect(() => {
@@ -187,10 +170,10 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
     useEffect(() => {
         if (!focusFieldRequest || focusFieldRequest.seq <= 0) return;
         const fk = focusFieldRequest.fieldKey;
-        if (fk === 'D_bulk' && dmiChannel !== 'bulk') {
-            setDmiChannel('bulk');
-        } else if (fk === 'D_ind' && dmiChannel !== 'interfacial') {
-            setDmiChannel('interfacial');
+        if (fk === 'D_bulk' && effectiveDmiChannel !== 'bulk') {
+            store.setActiveDmiSymmetry('bulk');
+        } else if (fk === 'D_ind' && effectiveDmiChannel !== 'interfacial') {
+            store.setActiveDmiSymmetry('interfacial');
         }
 
         let cancelled = false;
@@ -225,12 +208,30 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
         };
     }, [focusFieldRequest?.seq]);
 
-    const effectiveDmiChannel = dmiChannel;
     const statics = store.coreStatics.value;
     const mh = store.meshHealth.value;
+    const nxVal = store.fields.Nx.siValue.value;
+    const nyVal = store.fields.Ny.siValue.value;
+    const nzVal = store.fields.Nz.siValue.value;
+    const dxVal = store.fields.dx.siValue.value;
+    const dyVal = store.fields.dy.siValue.value;
+    const dzVal = store.fields.dz.siValue.value;
+    const boxLx =
+        nxVal !== null && dxVal !== null && nxVal > 0 && dxVal > 0 ? nxVal * dxVal : null;
+    const boxLy =
+        nyVal !== null && dyVal !== null && nyVal > 0 && dyVal > 0 ? nyVal * dyVal : null;
+    const boxLz =
+        nzVal !== null && dzVal !== null && nzVal > 0 && dzVal > 0 ? nzVal * dzVal : null;
+    const unitSystem = store.unitSystem.value;
+    const ovfSizes = estimateSingleFrameOvfSizes(
+        nxVal,
+        nyVal,
+        nzVal,
+    );
     const thickCaveat = store.thickFlake1DCaveat.value;
     const regime = describeConciseRegime(statics);
     const demagMode = store.demagMode.value;
+    const demagOverride = store.demagOverrideMode.value;
 
     // Strictly suppress A/B delta percentages in Basic mode; in Advanced mode show ONLY when explicitly active
     const activeSlot = store.snapshots.activeComparisonSlot.value;
@@ -281,6 +282,9 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                 dx,
                 dy,
                 dz,
+                PBC_x: store.fields.PBC_x.siValue.value ?? 0,
+                PBC_y: store.fields.PBC_y.siValue.value ?? 0,
+                PBC_z: store.fields.PBC_z.siValue.value ?? 0,
                 statics,
                 ...(mh ? { baselineMesh: mh.raw } : {}),
             });
@@ -347,7 +351,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
             id="cf-panel-core-design"
             role="tabpanel"
             aria-labelledby="cf-tab-core-design"
-            class="space-y-3 min-w-0"
+            class="space-y-2 min-w-0"
         >
             <ProvenanceNoticeBanner store={store} />
             <ZeroAssumptionGateBanner
@@ -358,61 +362,56 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
             />
 
             {/* Balanced Two-Column Workspace */}
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0">
                 {/* ==========================================================
                     LEFT COLUMN (7/12): Core Material Inputs & Compact Mesh
                    ========================================================== */}
-                <div class="lg:col-span-7 space-y-3 min-w-0">
+                <div class="lg:col-span-7 space-y-2 min-w-0">
                     {/* Card 1: Core Material Parameters */}
                     <section class="border border-border rounded bg-background overflow-hidden min-w-0">
-                        <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
+                        <div class="px-2.5 py-1.5 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
                             <h2 class="cf-section-title m-0 text-foreground">
                                 <Bi en="Material & Geometry" zh="材料参数与几何构型" />
                             </h2>
 
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                {/* Geometry Toggle: Thin-Film | 3D Prism */}
-                                <div
-                                    role="group"
-                                    aria-label="Demagnetization geometry"
-                                    class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden text-xs bg-background"
+                            <div class="flex items-center gap-1.5 flex-wrap text-xs">
+                                <FinalPill
+                                    tone="muted"
+                                    className="cf-tabular"
                                 >
-                                    <button
-                                        type="button"
-                                        aria-pressed={demagMode === 'thin-film' ? 'true' : 'false'}
-                                        onClick={() => {
-                                            store.demagMode.value = 'thin-film';
-                                        }}
-                                        class={`cf-seg-btn px-2 text-xs cursor-pointer ${
-                                            demagMode === 'thin-film'
-                                                ? 'bg-accent text-background'
-                                                : 'bg-background text-foreground hover:text-accent'
-                                        }`}
-                                    >
-                                        <Bi en="Thin-Film" zh="超薄膜" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        aria-pressed={
-                                            demagMode === 'aharoni-prism' ? 'true' : 'false'
-                                        }
-                                        onClick={() => {
-                                            store.demagMode.value = 'aharoni-prism';
-                                        }}
-                                        class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
-                                            demagMode === 'aharoni-prism'
-                                                ? 'bg-accent text-background'
-                                                : 'bg-background text-foreground hover:text-accent'
-                                        }`}
-                                    >
-                                        <Bi en="3D Prism" zh="三维棱柱" />
-                                    </button>
-                                </div>
+                                    {demagOverride === 'auto' ? (
+                                        <Bi en="Auto · " zh="随 PBC · " />
+                                    ) : null}
+                                    {demagMode === 'thin-film' ? (
+                                        <Bi en="Thin-Film (dN = 1)" zh="无限大薄膜 (dN = 1)" />
+                                    ) : (
+                                        <Bi en="3D Prism (Aharoni)" zh="三维棱柱 (Aharoni)" />
+                                    )}
+                                </FinalPill>
                                 <StandaloneInfoPopover
                                     infoId="in_demag_mode"
-                                    symbolForAria="Demagnetization geometry"
+                                    symbolForAria="Analytical demagnetization approximation"
                                 />
                             </div>
+                        </div>
+
+                        {/* Unobtrusive Supported Numeric Input / Paste Format Helper */}
+                        <div
+                            data-input-format-hint
+                            class="px-2.5 py-0.5 bg-surface border-b border-border flex items-center justify-between gap-1.5 flex-wrap text-[11px] text-text-muted"
+                        >
+                            <span>
+                                <Bi
+                                    en="Entry / paste:"
+                                    zh="支持输入或带单位粘贴:"
+                                />
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 flex-wrap">
+                                <code class="cf-code cf-inline-code">123</code>
+                                <code class="cf-code cf-inline-code">1.23e2</code>
+                                <code class="cf-code cf-inline-code">15 pJ/m</code>
+                                <code class="cf-code cf-inline-code">-3.5e-3</code>
+                            </span>
                         </div>
 
                         <div class="divide-y divide-border">
@@ -472,7 +471,66 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     showProvenance={isAdvanced}
                                     showSiPreview={isAdvanced}
                                     showDelta={showDelta}
-                                    inlineHint={<DmiChiralityStateHint store={store} />}
+                                    onAfterValidUserInput={(nextSi) => {
+                                        if (
+                                            nextSi !== null &&
+                                            nextSi !== 0 &&
+                                            store.fields.D_bulk.siValue.value !== null &&
+                                            store.fields.D_bulk.siValue.value !== 0
+                                        ) {
+                                            store.fields.D_bulk.setSiValue(0);
+                                        }
+                                    }}
+                                    inlineHint={
+                                        <>
+                                            <div class="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
+                                                <div class="inline-flex items-center gap-1.5 flex-wrap">
+                                                    <span class="cf-sublabel text-[11px] text-text-muted">
+                                                        <Bi en="Symmetry:" zh="对称性:" />
+                                                    </span>
+                                                    <div
+                                                        role="group"
+                                                        aria-label="Active DMI symmetry"
+                                                        class="inline-flex items-stretch h-[22px] border border-border rounded overflow-hidden text-[11px] bg-background"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            data-dmi-channel="interfacial"
+                                                            aria-pressed="true"
+                                                            onClick={() =>
+                                                                store.setActiveDmiSymmetry(
+                                                                    'interfacial',
+                                                                )
+                                                            }
+                                                            class="cf-seg-btn px-1.5 text-[11px] bg-accent text-background font-semibold cursor-pointer"
+                                                        >
+                                                            <Bi en="Néel" zh="界面 Néel" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            data-dmi-channel="bulk"
+                                                            aria-pressed="false"
+                                                            onClick={() =>
+                                                                store.setActiveDmiSymmetry('bulk')
+                                                            }
+                                                            class="cf-seg-btn px-1.5 text-[11px] border-l border-border bg-background text-foreground hover:text-accent cursor-pointer"
+                                                        >
+                                                            <Bi en="Bulk" zh="体相 Bloch" />
+                                                        </button>
+                                                    </div>
+                                                    <StandaloneInfoPopover
+                                                        infoId="in_dmi_symmetry"
+                                                        symbolForAria="Active DMI symmetry"
+                                                    />
+                                                </div>
+                                            </div>
+                                            {isAdvanced ||
+                                            store.chiralityPreview.value
+                                                .requiresExplicitSignConfirmation ? (
+                                                <DmiChiralityStateHint store={store} />
+                                            ) : null}
+                                        </>
+                                    }
                                     labelAction={
                                         <CoreConvertShortcutButton
                                             shortcutId="D"
@@ -490,7 +548,66 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     showProvenance={isAdvanced}
                                     showSiPreview={isAdvanced}
                                     showDelta={showDelta}
-                                    inlineHint={<BulkDmiChiralityStateHint store={store} />}
+                                    onAfterValidUserInput={(nextSi) => {
+                                        if (
+                                            nextSi !== null &&
+                                            nextSi !== 0 &&
+                                            store.fields.D_ind.siValue.value !== null &&
+                                            store.fields.D_ind.siValue.value !== 0
+                                        ) {
+                                            store.fields.D_ind.setSiValue(0);
+                                        }
+                                    }}
+                                    inlineHint={
+                                        <>
+                                            <div class="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
+                                                <div class="inline-flex items-center gap-1.5 flex-wrap">
+                                                    <span class="cf-sublabel text-[11px] text-text-muted">
+                                                        <Bi en="Symmetry:" zh="对称性:" />
+                                                    </span>
+                                                    <div
+                                                        role="group"
+                                                        aria-label="Active DMI symmetry"
+                                                        class="inline-flex items-stretch h-[22px] border border-border rounded overflow-hidden text-[11px] bg-background"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            data-dmi-channel="interfacial"
+                                                            aria-pressed="false"
+                                                            onClick={() =>
+                                                                store.setActiveDmiSymmetry(
+                                                                    'interfacial',
+                                                                )
+                                                            }
+                                                            class="cf-seg-btn px-1.5 text-[11px] bg-background text-foreground hover:text-accent cursor-pointer"
+                                                        >
+                                                            <Bi en="Néel" zh="界面 Néel" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            data-dmi-channel="bulk"
+                                                            aria-pressed="true"
+                                                            onClick={() =>
+                                                                store.setActiveDmiSymmetry('bulk')
+                                                            }
+                                                            class="cf-seg-btn px-1.5 text-[11px] border-l border-border bg-accent text-background font-semibold cursor-pointer"
+                                                        >
+                                                            <Bi en="Bulk" zh="体相 Bloch" />
+                                                        </button>
+                                                    </div>
+                                                    <StandaloneInfoPopover
+                                                        infoId="in_dmi_symmetry"
+                                                        symbolForAria="Active DMI symmetry"
+                                                    />
+                                                </div>
+                                            </div>
+                                            {isAdvanced ||
+                                            (store.dmiSignState.value === 'magnitude-only' &&
+                                                !store.magnitudeSignConfirmed.value) ? (
+                                                <BulkDmiChiralityStateHint store={store} />
+                                            ) : null}
+                                        </>
+                                    }
                                     labelAction={
                                         <CoreConvertShortcutButton
                                             shortcutId="D"
@@ -509,8 +626,52 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 showSiPreview={isAdvanced}
                                 showDelta={showDelta}
                             />
-                            {demagMode === 'aharoni-prism' ? (
+                            <FinalInputRow
+                                store={store}
+                                fieldKey="alpha"
+                                showProvenance={isAdvanced}
+                                showDelta={showDelta}
+                            />
+                            {isAdvanced && demagOverride === 'aharoni-prism' ? (
                                 <>
+                                    <div class="px-3 py-1.5 bg-surface flex items-center justify-between gap-2 flex-wrap text-xs">
+                                        <span class="cf-sublabel text-text-muted">
+                                            <Bi
+                                                en="Manual analytical 3D prism box ("
+                                                zh="手动指定解析三维棱柱尺寸 ("
+                                            />
+                                            <MathSym symbol="Lx" />, <MathSym symbol="Ly" />,{' '}
+                                            <MathSym symbol="Lz" />
+                                            <Bi en="):" zh=")：" />
+                                        </span>
+                                        <button
+                                            type="button"
+                                            data-action="sync-prism-from-mesh-box"
+                                            onClick={() => {
+                                                if (boxLx !== null) {
+                                                    store.fields.Lx.setSiValue(boxLx, {
+                                                        displaySignificantDigits: 5,
+                                                    });
+                                                }
+                                                if (boxLy !== null) {
+                                                    store.fields.Ly.setSiValue(boxLy, {
+                                                        displaySignificantDigits: 5,
+                                                    });
+                                                }
+                                                if (boxLz !== null) {
+                                                    store.fields.Lz.setSiValue(boxLz, {
+                                                        displaySignificantDigits: 5,
+                                                    });
+                                                }
+                                            }}
+                                            class="cf-convert-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                                        >
+                                            <Bi
+                                                en="Sync Mesh Box"
+                                                zh="同步当前网格盒"
+                                            />
+                                        </button>
+                                    </div>
                                     <FinalInputRow
                                         store={store}
                                         fieldKey="Lx"
@@ -534,28 +695,39 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                         </div>
                     </section>
 
-                    {/* Card 2: Compact Finite-Difference Mesh */}
+                    {/* Card 2: Compact Finite-Difference Mesh & Periodic Boundary Conditions (Basic Mode) */}
                     <section class="border border-border rounded bg-background overflow-hidden min-w-0">
-                        <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
+                        <div class="px-2.5 py-1 bg-surface border-b border-border flex items-center justify-between gap-1.5 flex-wrap">
                             <h2 class="cf-section-title m-0 text-foreground">
-                                <Bi en="Finite-Difference Mesh" zh="有限差分网格" />
+                                <Bi
+                                    en="FD Mesh & PBC"
+                                    zh="差分网格与 PBC"
+                                />
                             </h2>
-                            {mh ? (
-                                <div class="flex items-center gap-1.5 flex-wrap text-xs">
+                            <div class="flex items-center gap-1.5 flex-wrap text-xs">
+                                <span
+                                    data-mesh-total-box
+                                    class="cf-tabular inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-foreground font-semibold"
+                                >
+                                    <span class="text-text-muted font-normal">
+                                        <Bi en="Box:" zh="盒尺寸:" />
+                                    </span>
+                                    <span>
+                                        {formatMeshBoxDimension(boxLx, unitSystem)} {'\u00d7'}{' '}
+                                        {formatMeshBoxDimension(boxLy, unitSystem)} {'\u00d7'}{' '}
+                                        {formatMeshBoxDimension(boxLz, unitSystem)}
+                                    </span>
+                                </span>
+                                {mh ? (
                                     <FinalPill tone={mh.raw.cufft.allSmooth ? 'ok' : 'warn'}>
                                         {mh.raw.cufft.allSmooth ? (
-                                            <Bi en="cuFFT 7-Smooth" zh="cuFFT 7-Smooth" />
+                                            <Bi en="7-Smooth" zh="7-Smooth" />
                                         ) : (
                                             <Bi en="Non-7-Smooth" zh="含 >7 质因数" />
                                         )}
                                     </FinalPill>
-                                    {mh.isSingle2DLayer ? (
-                                        <FinalPill tone="muted">
-                                            <Bi en="Nz = 1 (2D Slab)" zh="Nz = 1 (二维单层)" />
-                                        </FinalPill>
-                                    ) : null}
-                                </div>
-                            ) : null}
+                                ) : null}
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
@@ -578,6 +750,27 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 axisLabel={<Bi en="Z-Axis" zh="Z 轴" />}
                             />
                         </div>
+
+                        {/* Periodic Boundary Repeats (SetPBC) Promoted to Basic Mode & Auto-Linked to Demag */}
+                        <div class="border-t border-border">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                                <FinalPbcCell
+                                    store={store}
+                                    pbcKey="PBC_x"
+                                    axisLabel={biCopy('X-Axis', 'X 轴')}
+                                />
+                                <FinalPbcCell
+                                    store={store}
+                                    pbcKey="PBC_y"
+                                    axisLabel={biCopy('Y-Axis', 'Y 轴')}
+                                />
+                                <FinalPbcCell
+                                    store={store}
+                                    pbcKey="PBC_z"
+                                    axisLabel={biCopy('Z-Axis', 'Z 轴')}
+                                />
+                            </div>
+                        </div>
                     </section>
 
                     {/* Lazy-Mounted Advanced Left Drawers */}
@@ -587,7 +780,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 side="left"
                                 store={store}
                                 effectiveDmiChannel={effectiveDmiChannel}
-                                onSelectDmiChannel={setDmiChannel}
+                                onSelectDmiChannel={(ch) => store.setActiveDmiSymmetry(ch)}
                                 showDelta={showDelta}
                                 onSelectTab={onSelectTab}
                                 onOpenConverter={triggerConverter}
@@ -627,9 +820,9 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                 {/* ==========================================================
                     RIGHT COLUMN (5/12): Concise Regime + Tier-1 Key-Value Readouts + Mesh Health
                    ========================================================== */}
-                <div class="lg:col-span-5 space-y-3 min-w-0">
+                <div class="lg:col-span-5 space-y-2 min-w-0">
                     <section class="border border-border rounded bg-background overflow-hidden min-w-0">
-                        <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
+                        <div class="px-2.5 py-1.5 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap">
                             <h2 class="cf-section-title m-0 text-foreground">
                                 <Bi en="Characteristic Scales & Regime" zh="特征物理尺度与磁相判据" />
                             </h2>
@@ -639,7 +832,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                         </div>
 
                         {/* Concise 2-Part Regime Strip */}
-                        <div class="px-3 py-1.5 border-b border-border bg-background space-y-0.5">
+                        <div class="px-2.5 py-1.5 border-b border-border bg-background space-y-0.5">
                             <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <span class="cf-regime-value text-foreground">
                                     <Bi text={regime.axisBadge} />
@@ -666,7 +859,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                             </p>
                         </div>
 
-                        {/* Primary Single-Column Key-Value Readout Table (8 Highest-Signal Tier-1 Quantities) */}
+                        {/* Primary Single-Column Key-Value Readout Table (5 Core Basic Physical Scales) */}
                         <div class="divide-y divide-border">
                             <FinalReadoutRow
                                 symbol="l_ex"
@@ -705,58 +898,26 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                 showSiCopy={isAdvanced}
                             />
                             <FinalReadoutRow
-                                symbol="K_d"
-                                infoId="K_d"
-                                label={biCopy('Demag Energy Density', '静磁退磁能量密度')}
-                                quantity={statics?.K_d}
-                                siUnit="J/m^3"
-                                engUnit="kJ/m^3"
+                                symbol="sigma_DW"
+                                infoId="sigma_DW"
+                                label={biCopy('Chiral Wall Energy', '计入 DMI 的手性畴壁能')}
+                                quantity={statics?.sigma_DW}
+                                siUnit="J/m^2"
+                                engUnit="mJ/m^2"
                                 store={store}
-                                deltaKey="K_d"
+                                deltaKey="sigma_DW"
                                 showDelta={showDelta}
                                 showSiCopy={isAdvanced}
                             />
                             <FinalReadoutRow
-                                symbol="Q"
-                                infoId="Q"
-                                label={biCopy('Quality Factor', '无量纲品质因数')}
-                                quantity={statics?.Q}
-                                siUnit=""
+                                symbol="D_c"
+                                infoId="D_c"
+                                label={biCopy('Critical DMI Threshold', '临界 DMI 阈值')}
+                                quantity={statics?.D_c}
+                                siUnit="J/m^2"
+                                engUnit="mJ/m^2"
                                 store={store}
-                                deltaKey="Q"
-                                showDelta={showDelta}
-                            />
-                            <FinalReadoutRow
-                                symbol="kappa"
-                                infoId="kappa"
-                                label={biCopy('DMI Stability Ratio', 'DMI 手性稳定参数')}
-                                quantity={statics?.kappa}
-                                siUnit=""
-                                store={store}
-                                deltaKey="kappa"
-                                showDelta={showDelta}
-                            />
-                            <FinalReadoutRow
-                                symbol="L_D"
-                                infoId="L_D"
-                                label={biCopy('Zero-Field Helical Pitch', '零场螺旋调制周期')}
-                                quantity={statics?.L_D}
-                                siUnit="m"
-                                engUnit="nm"
-                                store={store}
-                                deltaKey="L_D"
-                                showDelta={showDelta}
-                                showSiCopy={isAdvanced}
-                            />
-                            <FinalReadoutRow
-                                symbol="B_Keff"
-                                infoId="B_Keff"
-                                label={biCopy('Effective Anisotropy Field', '有效各向异性场')}
-                                quantity={statics?.B_Keff}
-                                siUnit="T"
-                                engUnit="mT"
-                                store={store}
-                                deltaKey="B_Keff"
+                                deltaKey="D_c"
                                 showDelta={showDelta}
                                 showSiCopy={isAdvanced}
                             />
@@ -765,7 +926,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                         {/* Compact Mesh Health Summary Footer + Frictionless 1-Click Mesh Adaptation */}
                         <div
                             data-mesh-summary
-                            class="px-3 py-2 border-t border-border bg-surface space-y-1.5 text-xs"
+                            class="px-2.5 py-1.5 border-t border-border bg-surface space-y-1 text-xs"
                         >
                             {mh ? (
                                 <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -905,6 +1066,36 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     />
                                 </span>
                             )}
+                            {ovfSizes.valid ? (
+                                <div
+                                    data-ovf-size-summary
+                                    class="pt-1 border-t border-border flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-text-muted"
+                                >
+                                    <span class="inline-flex items-center gap-1.5 flex-wrap cf-tabular">
+                                        <Bi en="1-Frame OVF:" zh="单帧 OVF 体积:" />
+                                        <strong class="text-foreground">
+                                            {ovfSizes.ovf2BinaryFormatted}
+                                        </strong>
+                                        <span>(bin)</span>
+                                        <span>{'\u00b7'}</span>
+                                        <span>{ovfSizes.ovf2TextFormatted} (txt)</span>
+                                        <StandaloneInfoPopover
+                                            infoId="ovf_size"
+                                            symbolForAria="Single-frame OVF file size"
+                                        />
+                                    </span>
+                                    <button
+                                        type="button"
+                                        data-action="open-ovf-workspace"
+                                        onPointerEnter={() => finalAsyncViews.warm('mx3-thermal')}
+                                        onFocus={() => finalAsyncViews.warm('mx3-thermal')}
+                                        onClick={() => onSelectTab('mx3-thermal', 'ovf-post')}
+                                        class="cf-convert-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
+                                    >
+                                        <Bi en="OVF Tools →" zh="OVF 工具 →" />
+                                    </button>
+                                </div>
+                            ) : null}
                             {autoFitNote ? (
                                 <div
                                     data-mesh-autofit-note
@@ -946,7 +1137,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                             <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <div class="font-semibold text-foreground flex items-center gap-1.5 flex-wrap">
                                     <FinalPill tone="warn">
-                                        <Bi en="Regime Advisory" zh="三维偶极区提示" />
+                                        <Bi en="3D Dipolar Advisory" zh="三维偶极区提示" />
                                     </FinalPill>
                                     <span>
                                         <Bi
@@ -964,7 +1155,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                                     onPointerEnter={() => finalAsyncViews.warm('plots-solvers')}
                                     onFocus={() => finalAsyncViews.warm('plots-solvers')}
                                     onClick={() => onSelectTab('plots-solvers', 'skyrmion-solver')}
-                                    class={BTN_SMALL}
+                                    class="cf-jump-link focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
                                 >
                                     <Bi en="Skyrmion E(R) Solver →" zh="前往斯格明子求解器 →" />
                                 </button>
@@ -981,7 +1172,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                             side="right"
                             store={store}
                             effectiveDmiChannel={effectiveDmiChannel}
-                            onSelectDmiChannel={setDmiChannel}
+                            onSelectDmiChannel={(ch) => store.setActiveDmiSymmetry(ch)}
                             showDelta={showDelta}
                             onSelectTab={onSelectTab}
                         />

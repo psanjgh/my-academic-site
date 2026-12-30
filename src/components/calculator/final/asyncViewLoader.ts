@@ -25,6 +25,7 @@ import type { LabMx3ThermalProps } from './LabMx3Thermal.tsx';
 import type { LabParamConvertersProps } from './LabParamConverters.tsx';
 import type { LabPlotsSolversProps } from './LabPlotsSolvers.tsx';
 import type { DerivedEquationCardProps } from './MathSemantics.tsx';
+import type { SubLabOvfPostProps } from './SubLabOvfPost.tsx';
 import type { SubLabTopology2DProps } from './SubLabTopology2D.tsx';
 
 export type AsyncChunkLoaderMap<TMap extends Record<string, unknown>> = {
@@ -166,6 +167,7 @@ export interface FinalAsyncViewMap {
     readonly 'mx3-thermal': ComponentType<LabMx3ThermalProps>;
     readonly 'exports-compare': ComponentType<LabExportsCompareProps>;
     readonly 'topology-2d': ComponentType<SubLabTopology2DProps>;
+    readonly 'ovf-post': ComponentType<SubLabOvfPostProps>;
     readonly 'materials-modal': ComponentType<FinalMaterialsModalProps>;
     readonly 'core-advanced-drawers': ComponentType<CoreAdvancedDrawersProps>;
     readonly 'info-popover': ComponentType<DerivedEquationCardProps>;
@@ -183,6 +185,7 @@ export const finalAsyncViews = createAsyncChunkRegistry<FinalAsyncViewMap>({
     'exports-compare': () =>
         import('./LabExportsCompare.tsx').then((m) => m.LabExportsCompare),
     'topology-2d': () => import('./SubLabTopology2D.tsx').then((m) => m.SubLabTopology2D),
+    'ovf-post': () => import('./SubLabOvfPost.tsx').then((m) => m.SubLabOvfPost),
     'materials-modal': () =>
         import('./FinalMaterialsModal.tsx').then((m) => m.FinalMaterialsModal),
     'core-advanced-drawers': () =>

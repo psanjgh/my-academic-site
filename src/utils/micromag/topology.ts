@@ -43,8 +43,12 @@ export type TopologyPolarity = 1 | -1;
  */
 export type TopologyWindingMode = 'multi-pi' | 'meron';
 
+export type TopologyGeometryMode = 'polar' | 'uniform' | 'domain-wall-1d';
+
 /** Descriptive physical classification of the spin texture determined from ansatz parameters. */
 export type SpinTextureKind =
+    | 'uniform-domain'
+    | 'domain-wall-1d'
     | 'skyrmion'
     | 'antiskyrmion'
     | 'higher-order-skyrmion'
@@ -62,6 +66,8 @@ export type SpinVector3D = readonly [number, number, number];
 
 /** Unified polar analytical spin-texture ansatz parameters (all lengths in SI meters [m], angles in [rad]). */
 export interface TopologyAnsatzInput {
+    /** Spatial texture geometry ('polar' default radial ansatz, 'uniform' single domain, or 'domain-wall-1d' Walker wall). */
+    geometryMode?: TopologyGeometryMode;
     /** Core polarity p in {-1, +1}: Theta(0) = 0 (m_z(0) = +1) for p = +1; Theta(0) = pi (m_z(0) = -1) for p = -1. */
     polarity: TopologyPolarity;
     /** Azimuthal vorticity integer m in Z (e.g. +1 skyrmion, -1 antiskyrmion, |m| >= 2 higher-order, 0 trivial ring). */
@@ -363,10 +369,12 @@ const RAD_TO_DEG = 180 / Math.PI;
 const MAX_TOPOLOGY_GRID_SITES = 4_194_304;
 
 interface ValidatedAnsatz {
+    geometryMode: TopologyGeometryMode;
     polarity: TopologyPolarity;
     vorticity: number;
     helicityRad: number;
     characteristicRadius: number;
+    wallWidth1D: number;
     windingMode: TopologyWindingMode;
     radialWindingK: number;
     /** Excursion in multiples of pi: k for 'multi-pi', 0.5 for 'meron'. */
@@ -522,13 +530,25 @@ function validateAnsatz(
         return { ok: false, reason: 'Polar excursion DeltaTheta overflowed double precision' };
     }
 
+    const geometryMode: TopologyGeometryMode = input.geometryMode ?? 'polar';
+    if (
+        geometryMode !== 'polar' &&
+        geometryMode !== 'uniform' &&
+        geometryMode !== 'domain-wall-1d'
+    ) {
+        return { ok: false, reason: 'geometryMode must be "polar", "uniform", or "domain-wall-1d"' };
+    }
+    const wallWidth1D = normalizeZero(input.wallWidth ?? 0.5 * input.characteristicRadius);
+
     return {
         ok: true,
         value: {
+            geometryMode,
             polarity: input.polarity,
             vorticity: input.vorticity,
             helicityRad: normalizeZero(input.helicityRad),
             characteristicRadius: normalizeZero(input.characteristicRadius),
+            wallWidth1D,
             windingMode,
             radialWindingK,
             windingPiFactor,
@@ -546,6 +566,12 @@ function validateAnsatz(
 }
 
 function classifyValidatedKind(v: ValidatedAnsatz): SpinTextureKind {
+    if (v.geometryMode === 'uniform') {
+        return 'uniform-domain';
+    }
+    if (v.geometryMode === 'domain-wall-1d') {
+        return 'domain-wall-1d';
+    }
     if (v.vorticity === 0) {
         return 'trivial-radial-texture';
     }
@@ -594,6 +620,57 @@ function evaluateValidatedPoint(
         return null;
     }
     const phi = rho === 0 ? 0 : normalizeZero(Math.atan2(dy, dx));
+
+    if (v.geometryMode === 'uniform') {
+        const theta = v.polarity === 1 ? 0 : Math.PI;
+        const spinBase: SpinVector3D = [0, 0, v.polarity];
+        const spin: SpinVector3D = !v.inPlaneRotation
+            ? spinBase
+            : [
+                  normalizeZero(v.polarity * v.cosPsiIp),
+                  normalizeZero(v.polarity * v.sinPsiIp),
+                  0,
+              ];
+        return {
+            x: normalizeZero(x),
+            y: normalizeZero(y),
+            rho,
+            phi,
+            u: 0,
+            theta,
+            azimuthPhi: v.helicityRad,
+            spinBase,
+            spin,
+        };
+    }
+
+    if (v.geometryMode === 'domain-wall-1d') {
+        const arg = dx / v.wallWidth1D;
+        const theta0 =
+            arg >= 40
+                ? 0
+                : arg <= -40
+                  ? Math.PI
+                  : 2 * Math.atan(Math.exp(-arg));
+        const u = normalizeZero(Math.PI - theta0);
+        const theta = normalizeZero(v.polarity === 1 ? theta0 : Math.PI - theta0);
+        const sinTheta = normalizeZero(Math.sin(theta0));
+        const cosTheta = normalizeZero(v.polarity * Math.cos(theta0));
+        const mxBase = sinTheta === 0 ? 0 : normalizeZero(sinTheta * Math.cos(v.helicityRad));
+        const myBase = sinTheta === 0 ? 0 : normalizeZero(sinTheta * Math.sin(v.helicityRad));
+        const spinBase: SpinVector3D = [mxBase, myBase, cosTheta];
+        return {
+            x: normalizeZero(x),
+            y: normalizeZero(y),
+            rho,
+            phi,
+            u,
+            theta,
+            azimuthPhi: v.helicityRad,
+            spinBase,
+            spin: spinBase,
+        };
+    }
 
     const span = v.rOut - v.rIn;
     const sRaw = rho <= v.rIn ? 0 : rho >= v.rOut ? 1 : (rho - v.rIn) / span;
@@ -734,6 +811,33 @@ export function computeAnalyticalTopologicalCharge(
 
     const v = check.value;
     const textureKind = classifyValidatedKind(v);
+    if (v.geometryMode === 'uniform') {
+        const theta0 = v.polarity === 1 ? 0 : Math.PI;
+        return {
+            valid: true,
+            textureKind,
+            theta0Rad: okResult(theta0),
+            thetaOuterRad: okResult(theta0),
+            deltaThetaRad: okResult(0),
+            cosTheta0: okResult(v.polarity),
+            cosThetaOuter: okResult(v.polarity),
+            Q: okResult(0, 'Spatially uniform ferromagnetic domain carries exact topological charge Q = 0'),
+        };
+    }
+    if (v.geometryMode === 'domain-wall-1d') {
+        const thetaLeft = v.polarity === 1 ? Math.PI : 0;
+        const thetaRight = v.polarity === 1 ? 0 : Math.PI;
+        return {
+            valid: true,
+            textureKind,
+            theta0Rad: okResult(thetaLeft),
+            thetaOuterRad: okResult(thetaRight),
+            deltaThetaRad: okResult(Math.PI),
+            cosTheta0: okResult(-v.polarity),
+            cosThetaOuter: okResult(v.polarity),
+            Q: okResult(0, '1D planar domain wall depends on a single coordinate x, so dm/dy = 0 and Q = 0 identically'),
+        };
+    }
     const theta0 = v.polarity === 1 ? 0 : Math.PI;
     const thetaOuter = normalizeZero(v.polarity === 1 ? v.deltaThetaRad : Math.PI - v.deltaThetaRad);
 
@@ -1341,6 +1445,56 @@ export function classifyLtemFresnelVisibility(
         return null;
     }
     const v = check.value;
+    if (v.geometryMode === 'uniform') {
+        return {
+            visibility: 'invisible',
+            pattern: 'none-curl-free',
+            requiresSampleTilt: false,
+            blochContrastAmplitudeFactor: 0,
+            azimuthalLobeCount: 0,
+            radialRingCount: 0,
+            curlMechanismSummary:
+                'Spatially uniform single-domain magnetization has zero spatial gradients (dm/dx = dm/dy = 0), producing zero Fresnel defocus magnetic contrast at both zero tilt and tilted incidence.',
+        };
+    }
+    if (v.geometryMode === 'domain-wall-1d') {
+        const absSin = normalizeZero(Math.abs(Math.sin(v.helicityRad)));
+        const absCos = normalizeZero(Math.abs(Math.cos(v.helicityRad)));
+        if (absSin <= HELICITY_PURE_TOL) {
+            return {
+                visibility: 'invisible',
+                pattern: 'none-curl-free',
+                requiresSampleTilt: true,
+                blochContrastAmplitudeFactor: 0,
+                azimuthalLobeCount: 0,
+                radialRingCount: 0,
+                curlMechanismSummary:
+                    '1D pure Neel wall (m_x != 0, m_y = 0 along x) is curl-free ((curl m_perp)_z = dm_y/dx - dm_x/dy = 0) and invisible in zero-tilt Fresnel LTEM; tilting the specimen around x projects -(dm_z/dx)*tan(beta) into a bright or dark Fresnel wall line.',
+            };
+        }
+        if (absCos <= HELICITY_PURE_TOL) {
+            return {
+                visibility: 'visible',
+                pattern: 'axisymmetric-spot',
+                requiresSampleTilt: false,
+                blochContrastAmplitudeFactor: 1,
+                azimuthalLobeCount: 1,
+                radialRingCount: 1,
+                curlMechanismSummary:
+                    '1D pure Bloch wall (m_y != 0 parallel to wall) generates non-zero (curl m_perp)_z = dm_y/dx across x = x0, deflecting Lorentz electrons convergently or divergently into a classic bright or dark Fresnel domain-wall line at zero sample tilt.',
+            };
+        }
+        return {
+            visibility: 'partially-visible',
+            pattern: 'axisymmetric-spot',
+            requiresSampleTilt: false,
+            blochContrastAmplitudeFactor: absSin,
+            azimuthalLobeCount: 1,
+            radialRingCount: 1,
+            curlMechanismSummary:
+                `1D mixed Bloch-Neel domain wall exhibits zero-tilt Fresnel wall contrast proportional to its tangential Bloch component |sin(gamma_h)| = ${absSin.toFixed(4)}.`,
+        };
+    }
     const ringCount = v.windingMode === 'meron' ? 1 : v.radialWindingK;
 
     if (v.inPlaneRotation) {
@@ -1454,6 +1608,22 @@ export function classifyTiltedLtemFresnelVisibility(
         return null;
     }
     const v = check.value;
+    if (v.geometryMode === 'uniform') {
+        return zeroTilt;
+    }
+    if (v.geometryMode === 'domain-wall-1d') {
+        const signLabel = cleanTiltDeg > 0 ? `+${cleanTiltDeg}` : `${cleanTiltDeg}`;
+        return {
+            visibility: 'visible',
+            pattern: 'tilted-bipolar-crescent',
+            requiresSampleTilt: false,
+            blochContrastAmplitudeFactor: zeroTilt.blochContrastAmplitudeFactor,
+            azimuthalLobeCount: 1,
+            radialRingCount: 1,
+            curlMechanismSummary:
+                `Under specimen tilt beta = ${signLabel} deg around the x-axis, -(dm_z/dx)*tan(beta) projects the out-of-plane domain transition across x = x0 into visible Fresnel wall contrast (revealing pure 1D Neel walls and inverting OOP contrast under beta -> -beta).`,
+        };
+    }
     const ringCount = v.windingMode === 'meron' ? 1 : v.radialWindingK;
     const signLabel = cleanTiltDeg > 0 ? `+${cleanTiltDeg}` : `${cleanTiltDeg}`;
 
@@ -1744,6 +1914,47 @@ export function buildTopologyMx3Hint(input: TopologyAnsatzInput): TopologyMx3Hin
     }
     const v = check.value;
     const kind = classifyValidatedKind(v);
+
+    if (v.geometryMode === 'uniform') {
+        const snippet = !v.inPlaneRotation
+            ? `m = Uniform(0, 0, ${v.polarity})`
+            : `m = Uniform(${fmtMx3Scalar(v.polarity * v.cosPsiIp)}, ${fmtMx3Scalar(v.polarity * v.sinPsiIp)}, 0)`;
+        return {
+            supportsNativeMx3Config: true,
+            isExactNativeHelicity: true,
+            nativeSnippet: snippet,
+            coordinateRecipeSnippet: snippet,
+            conventionNotes: [
+                'Uniform(mx, my, mz) initializes a homogeneous single-domain ferromagnetic state (Q = 0) across all active cells.',
+            ],
+        };
+    }
+
+    if (v.geometryMode === 'domain-wall-1d') {
+        const cosG = normalizeZero(Math.cos(v.helicityRad));
+        const sinG = normalizeZero(Math.sin(v.helicityRad));
+        const absSin = Math.abs(sinG);
+        const absCos = Math.abs(cosG);
+        const isExact = absSin <= HELICITY_PURE_TOL || absCos <= HELICITY_PURE_TOL;
+        const leftZ = v.polarity === 1 ? -1 : 1;
+        const rightZ = v.polarity === 1 ? 1 : -1;
+        const wx = absSin <= HELICITY_PURE_TOL ? (cosG >= 0 ? 1 : -1) : fmtMx3Scalar(cosG);
+        const wy = absCos <= HELICITY_PURE_TOL ? (sinG >= 0 ? 1 : -1) : fmtMx3Scalar(sinG);
+        const baseTwoDomain = `m = TwoDomain(0, 0, ${leftZ},  ${wx}, ${wy}, 0,  0, 0, ${rightZ})`;
+        const nativeSnippet =
+            v.centerX !== 0
+                ? `${baseTwoDomain}.Transl(${fmtMx3Scalar(v.centerX)}, 0, 0)`
+                : baseTwoDomain;
+        return {
+            supportsNativeMx3Config: true,
+            isExactNativeHelicity: isExact,
+            nativeSnippet,
+            coordinateRecipeSnippet: `${nativeSnippet}\nrelax() // Relaxes initial step profile to equilibrium Walker width Delta`,
+            conventionNotes: [
+                'MuMax3 TwoDomain(mx1,my1,mz1, wx,wy,wz, mx2,my2,mz2) seeds left domain (-x), central wall spin orientation (wx, wy, wz) ((+-1,0,0) = Neel, (0,+-1,0) = Bloch), and right domain (+x).',
+            ],
+        };
+    }
 
     const isStandardOopSkyrmion =
         !v.inPlaneRotation &&

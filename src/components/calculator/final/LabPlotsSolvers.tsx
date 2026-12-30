@@ -17,6 +17,11 @@ import {
     type SkyrmionEnergyPlotUnit,
     type SvgPlotDocument,
 } from '../../../utils/calculator/chartsSvg.ts';
+import {
+    runSkyrmionThieleAsync,
+    runSotAsync,
+    runZhangLiAsync,
+} from '../../../utils/calculator/lazyEngines.ts';
 import { DEFAULT_SVG_PLOT_BUILDERS } from '../../../utils/calculator/store.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type {
@@ -30,6 +35,7 @@ import type {
     SkyrmionBranchSolution,
     SkyrmionSolverStatus,
 } from '../../../utils/micromag/skyrmionVariational.ts';
+import type { GammaConfig, SkyrmionThieleOutput } from '../../../utils/micromag/types.ts';
 import { SvgPlotCardWithLightbox } from './ChartExportLightbox.tsx';
 import {
     BTN_PRIMARY,
@@ -38,6 +44,7 @@ import {
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
     FinalInputRow,
+    FinalKpiBox,
     FinalPill,
     LabSubTabStrip,
     StandaloneInfoPopover,
@@ -65,8 +72,8 @@ export interface LabPlotsSolversProps {
 }
 
 const HELICITY_MODE_LABEL: Readonly<Record<'neel' | 'bloch', BilingualCopy>> = Object.freeze({
-    neel: biCopy('N\u00e9el (0\u00b0/180\u00b0)', 'N\u00e9el (0\u00b0/180\u00b0)'),
-    bloch: biCopy('Bloch (\u00b190\u00b0)', 'Bloch (\u00b190\u00b0)'),
+    neel: biCopy('N\u00e9el (0\u00b0/180\u00b0)', 'N\u00e9el 型 (0\u00b0/180\u00b0)'),
+    bloch: biCopy('Bloch (\u00b190\u00b0)', 'Bloch 型 (\u00b190\u00b0)'),
 });
 
 const SKYRMION_STATUS_LABEL: Readonly<Record<SkyrmionSolverStatus, BilingualCopy>> = Object.freeze({
@@ -103,6 +110,11 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
     const [internalSubTab, setInternalSubTab] = useState<PlotsSubTabId>(
         props.activeSubTab ?? 'plots-1d',
     );
+    useEffect(() => {
+        if (props.activeSubTab) {
+            setInternalSubTab(props.activeSubTab);
+        }
+    }, [props.activeSubTab]);
     const currentSubTab: PlotsSubTabId = props.activeSubTab ?? internalSubTab;
 
     useFinalAsyncViewsVersion();
@@ -139,8 +151,17 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                 ),
             },
             {
-                id: 'topology-2d',
+                id: 'skyrmion-solver',
                 indexLabel: '02',
+                label: biCopy('Skyrmion Variational Solver', '斯格明子变分求解器'),
+                subtitle: biCopy(
+                    'Finite-thickness non-local dipolar E(R) variational minimization',
+                    '有限厚度非局域偶极能量变分极小化与势垒求解',
+                ),
+            },
+            {
+                id: 'topology-2d',
+                indexLabel: '03',
                 label: biCopy('2D Topology & Tilted L-TEM', '二维拓扑织构与倾角 L-TEM'),
                 subtitle: biCopy(
                     'Real-space ansatz spin texture & Fresnel defocus micrograph',
@@ -148,22 +169,17 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                 ),
                 onWarm: () => finalAsyncViews.warm('topology-2d'),
             },
-            {
-                id: 'skyrmion-solver',
-                indexLabel: '03',
-                label: biCopy('Skyrmion Variational Solver', '斯格明子变分求解器'),
-                subtitle: biCopy(
-                    'Finite-thickness non-local dipolar E(R) variational minimization',
-                    '有限厚度非局域偶极能量变分极小化与势垒求解',
-                ),
-            },
         ],
         [],
     );
 
     const [showAstroid, setShowAstroid] = useState(false);
+    const [thieleOut, setThieleOut] = useState<SkyrmionThieleOutput | null>(null);
+    const [solveElapsedSec, setSolveElapsedSec] = useState(0);
 
     const committedPlots = store.committedPlots.value;
+    const livePlotsSig = store.plotsStaleGuard.liveSignature.value;
+    const staticsValid = store.coreStatics.value?.valid === true;
 
     const skStatus = store.skyrmionWorker.status.value;
     const skResult = store.skyrmionWorker.result.value;
@@ -173,7 +189,27 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
     const skErr = store.skyrmionWorker.errorMessage.value;
     const skEnergyUnit = store.skyrmionEnergyPlotUnit.value;
 
-    const handleCommitPlots = (): void => {
+    // Live elapsed wall-clock timer while the Web Worker solves E(R)
+    useEffect(() => {
+        if (skStatus !== 'solving') {
+            setSolveElapsedSec(0);
+            return;
+        }
+        const getNow = (): number =>
+            typeof performance !== 'undefined' && typeof performance.now === 'function'
+                ? performance.now()
+                : Date.now();
+        const tStart = getNow();
+        setSolveElapsedSec(0);
+        const timerId = setInterval(() => {
+            setSolveElapsedSec(Math.max(0, (getNow() - tStart) / 1000));
+        }, 100);
+        return () => clearInterval(timerId);
+    }, [skStatus]);
+
+    // Live reactive 1D analytical curves: update automatically on parameter change whenever `plots-1d` is active
+    useEffect(() => {
+        if (currentSubTab !== 'plots-1d' || !staticsValid) return;
         store.registerPlotBuilders(DEFAULT_SVG_PLOT_BUILDERS);
         const bKeffNow =
             store.coreStatics.value?.B_Keff.status === 'ok' &&
@@ -184,7 +220,111 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
         if (res !== null) {
             onCommitAstroidPlot(buildStonerWohlfarthAstroidPlot({ B_Keff_T: bKeffNow }));
         }
-    };
+    }, [currentSubTab, staticsValid, livePlotsSig, store, onCommitAstroidPlot]);
+
+    // Rigid-skyrmion Thiele dynamics (Advanced Mode): evaluates SOT & Zhang-Li Skyrmion Hall Angles and steady-state speeds
+    const skPolarity = store.skyrmionPolarity.value;
+    const alphaVal = store.fields.alpha.siValue.value ?? 0;
+    const msVal = store.fields.M_s.siValue.value;
+    const tVal = store.fields.t.siValue.value;
+    const tFmVal = store.fields.t_FM.siValue.value;
+    const jVal = store.fields.J.siValue.value;
+    const thetaShVal = store.fields.theta_SH.siValue.value;
+    const polVal = store.fields.Pol.siValue.value;
+    const xiVal = store.fields.xi.siValue.value ?? 0;
+    const gammaModeVal = store.gammaMode.value;
+    const gFacVal = store.fields.g_factor.siValue.value;
+    const fallbackGammaVal = store.confirmedFallbackGamma.value;
+
+    useEffect(() => {
+        if (!isAdvanced || currentSubTab !== 'skyrmion-solver' || !skActiveBranch) {
+            setThieleOut(null);
+            return;
+        }
+        let cancelled = false;
+        const resolvedGamma: GammaConfig | undefined =
+            gammaModeVal === 'g-factor'
+                ? gFacVal !== null && gFacVal > 0
+                    ? { mode: 'g-factor', g: gFacVal }
+                    : fallbackGammaVal !== null
+                      ? { mode: fallbackGammaVal }
+                      : undefined
+                : { mode: gammaModeVal };
+
+        void (async () => {
+            let bDlSot: number | undefined;
+            const effTfm = tFmVal ?? tVal;
+            if (
+                msVal !== null &&
+                msVal > 0 &&
+                effTfm !== null &&
+                effTfm > 0 &&
+                jVal !== null &&
+                thetaShVal !== null
+            ) {
+                const sotRes = await runSotAsync({
+                    M_s: msVal,
+                    t_FM: effTfm,
+                    J: jVal,
+                    theta_SH: thetaShVal,
+                });
+                if (sotRes.valid && sotRes.B_DL.value !== null) {
+                    bDlSot = sotRes.B_DL.value;
+                }
+            }
+
+            let uLlgStt: number | undefined;
+            if (msVal !== null && msVal > 0 && jVal !== null && polVal !== null) {
+                const zlRes = await runZhangLiAsync({
+                    M_s: msVal,
+                    J: jVal,
+                    Pol: polVal,
+                    xi: xiVal,
+                    ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
+                });
+                if (zlRes.valid && zlRes.u_LLG.value !== null) {
+                    uLlgStt = zlRes.u_LLG.value;
+                }
+            }
+
+            const thiele = await runSkyrmionThieleAsync({
+                c: skActiveBranch.c,
+                w: skActiveBranch.w,
+                polarity: skPolarity,
+                gamma_h: skActiveBranch.gamma_h,
+                alpha: Math.max(0, alphaVal),
+                ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
+                ...(bDlSot !== undefined ? { B_DL_sot: bDlSot } : {}),
+                ...(uLlgStt !== undefined ? { u_LLG_stt: uLlgStt } : {}),
+                xi_stt: xiVal,
+            });
+            if (!cancelled) {
+                setThieleOut(thiele.valid ? thiele : null);
+            }
+        })().catch(() => {
+            if (!cancelled) setThieleOut(null);
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        isAdvanced,
+        currentSubTab,
+        skActiveBranch,
+        skPolarity,
+        alphaVal,
+        msVal,
+        tVal,
+        tFmVal,
+        jVal,
+        thetaShVal,
+        polVal,
+        xiVal,
+        gammaModeVal,
+        gFacVal,
+        fallbackGammaVal,
+    ]);
 
     const paramSubtitle1D = buildActiveParameterSubtitle(store);
     const paramSubtitleSk = buildActiveParameterSubtitle(
@@ -223,14 +363,14 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                         <div class="space-y-0.5 min-w-0">
                             <h2 class="cf-section-title m-0 text-foreground">
                                 <Bi
-                                    en="Analytical 1D Domain-Wall, Kittel FMR & Switching Curves"
-                                    zh="一维解析畴壁剖面、Kittel 铁磁共振与翻转角曲线"
+                                    en="Live 1D Analytical Domain-Wall, Thermal Scaling & Resonance Curves"
+                                    zh="实时一维解析畴壁剖面、Callen-Callen 温度标度与共振曲线"
                                 />
                             </h2>
                             <div class="cf-sublabel text-text-muted">
                                 <Bi
-                                    en="Click any curve or its zoom button to inspect in Lightbox; export HiDPI PNG or Vector SVG."
-                                    zh="点击曲线或图卡放大按钮全屏检视，支持直接下载含图例与参数摘要的高清 PNG 或矢量 SVG。"
+                                    en="Updates live with Core parameters. Click any curve or zoom button to inspect in Lightbox or download HiDPI PNG / Vector SVG."
+                                    zh="随主计算器参数实时同步更新；点击曲线或放大按钮可全屏检视并下载高清 PNG 或矢量 SVG。"
                                 />
                             </div>
                         </div>
@@ -247,18 +387,12 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                     <Bi en="2D SW Astroid" zh="包含二维 SW 星形线" />
                                 </label>
                             ) : null}
-                            <button
-                                type="button"
-                                data-action="generate-1d-plots"
-                                disabled={!store.coreStatics.value?.valid}
-                                onClick={handleCommitPlots}
-                                class={BTN_PRIMARY}
-                            >
+                            <FinalPill tone={staticsValid ? 'ok' : 'muted'}>
                                 <Bi
-                                    en={committedPlots ? 'Refresh 1D Plots' : 'Generate 1D Plots'}
-                                    zh={committedPlots ? '刷新一维曲线' : '生成一维曲线'}
+                                    en={staticsValid ? 'Live Synced' : 'Awaiting Core Inputs'}
+                                    zh={staticsValid ? '实时同步' : '等待核心参数'}
                                 />
-                            </button>
+                            </FinalPill>
                         </div>
                     </div>
 
@@ -269,61 +403,76 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                 <div class="px-3 py-1.5 bg-surface border-b border-border text-xs font-medium text-foreground">
                                     <Bi
                                         en="Curve Operating-Point & Thermal Scaling Controls"
-                                        zh="曲线偏置工作点与温度标度指数设置"
+                                        zh="曲线偏置工作点与温度标度工作点设置"
                                     />
                                 </div>
                                 <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border">
-                                    <FinalInputRow store={store} fieldKey="B_ext" />
-                                    <FinalInputRow store={store} fieldKey="theta_B_deg" />
-                                    <FinalInputRow store={store} fieldKey="callen_m" />
+                                    <FinalInputRow store={store} fieldKey="B_ext" stacked />
+                                    <FinalInputRow store={store} fieldKey="theta_B_deg" stacked />
+                                    <FinalInputRow store={store} fieldKey="callen_m" stacked />
                                 </div>
                             </div>
                         ) : null}
 
-                        <StaleResultBanner
-                            guard={store.plotsStaleGuard}
-                            workspaceLabel={biCopy('1D Analytical Curves', '一维解析曲线')}
-                            ctaLabel={biCopy('Refresh 1D Plots', '立即刷新')}
-                            onRecompute={handleCommitPlots}
-                            disabled={!store.coreStatics.value?.valid}
-                        />
-
                         {!committedPlots ? (
                             <div class="border border-dashed border-border rounded p-5 text-center text-xs text-text-muted">
                                 <Bi
-                                    en="Select 'Generate 1D Plots' to render domain-wall discretization, Kittel FMR dispersion, and Stoner-Wohlfarth switching curves."
-                                    zh="点击“生成一维曲线”绘制畴壁网格离散剖面、Kittel FMR 色散与 Stoner-Wohlfarth 翻转场曲线。"
+                                    en="Complete valid Core material parameters ("
+                                    zh="请先在基础仿真设计中填入有效的核心材料参数（"
+                                />
+                                <MathSym symbol="M_s" /> &gt; 0, <MathSym symbol="A_ex" /> &gt; 0,{' '}
+                                <MathSym symbol="K_u1" />
+                                <Bi
+                                    en=") to render live 1D analytical curves."
+                                    zh="），一维解析曲线将自动实时渲染。"
                                 />
                             </div>
                         ) : (
                             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                                <SvgPlotCardWithLightbox
-                                    plot={committedPlots.domainWall}
-                                    filenameBase="domain_wall_profile"
-                                    subtitle={paramSubtitle1D}
-                                />
-                                <SvgPlotCardWithLightbox
-                                    plot={committedPlots.kittelFmr}
-                                    filenameBase="kittel_fmr_dispersion"
-                                    subtitle={paramSubtitle1D}
-                                />
-                                <SvgPlotCardWithLightbox
-                                    plot={committedPlots.stonerWohlfarth}
-                                    filenameBase="stoner_wohlfarth_switching"
-                                    subtitle={paramSubtitle1D}
-                                />
-                                {isAdvanced ? (
+                                {/* Basic Mode 1 & 2: 1D Walker Domain-Wall Profile -> Callen-Callen Finite-T Power-Law Scaling */}
+                                <div id="cf-plot-domain-wall" class="min-w-0">
+                                    <SvgPlotCardWithLightbox
+                                        plot={committedPlots.domainWall}
+                                        filenameBase="domain_wall_profile"
+                                        infoId="chart_domain_wall"
+                                        subtitle={paramSubtitle1D}
+                                    />
+                                </div>
+                                <div id="cf-plot-callen-callen" class="min-w-0">
                                     <SvgPlotCardWithLightbox
                                         plot={committedPlots.callenCallen}
                                         filenameBase="callen_callen_scaling"
+                                        infoId="chart_callen_callen"
                                         subtitle={paramSubtitle1D}
                                     />
+                                </div>
+                                {/* Advanced Mode 3 & 4: Stoner-Wohlfarth Switching Field -> Kittel FMR Dispersion */}
+                                {isAdvanced ? (
+                                    <>
+                                        <div id="cf-plot-stoner-wohlfarth" class="min-w-0">
+                                            <SvgPlotCardWithLightbox
+                                                plot={committedPlots.stonerWohlfarth}
+                                                filenameBase="stoner_wohlfarth_switching"
+                                                infoId="chart_stoner_wohlfarth"
+                                                subtitle={paramSubtitle1D}
+                                            />
+                                        </div>
+                                        <div id="cf-plot-kittel-fmr" class="min-w-0">
+                                            <SvgPlotCardWithLightbox
+                                                plot={committedPlots.kittelFmr}
+                                                filenameBase="kittel_fmr_dispersion"
+                                                infoId="chart_kittel_fmr"
+                                                subtitle={paramSubtitle1D}
+                                            />
+                                        </div>
+                                    </>
                                 ) : null}
                                 {isAdvanced && showAstroid && committedAstroidPlot ? (
                                     <div class="lg:col-span-2 max-w-xl mx-auto w-full min-w-0">
                                         <SvgPlotCardWithLightbox
                                             plot={committedAstroidPlot}
                                             filenameBase="stoner_wohlfarth_astroid"
+                                            infoId="chart_sw_astroid"
                                             subtitle={paramSubtitle1D}
                                         />
                                     </div>
@@ -454,9 +603,9 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                         />
 
                         <div class="border border-border rounded divide-y divide-border overflow-hidden">
-                            <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
+                            <div class="grid grid-cols-1 xl:grid-cols-2 divide-y xl:divide-y-0 xl:divide-x divide-border">
                                 <FinalInputRow store={store} fieldKey="B_z" />
-                                <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
+                                <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background min-w-0">
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         <span class="text-text-muted inline-flex items-center gap-1">
                                             <Bi en="Core:" zh="极性:" />
@@ -515,7 +664,8 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                                 {hm === 'free' ? (
                                                     <>
                                                         <Bi en="Free " zh="自由 " />
-                                                        <MathSym symbol="helicity_deg" />
+                                                        <MathSym symbol="helicity_deg" /> (
+                                                        {'\u2212180\u00b0..+180\u00b0'})
                                                     </>
                                                 ) : (
                                                     <Bi text={HELICITY_MODE_LABEL[hm]} />
@@ -544,6 +694,46 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                             }
                         />
 
+                        {skStatus === 'solving' ? (
+                            <div
+                                data-skyrmion-solving-banner
+                                class="border border-accent rounded bg-surface px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs"
+                            >
+                                <div class="space-y-1 min-w-0 flex-1">
+                                    <div class="flex items-center gap-2 flex-wrap font-semibold text-foreground">
+                                        <span class="inline-block w-2 h-2 rounded-full bg-accent cf-skeleton-pulse shrink-0" />
+                                        <span role="status" aria-live="polite">
+                                            <Bi
+                                                en="Solving Non-Local Bessel Dipolar E(R) Landscape in Web Worker..."
+                                                zh="正在后台 Web Worker 中积分非局域 Bessel 偶极 E(R) 变分能量曲线..."
+                                            />
+                                        </span>
+                                        <span
+                                            data-skyrmion-elapsed
+                                            aria-hidden="true"
+                                            class="cf-code cf-tabular rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-accent"
+                                        >
+                                            {solveElapsedSec.toFixed(1)} s
+                                        </span>
+                                    </div>
+                                    <div class="cf-sublabel text-text-muted leading-snug">
+                                        <Bi
+                                            en="Thick-film dipolar bubble landscapes evaluate 2D Gauss-Legendre Hankel integrals across radius scans and may take several seconds to ~1 min on mobile browsers. Worker cancellation remains instant."
+                                            zh="厚膜偶极磁泡需在多尺度半径区间密集求积二维 Gauss-Legendre Hankel 退磁核，在移动端浏览器上可能耗时数秒至约 1 分钟；可随时点击右侧“取消求解”立即中止。"
+                                        />
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    data-action="cancel-skyrmion-banner"
+                                    onClick={() => store.cancelSkyrmionSolve()}
+                                    class={BTN_SMALL}
+                                >
+                                    <Bi en="Cancel Solve" zh="取消求解" />
+                                </button>
+                            </div>
+                        ) : null}
+
                         {skErr ? (
                             <div class="border-2 border-foreground rounded p-3 text-xs text-foreground">
                                 {skErr}
@@ -551,10 +741,10 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                         ) : null}
 
                         {skResult ? (
-                            <div class="space-y-3">
+                            <div class="space-y-3 min-w-0 max-w-full">
                                 {/* Branch Switcher (0 ms) & Advanced Energy Unit Selector */}
-                                <div class="flex items-center justify-between gap-2 flex-wrap text-xs">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                <div class="flex items-center justify-between gap-2 flex-wrap text-xs min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
                                         <FinalPill
                                             tone={
                                                 skResult.status === 'single' ||
@@ -849,18 +1039,130 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                     </div>
                                 ) : null}
 
-                                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                                    <SvgPlotCardWithLightbox
-                                        plot={store.skyrmionEnergyPlot.value}
-                                        filenameBase="skyrmion_energy_landscape"
-                                        subtitle={paramSubtitleSk}
-                                    />
-                                    <SvgPlotCardWithLightbox
-                                        plot={store.skyrmionRadialPlot.value}
-                                        filenameBase="skyrmion_radial_profile"
-                                        subtitle={paramSubtitleSk}
-                                    />
+                                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 min-w-0">
+                                    <div class="min-w-0">
+                                        <SvgPlotCardWithLightbox
+                                            plot={store.skyrmionEnergyPlot.value}
+                                            filenameBase="skyrmion_energy_landscape"
+                                            infoId="chart_skyrmion_energy"
+                                            subtitle={paramSubtitleSk}
+                                        />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <SvgPlotCardWithLightbox
+                                            plot={store.skyrmionRadialPlot.value}
+                                            filenameBase="skyrmion_radial_profile"
+                                            infoId="chart_skyrmion_radial"
+                                            subtitle={paramSubtitleSk}
+                                        />
+                                    </div>
                                 </div>
+
+                                {/* Advanced Only: Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity */}
+                                {isAdvanced && thieleOut?.valid ? (
+                                    <div
+                                        data-skyrmion-thiele
+                                        class="border border-border rounded bg-background overflow-hidden min-w-0"
+                                    >
+                                        <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-xs">
+                                            <span class="font-semibold text-foreground inline-flex items-center gap-1.5">
+                                                <Bi
+                                                    en="Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity"
+                                                    zh="刚性斯格明子 Thiele 霍尔偏转角与稳态驱动速度"
+                                                />
+                                                <StandaloneInfoPopover
+                                                    infoId="D_xx_Thiele"
+                                                    symbolForAria="Thiele dissipation D_xx and gyroconstant G"
+                                                />
+                                            </span>
+                                            <span class="cf-tabular text-text-muted">
+                                                <MathSym symbol="Q" /> ={' '}
+                                                <strong class="text-foreground">
+                                                    {thieleOut.Q_top.value === 1 ? '+1' : '\u22121'}
+                                                </strong>{' '}
+                                                · <var class="cf-math-base">G</var> ={' '}
+                                                <strong class="text-foreground">
+                                                    {formatScalarReadout(
+                                                        thieleOut.G_gyro.value,
+                                                        4,
+                                                    )}
+                                                </strong>{' '}
+                                                · <MathSym symbol="D_xx" /> ={' '}
+                                                <strong class="text-foreground">
+                                                    {formatScalarReadout(thieleOut.D_xx.value, 4)}
+                                                </strong>
+                                            </span>
+                                        </div>
+                                        <div class="p-3 space-y-2.5">
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                                <FinalKpiBox
+                                                    symbol="theta_SkH_SOT"
+                                                    infoId="theta_SkH_SOT"
+                                                    label={biCopy(
+                                                        'SOT Skyrmion Hall Angle',
+                                                        'SOT 斯格明子霍尔角',
+                                                    )}
+                                                    quantity={thieleOut.theta_SkH_SOT_deg}
+                                                    siUnit="deg"
+                                                    store={store}
+                                                />
+                                                <FinalKpiBox
+                                                    symbol="v_SOT"
+                                                    infoId="theta_SkH_SOT"
+                                                    label={biCopy(
+                                                        'SOT Steady-State Speed',
+                                                        'SOT 稳态漂移速率',
+                                                    )}
+                                                    quantity={thieleOut.v_SOT_mag}
+                                                    siUnit="m/s"
+                                                    store={store}
+                                                />
+                                                <FinalKpiBox
+                                                    symbol="theta_SkH_STT"
+                                                    infoId="theta_SkH_STT"
+                                                    label={biCopy(
+                                                        'Zhang-Li STT Hall Angle',
+                                                        'Zhang-Li 斯格明子霍尔角',
+                                                    )}
+                                                    quantity={thieleOut.theta_SkH_STT_deg}
+                                                    siUnit="deg"
+                                                    store={store}
+                                                />
+                                                <FinalKpiBox
+                                                    symbol="v_STT"
+                                                    infoId="theta_SkH_STT"
+                                                    label={biCopy(
+                                                        'Zhang-Li Steady-State Speed',
+                                                        'Zhang-Li 稳态漂移速率',
+                                                    )}
+                                                    quantity={thieleOut.v_STT_mag}
+                                                    siUnit="m/s"
+                                                    store={store}
+                                                />
+                                            </div>
+                                            <div class="text-[11.5px] text-text-muted leading-snug">
+                                                <Bi
+                                                    en="Evaluated from current Dynamics & Torque parameters ("
+                                                    zh="耦合当前“动力学与力矩”模块参数 ("
+                                                />
+                                                <MathSym symbol="J" />, <MathSym symbol="theta_SH" />
+                                                , <MathSym symbol="Pol" />, <MathSym symbol="xi" />
+                                                , <MathSym symbol="alpha" />
+                                                <Bi
+                                                    en="). At the Galilean compensation point "
+                                                    zh=")；在伽利略不变性补偿点 "
+                                                />
+                                                <MathSym symbol="xi" /> ={' '}
+                                                <MathSym symbol="alpha" />
+                                                <Bi
+                                                    en=", Zhang-Li transverse deflection vanishes identically ("
+                                                    zh=" 处，Zhang-Li 横向霍尔偏转严格归零 ("
+                                                />
+                                                <MathSym symbol="theta_SkH_STT" /> = 0°).
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : null}
 
                                 {isAdvanced && skAdvisor ? (
                                     <div class="border border-border rounded bg-background p-3 space-y-2 text-xs">

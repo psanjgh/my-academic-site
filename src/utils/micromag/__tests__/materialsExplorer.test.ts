@@ -437,25 +437,22 @@ describe('Materials Explorer Catalog, Provenance & Zero-Fallback Partial Engine'
                 assertBilingualText(regime.coverageSummary, `${regime.regimeId}.coverageSummary`);
                 assert.equal(regime.presetIds.length >= 3, true, `${regime.regimeId} has >= 3 presets`);
                 assert.equal(
-                    regime.featuredPresetIds.length >= 1 && regime.featuredPresetIds.length <= 2,
+                    regime.featuredPresetIds.length >= 0 && regime.featuredPresetIds.length <= 2,
                     true,
-                    `${regime.regimeId} has 1 to 2 featured presets (got ${regime.featuredPresetIds.length})`,
-                );
-                assert.equal(
-                    regime.featuredPresetIds.length,
-                    2,
-                    `${regime.regimeId} features exactly 2 primary presets`,
+                    `${regime.regimeId} has 0 to 2 curated featured presets (got ${regime.featuredPresetIds.length})`,
                 );
                 assert.equal(
                     regime.presetIds.includes(regime.defaultPresetId),
                     true,
                     `${regime.regimeId} defaultPresetId belongs to presetIds`,
                 );
-                assert.equal(
-                    regime.featuredPresetIds.includes(regime.defaultPresetId),
-                    true,
-                    `${regime.regimeId} defaultPresetId belongs to featuredPresetIds`,
-                );
+                if (regime.featuredPresetIds.length > 0) {
+                    assert.equal(
+                        regime.featuredPresetIds.includes(regime.defaultPresetId),
+                        true,
+                        `${regime.regimeId} defaultPresetId belongs to featuredPresetIds when regime has featured entries`,
+                    );
+                }
 
                 const byRegime = getMaterialsExplorerPresetsByRegime(regime.regimeId);
                 assert.equal(byRegime.length, regime.presetIds.length);
@@ -3286,11 +3283,11 @@ describe('Materials Explorer Catalog, Provenance & Zero-Fallback Partial Engine'
             );
         });
 
-        it('maintains exact featured-subset (12) vs full-catalog (33) parity and buildFeaturedPresetPatch equivalence', () => {
+        it('maintains exact curated featured-subset (6 complete datasets) vs full-catalog (33) parity and buildFeaturedPresetPatch equivalence', () => {
             assert.equal(TOTAL_MATERIALS_EXPLORER_PRESET_COUNT, 33);
             assert.equal(MATERIALS_EXPLORER_PRESET_LIST.length, TOTAL_MATERIALS_EXPLORER_PRESET_COUNT);
-            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_IDS.length, 12);
-            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_LIST.length, 12);
+            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_IDS.length, 6);
+            assert.equal(FEATURED_MATERIALS_EXPLORER_PRESET_LIST.length, 6);
 
             // Every regime's featuredPresetIds matches FEATURED_MATERIALS_EXPLORER_PRESETS in order
             const regimeFeaturedFlat = MATERIALS_EXPLORER_REGIME_LIST.flatMap(
@@ -3320,6 +3317,14 @@ describe('Materials Explorer Catalog, Provenance & Zero-Fallback Partial Engine'
                 assert.strictEqual(FEATURED_MATERIALS_EXPLORER_PRESETS[fId], fullObj);
                 assert.equal(featObj.tier, 'featured');
 
+                // Curated Featured invariant: every Featured entry must be a complete, ready-to-use dataset
+                assert.notEqual(featObj.params.M_s, null, `${fId} Featured M_s must be non-null`);
+                assert.notEqual(featObj.params.A_ex, null, `${fId} Featured A_ex must be non-null`);
+                assert.notEqual(featObj.params.K_u1, null, `${fId} Featured K_u1 must be non-null`);
+                assert.notEqual(featObj.params.D, null, `${fId} Featured D must be non-null`);
+                assert.notEqual(featObj.params.alpha, null, `${fId} Featured alpha must be non-null`);
+                assert.notEqual(featObj.recommendedMesh, null, `${fId} Featured recommendedMesh must be non-null`);
+
                 // Exact deep equivalence on both clean and multi-hop carried-over patch builds
                 assert.deepEqual(
                     buildFeaturedPresetPatch(fId),
@@ -3333,15 +3338,22 @@ describe('Materials Explorer Catalog, Provenance & Zero-Fallback Partial Engine'
                 );
             }
 
-            // Extended-series presets return null / false in featured lookup without throwing
-            assert.equal(
-                isFeaturedMaterialsExplorerPresetId('pt-co-300k-metaxas-2007-0p6nm'),
-                false,
-            );
-            assert.equal(
-                getFeaturedMaterialsExplorerPreset('pt-co-300k-metaxas-2007-0p6nm'),
-                null,
-            );
+            // Sparse partial experimental presets stay in the 33-preset Full Catalog (tier: 'extended-series'), not Featured
+            for (const partialExpId of [
+                'pt-co-300k-metaxas-2007-0p6nm',
+                'pt-co-300k-belmeguenai-2015-0p6nm',
+                'permalloy-300k-yin-2015-fmr',
+                'fe3gate2-300k-zhang-2024-ltem',
+                'fe3gate2-2k-mei-2026-bulk-exp',
+                'fe3gete2-low-t-leon-brito-2016-bulk-5k',
+                'yig-300k-chang-2014-sputtered',
+                'yig-300k-klingler-2015-lpe-e1',
+            ] as const) {
+                assert.notEqual(getMaterialsExplorerPreset(partialExpId), null);
+                assert.equal(getMaterialsExplorerPreset(partialExpId)?.tier, 'extended-series');
+                assert.equal(isFeaturedMaterialsExplorerPresetId(partialExpId), false);
+                assert.equal(getFeaturedMaterialsExplorerPreset(partialExpId), null);
+            }
             assert.equal(
                 buildFeaturedPresetPatch(
                     'pt-co-300k-metaxas-2007-0p6nm' as unknown as FeaturedMaterialsExplorerPresetId,

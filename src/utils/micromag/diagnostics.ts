@@ -149,12 +149,43 @@ const ATOMIC_CELL_FLOOR_M = 0.25e-9;
 const MAX_RECOMMENDED_AXIS_CELLS = 65536;
 const MAX_SAFE_SEVEN_SMOOTH = checkSevenSmooth(Number.MAX_SAFE_INTEGER)!.lower;
 
-function formatMx3Number(x: number): string {
-    const clean = normalizeZero(x);
+function countSigDigits12(x: number): number {
+    const abs = Math.abs(normalizeZero(x));
+    if (abs === 0 || !Number.isFinite(abs)) {
+        return 1;
+    }
+    const expStr = Number(abs.toPrecision(12)).toExponential();
+    const mantissa = (expStr.split('e')[0] ?? '').replace('.', '');
+    return mantissa.replace(/0+$/, '').length || 1;
+}
+
+/**
+ * Formats a finite-difference cell step [m] for MuMax3 `SetCellsize` / `SetMesh` without
+ * noisy 17-digit float64 mantissas exceeding MuMax3 CUDA/HIP `float32` grid storage:
+ * - Short exact decimals (<= 6 significant digits, e.g. `2e-9`, `1.5625e-9`) emit verbatim.
+ * - Non-terminating box ratios `L / N` where `L = N * d` is a clean <= 6-sig-fig length emit
+ *   an exact arithmetic ratio (e.g. `625e-9 / 480`) evaluated natively by MuMax3 and `parseMx3Script`.
+ * - Arbitrary non-terminating steps fall back to a clean float32-safe 6-sig-fig literal.
+ */
+export function formatMx3CellStep(stepM: number, axisCells?: number): string {
+    const clean = normalizeZero(stepM);
     if (clean === 0) {
         return '0';
     }
-    return clean.toString();
+    if (countSigDigits12(clean) <= 6) {
+        return Number(clean.toPrecision(6)).toString();
+    }
+    if (axisCells !== undefined && Number.isSafeInteger(axisCells) && axisCells > 1) {
+        const boxLen = normalizeZero(clean * axisCells);
+        if (isPositiveFinite(boxLen) && countSigDigits12(boxLen) <= 6) {
+            const boxNm = Number((boxLen * 1e9).toPrecision(6));
+            if (boxNm >= 0.01 && boxNm < 1e6 && countSigDigits12(boxNm) <= 6) {
+                return `${boxNm.toString()}e-9 / ${axisCells}`;
+            }
+            return `${Number(boxLen.toPrecision(6)).toString()} / ${axisCells}`;
+        }
+    }
+    return Number(clean.toPrecision(6)).toString();
 }
 
 function isCoreStaticOutput(x: CoreStaticOutput | CoreStaticInput): x is CoreStaticOutput {
@@ -647,7 +678,7 @@ export function computeGuidedMeshAdvisor(input: GuidedMeshAdvisorInput): GuidedM
     }
 
     const setGridsizeLine = `SetGridsize(${nxRec}, ${nyRec}, ${nzRec})`;
-    const setCellsizeLine = `SetCellsize(${formatMx3Number(dxRec)}, ${formatMx3Number(dyRec)}, ${formatMx3Number(dzRec)})`;
+    const setCellsizeLine = `SetCellsize(${formatMx3CellStep(dxRec, nxRec)}, ${formatMx3CellStep(dyRec, nyRec)}, ${formatMx3CellStep(dzRec, nzRec)})`;
 
     const beforeSnapshot: GuidedMeshSnapshot = {
         Nx: normalizeZero(Nx),
@@ -902,51 +933,132 @@ export function analyzeMx3Diagnostics(
                 remediationZh: '请将温度 Temp 设为大于等于 0 K 的开尔文温度。',
             });
         } else if (tempVal > 0) {
-            if (extracted.FixDt === undefined || extracted.FixDt.value <= 0) {
+            const sId = extracted.SetSolver?.value;
+            // Upstream `engine/backwardeuler.go:34-36` sets `Dt_si = FixDt` unconditionally and aborts on `FixDt == 0` (`AssertMsg(dt > 0, ...)`).
+            // All explicit Runge-Kutta steppers (`1..6`, incl. `rk4.go:19-77`) adapt `Dt_si` from `1e-15` (`engine/run.go:20`) when `FixDt == 0`.
+            const solverAbortsWithoutFixDt = sId === -1;
+
+            if (extracted.FixDt !== undefined && extracted.FixDt.value < 0) {
                 diagnostics.push({
                     code: 'MX3_THERMAL_MISSING_FIXDT',
                     severity: 'error',
-                    line: extracted.FixDt?.line ?? extracted.Temp.line,
-                    message:
-                        extracted.FixDt === undefined
-                            ? `Temp = ${tempVal} K enabled without FixDt: adaptive time-stepping invalidates Brown white-noise variance scaling.`
-                            : `Temp = ${tempVal} K enabled with FixDt = ${extracted.FixDt.value} s <= 0: stochastic thermal integration requires a fixed positive time step.`,
+                    line: extracted.FixDt.line,
+                    message: `Temp = ${tempVal} K enabled with negative FixDt = ${extracted.FixDt.value} s < 0 (crashes MuMax3 engine assertion dt > 0).`,
                     remediation:
-                        'Specify an explicit fixed integration step (e.g., FixDt = 1e-14 or 5e-15) alongside SetSolver(2).',
-                    messageZh:
-                        extracted.FixDt === undefined
-                            ? `已启用有限温度 Temp = ${tempVal} K 但未设置固定步长 FixDt：自适应时间步长会破坏 Brown 热涨落白噪声方差标度。`
-                            : `已启用有限温度 Temp = ${tempVal} K 但 FixDt = ${extracted.FixDt.value} s <= 0：随机热动力学积分必须指定正值固定时间步长。`,
+                        'Specify a positive fixed timestep FixDt > 0 [s] (e.g., FixDt = 1e-14 with SetSolver(2)), or set FixDt = 0 with SetSolver(6) (RK56 Fehlberg, Leliaert et al. 2017) for adaptive thermal stepping.',
+                    messageZh: `有限温度 Temp = ${tempVal} K 下设置了负值时间步长 FixDt = ${extracted.FixDt.value} s < 0（将触发 MuMax3 底层 dt > 0 断言崩溃）。`,
                     remediationZh:
-                        '请显式设置正值固定时间步长（例如 FixDt = 1e-14 或 5e-15）并搭配 SetSolver(2)。',
+                        '请设置正值固定时间步长 FixDt > 0 [s]（例如 FixDt = 1e-14 搭配 SetSolver(2)），或设为 FixDt = 0 搭配 SetSolver(6)（Leliaert 等 2017 推荐的自适应 RK56 求解器）。',
+                });
+            } else if (
+                (extracted.FixDt === undefined || extracted.FixDt.value === 0) &&
+                sId !== 6
+            ) {
+                diagnostics.push({
+                    code: 'MX3_THERMAL_MISSING_FIXDT',
+                    severity: solverAbortsWithoutFixDt ? 'error' : 'warning',
+                    line: extracted.FixDt?.line ?? extracted.Temp.line,
+                    message: solverAbortsWithoutFixDt
+                        ? `Temp = ${tempVal} K enabled with SetSolver(-1) (BackwardEuler) and without FixDt > 0: engine/backwardeuler.go:34-36 sets Dt_si = FixDt and aborts fatally on FixDt == 0.`
+                        : `Temp = ${tempVal} K enabled without FixDt > 0: upstream MuMax3 permits adaptive thermal stepping via per-step noise caching and sqrt(dt_old / dt_new) rejection rescaling (engine/temperature.go:80-89, Leliaert et al. 2017), though FixDt > 0 with SetSolver(2) Heun remains the classic fixed-step Langevin benchmark free of step-rejection bias.`,
+                    remediation: solverAbortsWithoutFixDt
+                        ? 'Specify an explicit positive FixDt > 0 [s] (and prefer SetSolver(2) Heun for calibrated stochastic thermal noise).'
+                        : 'For classic fixed-step Stratonovich benchmarks, set explicit FixDt > 0 (e.g., 1e-14 s) with SetSolver(2); if using adaptive thermal stepping, prefer SetSolver(6) (RK56 Fehlberg) and bound MaxDt / MaxErr.',
+                    messageZh: solverAbortsWithoutFixDt
+                        ? `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(-1)（BackwardEuler）且未指定 FixDt > 0：engine/backwardeuler.go:34-36 强制令 Dt_si = FixDt，在 FixDt == 0 时将触发断言直接崩溃退出。`
+                        : `已启用有限温度 Temp = ${tempVal} K 但未指定固定步长 FixDt > 0：MuMax3 原生支持通过单步热噪声缓存与拒绝步长 sqrt(dt_old / dt_new) 重标度实现自适应热动力学（engine/temperature.go:80-89，Leliaert 等 2017），但经典随机 Langevin 基准仍推荐显式设置 FixDt > 0 并配合 SetSolver(2)（Heun）以彻底消除拒绝步偏置。`,
+                    remediationZh: solverAbortsWithoutFixDt
+                        ? '请显式设置正值固定步长 FixDt > 0 [s]（并建议改用 SetSolver(2) Heun 随机积分器以保证热平衡涨落标度）。'
+                        : '经典固定步长热模拟请设置 FixDt > 0（如 1e-14 s）并搭配 SetSolver(2)；若采用自适应步长热模拟，建议选用 SetSolver(6)（RK56 Fehlberg）并合理限制 MaxDt 与 MaxErr。',
                 });
             }
 
             if (extracted.SetSolver === undefined) {
                 diagnostics.push({
                     code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
-                    severity: 'error',
+                    severity: 'warning',
                     line: extracted.Temp.line,
-                    message: `Temp = ${tempVal} K enabled without SetSolver(2): MuMax3 defaults to adaptive Dormand-Prince RK45 (solver 5), which corrupts stochastic thermal noise scaling.`,
-                    remediation: 'Add SetSolver(2) (Heun stochastic solver) alongside FixDt > 0.',
-                    messageZh: `已启用有限温度 Temp = ${tempVal} K 但未指定 SetSolver(2)：MuMax3 默认的自适应 RK45 (编号 5) 会导致随机热场涨落标度失真。`,
-                    remediationZh: '请添加 SetSolver(2)（Heun 随机积分器）并配合固定步长 FixDt > 0。',
-                });
-            } else if (extracted.SetSolver.value !== 2) {
-                const sId = extracted.SetSolver.value;
-                const isAdaptiveOrInvalid =
-                    !Number.isSafeInteger(sId) || sId < 1 || sId > 6 || sId === 5 || sId === 6;
-                diagnostics.push({
-                    code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
-                    severity: isAdaptiveOrInvalid ? 'error' : 'warning',
-                    line: extracted.SetSolver.line,
-                    message: `Temp = ${tempVal} K enabled with SetSolver(${sId}): ${isAdaptiveOrInvalid ? 'adaptive/invalid RK solver breaks thermal white-noise scaling' : 'non-Heun solver selected for stochastic Langevin dynamics'}.`,
+                    message: `Temp = ${tempVal} K enabled without SetSolver(...): MuMax3 defaults to adaptive Dormand-Prince RK45 (solver 5, FSAL disabled at Temp != 0 in engine/rk45dp.go:34-36), whereas Leliaert et al. (2017) recommend SetSolver(6) (6-stage Fehlberg RK56) for adaptive thermal runs or SetSolver(2) (Heun) with FixDt > 0 for fixed-step benchmarks.`,
                     remediation:
-                        'Use SetSolver(2) (Heun integrator) with an explicit FixDt > 0 for finite-temperature MuMax3 runs.',
-                    messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(${sId})：${isAdaptiveOrInvalid ? '自适应或无效的 RK 求解器会破坏热白噪声方差标度' : '随机 Langevin 动力学未选用标准 Heun 求解器'}。`,
+                        'Add SetSolver(2) alongside FixDt > 0 for classic fixed-step Heun Langevin dynamics, or SetSolver(6) for Leliaert et al. (2017) adaptive thermal stepping.',
+                    messageZh: `已启用有限温度 Temp = ${tempVal} K 但未显式调用 SetSolver(...)：MuMax3 默认采用自适应 RK45（编号 5，Temp != 0 时自动关闭 FSAL，见 engine/rk45dp.go:34-36）；自适应热模拟更推荐 Leliaert 等 (2017) 验证的 SetSolver(6)（六级 Fehlberg RK56），经典固定步长基准则推荐 SetSolver(2)（Heun）配合 FixDt > 0。`,
                     remediationZh:
-                        '有限温度 MuMax3 模拟请使用 SetSolver(2)（Heun 积分器）并配合显式 FixDt > 0。',
+                        '经典固定步长随机动力学请添加 SetSolver(2) 并配合 FixDt > 0；自适应步长热动力学请显式指定 SetSolver(6)。',
                 });
+            } else if (sId !== 2) {
+                const isValidId =
+                    Number.isSafeInteger(sId) && (sId === -1 || (sId! >= 1 && sId! <= 6));
+                if (!isValidId) {
+                    diagnostics.push({
+                        code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
+                        severity: 'error',
+                        line: extracted.SetSolver.line,
+                        message: `Temp = ${tempVal} K enabled with invalid SetSolver(${sId}) outside MuMax3's {-1, 1..6} solver table (fatal in engine/run.go:76).`,
+                        remediation:
+                            'Use SetSolver(2) (Heun) with FixDt > 0 for fixed-step thermal runs, or SetSolver(6) (RK56 Fehlberg) for adaptive thermal runs.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下指定了超出 MuMax3 {-1, 1..6} 范围的无效求解器编号 SetSolver(${sId})（将在 engine/run.go:76 触发致命错误）。`,
+                        remediationZh:
+                            '固定步长有限温度模拟请使用 SetSolver(2)（Heun）配合 FixDt > 0；自适应步长热模拟请使用 SetSolver(6)（RK56 Fehlberg）。',
+                    });
+                } else if (sId === 1) {
+                    diagnostics.push({
+                        code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
+                        severity: 'error',
+                        line: extracted.SetSolver.line,
+                        message: `Temp = ${tempVal} K enabled with SetSolver(1) (1st-order Euler, engine/euler.go:16-28): Euler integration lacks the Stratonovich drift term required for stochastic LLG thermal equilibrium (and evaluates B_therm before updating Dt_si when FixDt == 0), violating Boltzmann equipartition.`,
+                        remediation:
+                            'Replace SetSolver(1) with SetSolver(2) (Heun Stratonovich integrator) alongside FixDt > 0.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(1)（一阶显式 Euler 法，engine/euler.go:16-28）：一阶 Euler 积分缺失随机 LLG 方程所需的 Stratonovich 漂移修正项（且在 FixDt == 0 时先于步长更新计算热场），无法收敛至正确的玻尔兹曼热平衡分布。`,
+                        remediationZh:
+                            '请将 SetSolver(1) 替换为 SetSolver(2)（二阶 Heun 随机积分器）并配合正值固定步长 FixDt > 0。',
+                    });
+                } else if (sId === -1 || sId === 4) {
+                    const solverLabel =
+                        sId === -1
+                            ? 'BackwardEuler (engine/backwardeuler.go:42-52)'
+                            : '4-stage RK4 (engine/rk4.go:29-31)';
+                    const solverLabelZh =
+                        sId === -1
+                            ? 'BackwardEuler（engine/backwardeuler.go:42-52）'
+                            : '四级 RK4（engine/rk4.go:29-31）';
+                    diagnostics.push({
+                        code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
+                        severity: 'warning',
+                        line: extracted.SetSolver.line,
+                        message: `Temp = ${tempVal} K enabled with SetSolver(${sId}) (${solverLabel}): MuMax3 holds B_therm constant across sub-stages without calibrated multi-stage stochastic thermal convergence.`,
+                        remediation:
+                            'Prefer SetSolver(2) (Heun) with FixDt > 0 for fixed-step thermal simulations, or SetSolver(6) (RK56 Fehlberg, Leliaert et al. 2017) for adaptive thermal stepping.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(${sId})（${solverLabelZh}）：MuMax3 在单步子级间保持热场 B_therm 恒定，该积分器未经随机热涨落收敛性标定。`,
+                        remediationZh:
+                            '固定步长热模拟建议改用 SetSolver(2)（Heun）配合 FixDt > 0；自适应热模拟建议改用 SetSolver(6)（RK56 Fehlberg）。',
+                    });
+                } else if (sId === 6) {
+                    diagnostics.push({
+                        code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
+                        severity: 'info',
+                        line: extracted.SetSolver.line,
+                        message: `Temp = ${tempVal} K enabled with SetSolver(6) (6-stage Fehlberg RK56, engine/rk56.go): supported adaptive thermal solver recommended by Leliaert et al., AIP Adv. 7, 125010 (2017); compare against fixed-step SetSolver(2) + FixDt > 0 if tight MaxErr causes frequent step rejections.`,
+                        remediation:
+                            'Keep MaxErr moderate (e.g., 1e-5) and bound MaxDt when using SetSolver(6) at Temp > 0, or use SetSolver(2) + FixDt > 0 for a fixed-step Heun reference.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(6)（六级 Fehlberg RK56，engine/rk56.go）：这是 Leliaert 等 (AIP Adv. 7, 125010, 2017) 验证推荐的 MuMax3 自适应热动力学求解器；若过严的 MaxErr 引发频繁步长拒绝，可与固定步长 SetSolver(2) + FixDt > 0 基准交叉核对。`,
+                        remediationZh:
+                            '使用 SetSolver(6) 进行自适应热模拟时建议保持适度误差容限（如 MaxErr = 1e-5）并设置合理的 MaxDt 上限，或使用 SetSolver(2) + FixDt > 0 进行固定步长对照。',
+                    });
+                } else {
+                    // sId === 3 (RK23) or sId === 5 (RK45DP): FSAL disabled when Temp != 0 in engine/rk23.go:44-46 & engine/rk45dp.go:34-36
+                    const rkName = sId === 3 ? 'Bogacki-Shampine RK23' : 'Dormand-Prince RK45';
+                    diagnostics.push({
+                        code: 'MX3_THERMAL_INCOMPATIBLE_SOLVER',
+                        severity: 'warning',
+                        line: extracted.SetSolver.line,
+                        message: `Temp = ${tempVal} K enabled with SetSolver(${sId}) (${rkName}): upstream MuMax3 disables FSAL reuse at Temp != 0 and rescales rejected steps by sqrt(dt_old / dt_new), but Leliaert et al. (2017) recommend SetSolver(6) (RK56 Fehlberg) for adaptive thermal runs or SetSolver(2) (Heun) + FixDt > 0 for fixed-step benchmarks.`,
+                        remediation:
+                            'Switch to SetSolver(2) with explicit FixDt > 0 for classic fixed-step Langevin dynamics, or SetSolver(6) for adaptive thermal stepping.',
+                        messageZh: `有限温度 Temp = ${tempVal} K 下使用了 SetSolver(${sId})（${rkName}）：MuMax3 虽在 Temp != 0 时自动禁用 FSAL 复用并对拒绝步执行 sqrt(dt_old / dt_new) 重标度，但 Leliaert 等 (2017) 对自适应热模拟更推荐 SetSolver(6)（RK56 Fehlberg），经典固定步长基准则推荐 SetSolver(2)（Heun）配合 FixDt > 0。`,
+                        remediationZh:
+                            '建议切换为 SetSolver(2) 并配合显式 FixDt > 0（经典固定步长基准），或切换为 SetSolver(6)（自适应步长热模拟）。',
+                    });
+                }
             }
 
             if (extracted.grid !== undefined) {

@@ -9,7 +9,14 @@
  */
 
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
-import { isFiniteNumber, normalizeZero, type QuantityResult } from '../micromag/types.ts';
+import { computeCoreStatics } from '../micromag/core.ts';
+import {
+    isFiniteNumber,
+    normalizeZero,
+    type CoreStaticOutput,
+    type GammaMode,
+    type QuantityResult,
+} from '../micromag/types.ts';
 import type { CalculatorFieldKey } from './types.ts';
 import { CALCULATOR_FIELD_SPECS } from './units.ts';
 
@@ -58,12 +65,17 @@ export type SnapshotSlotId = 'A' | 'B';
 
 export const SNAPSHOT_STORAGE_KEY = 'micromag-calc:snapshots:v1';
 
+function isValidGammaMode(raw: unknown): raw is GammaMode {
+    return raw === 'mumax3' || raw === 'codata' || raw === 'g-factor';
+}
+
 export interface CalculatorPinnedSnapshot {
     readonly schemaVersion: 1;
     readonly slot: SnapshotSlotId;
     readonly label: string;
     readonly pinnedAtISO: string;
     readonly presetId: string | null;
+    readonly gammaMode?: GammaMode;
     readonly inputs: Readonly<Partial<Record<CalculatorFieldKey, number | null>>>;
     readonly outputs: Readonly<Record<string, QuantityResult>>;
 }
@@ -235,6 +247,123 @@ export function computeSnapshotComparison(
     });
 }
 
+export interface AbColumnParameters {
+    readonly label: string;
+    readonly M_s: number | null;
+    readonly A_ex: number | null;
+    readonly K_u1: number | null;
+    readonly D_ind: number | null;
+    readonly D_bulk: number | null;
+    readonly t: number | null;
+    readonly alpha: number | null;
+}
+
+export const AB_COMPARISON_INPUT_KEYS = Object.freeze([
+    'M_s',
+    'A_ex',
+    'K_u1',
+    'D_ind',
+    'D_bulk',
+    't',
+    'alpha',
+] as const);
+
+export type AbComparisonInputKey = (typeof AB_COMPARISON_INPUT_KEYS)[number];
+
+export const AB_COMPARISON_OUTPUT_KEYS = Object.freeze([
+    'l_ex',
+    'Delta_eff',
+    'K_eff',
+    'sigma_DW',
+    'D_c',
+    'Q',
+    'kappa',
+    'L_D',
+    'B_s',
+    'B_Keff',
+    'l_c',
+] as const);
+
+export type AbComparisonOutputKey = (typeof AB_COMPARISON_OUTPUT_KEYS)[number];
+
+export function evaluateAbColumnStatics(
+    params: AbColumnParameters | null,
+): CoreStaticOutput | null {
+    if (
+        params === null ||
+        params.M_s === null ||
+        params.M_s <= 0 ||
+        params.A_ex === null ||
+        params.A_ex <= 0 ||
+        params.K_u1 === null ||
+        !isFiniteNumber(params.K_u1) ||
+        (params.D_ind === null && params.D_bulk === null)
+    ) {
+        return null;
+    }
+    return computeCoreStatics({
+        M_s: params.M_s,
+        A_ex: params.A_ex,
+        K_u1: params.K_u1,
+        D_ind: params.D_ind !== null && isFiniteNumber(params.D_ind) ? params.D_ind : 0,
+        D_bulk: params.D_bulk !== null && isFiniteNumber(params.D_bulk) ? params.D_bulk : 0,
+        ...(params.t !== null && params.t > 0 ? { t: params.t } : {}),
+        ...(params.alpha !== null && params.alpha >= 0 ? { alpha: params.alpha } : {}),
+        demagMode: 'thin-film',
+    });
+}
+
+export interface AbPairComparisonResult {
+    readonly baselineSlot: SnapshotSlotId;
+    readonly targetSlot: SnapshotSlotId;
+    readonly inputDeltas: Readonly<Record<AbComparisonInputKey, QuantityDeltaResult>>;
+    readonly outputDeltas: Readonly<Record<AbComparisonOutputKey, QuantityDeltaResult>>;
+}
+
+/**
+ * Evaluates directional deltas between Column A and Column B strictly when a baseline
+ * (`'A'` or `'B'`) is explicitly active (`null` returns `null` so default view shows
+ * clean side-by-side numbers with zero delta noise).
+ */
+export function computeAbPairComparison(
+    colA: AbColumnParameters | null,
+    staticsA: CoreStaticOutput | null,
+    colB: AbColumnParameters | null,
+    staticsB: CoreStaticOutput | null,
+    baselineSlot: SnapshotSlotId | null,
+): AbPairComparisonResult | null {
+    if (baselineSlot === null || colA === null || colB === null) {
+        return null;
+    }
+    const baseCol = baselineSlot === 'A' ? colA : colB;
+    const targetCol = baselineSlot === 'A' ? colB : colA;
+    const baseStatics = baselineSlot === 'A' ? staticsA : staticsB;
+    const targetStatics = baselineSlot === 'A' ? staticsB : staticsA;
+    const targetSlot: SnapshotSlotId = baselineSlot === 'A' ? 'B' : 'A';
+
+    const inputDeltas = {} as Record<AbComparisonInputKey, QuantityDeltaResult>;
+    for (const k of AB_COMPARISON_INPUT_KEYS) {
+        inputDeltas[k] = computeQuantityDelta(
+            scalarToQuantity(baseCol[k]),
+            scalarToQuantity(targetCol[k]),
+        );
+    }
+
+    const outputDeltas = {} as Record<AbComparisonOutputKey, QuantityDeltaResult>;
+    for (const k of AB_COMPARISON_OUTPUT_KEYS) {
+        const bQty = baseStatics ? (baseStatics[k] as QuantityResult) : null;
+        const tQty = targetStatics ? (targetStatics[k] as QuantityResult) : null;
+        outputDeltas[k] = computeQuantityDelta(bQty, tQty);
+    }
+
+    return Object.freeze({
+        baselineSlot,
+        targetSlot,
+        inputDeltas: Object.freeze(inputDeltas),
+        outputDeltas: Object.freeze(outputDeltas),
+    });
+}
+
 function sanitizeStoredQuantity(raw: unknown): QuantityResult | null {
     if (!raw || typeof raw !== 'object') {
         return null;
@@ -277,6 +406,7 @@ function sanitizeStoredSnapshot(
         return null;
     }
     const presetId = typeof obj.presetId === 'string' ? obj.presetId : null;
+    const gammaMode = isValidGammaMode(obj.gammaMode) ? obj.gammaMode : undefined;
 
     const cleanInputs: Partial<Record<CalculatorFieldKey, number | null>> = {};
     if (obj.inputs && typeof obj.inputs === 'object' && !Array.isArray(obj.inputs)) {
@@ -315,6 +445,7 @@ function sanitizeStoredSnapshot(
         label: obj.label.slice(0, 120),
         pinnedAtISO: obj.pinnedAtISO.slice(0, 40),
         presetId,
+        ...(gammaMode !== undefined ? { gammaMode } : {}),
         inputs: Object.freeze(cleanInputs),
         outputs: Object.freeze(cleanOutputs),
     });
@@ -332,6 +463,7 @@ export interface SnapshotManager {
         data: {
             readonly label: string;
             readonly presetId?: string | null;
+            readonly gammaMode?: GammaMode;
             readonly inputs: Readonly<Partial<Record<CalculatorFieldKey, number | null>>>;
             readonly outputs: Readonly<Record<string, QuantityResult>>;
             readonly nowISO?: string;
@@ -457,6 +589,7 @@ export function createSnapshotManager(options?: {
                 label: (data.label.trim() || `Snapshot ${slot}`).slice(0, 120),
                 pinnedAtISO: data.nowISO ?? new Date().toISOString(),
                 presetId: data.presetId ?? null,
+                ...(isValidGammaMode(data.gammaMode) ? { gammaMode: data.gammaMode } : {}),
                 inputs: Object.freeze(cleanInputs),
                 outputs: Object.freeze(cleanOutputs),
             });

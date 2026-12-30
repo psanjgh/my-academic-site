@@ -17,13 +17,23 @@ import type {
     CallenCallenOutput,
     DynamicsInput,
     DynamicsOutput,
+    ExchangeCflInput,
+    ExchangeCflOutput,
     FftWindowInput,
     FftWindowOutput,
     LocalDefectInput,
     LocalDefectOutput,
+    MtjSlonczewskiInput,
+    MtjSlonczewskiOutput,
     Mx3CodegenInput,
     Mx3CodegenOutput,
+    OrbitalTorqueInput,
+    OrbitalTorqueOutput,
     QuantityResult,
+    SingleDomainStabilityInput,
+    SingleDomainStabilityOutput,
+    SkyrmionThieleInput,
+    SkyrmionThieleOutput,
     SotInput,
     SotOutput,
     SpintronicsConflictCheck,
@@ -90,6 +100,7 @@ type Mx3ParserMod = typeof import('../micromag/mx3Parser.ts');
 type DiagnosticsMod = typeof import('../micromag/diagnostics.ts');
 type TopologyMod = typeof import('../micromag/topology.ts');
 type ExperimentMod = typeof import('../micromag/experiment.ts');
+type OvfPostMod = typeof import('./ovfPost.ts');
 
 let dynamicsPromise: Promise<DynamicsMod> | null = null;
 let spintronicsPromise: Promise<SpintronicsMod> | null = null;
@@ -102,6 +113,7 @@ let mx3ParserPromise: Promise<Mx3ParserMod> | null = null;
 let diagnosticsPromise: Promise<DiagnosticsMod> | null = null;
 let topologyPromise: Promise<TopologyMod> | null = null;
 let experimentPromise: Promise<ExperimentMod> | null = null;
+let ovfPostPromise: Promise<OvfPostMod> | null = null;
 
 export function loadDynamicsModule(): Promise<DynamicsMod> {
     if (dynamicsPromise === null) {
@@ -121,6 +133,13 @@ export function loadSpintronicsModule(): Promise<SpintronicsMod> {
         });
     }
     return spintronicsPromise;
+}
+
+export async function runOrbitalTorqueAsync(
+    input: OrbitalTorqueInput,
+): Promise<OrbitalTorqueOutput> {
+    const mod = await loadSpintronicsModule();
+    return mod.computeOrbitalTorque(input);
 }
 
 export function loadThermalModule(): Promise<ThermalMod> {
@@ -207,6 +226,16 @@ export function loadTopologyModule(): Promise<TopologyMod> {
     return topologyPromise;
 }
 
+export function loadOvfPostModule(): Promise<OvfPostMod> {
+    if (ovfPostPromise === null) {
+        ovfPostPromise = import('./ovfPost.ts').catch((err: unknown) => {
+            ovfPostPromise = null;
+            throw err;
+        });
+    }
+    return ovfPostPromise;
+}
+
 export function loadExperimentModule(): Promise<ExperimentMod> {
     if (experimentPromise === null) {
         experimentPromise = import('../micromag/experiment.ts').catch((err: unknown) => {
@@ -233,9 +262,30 @@ export async function runFftWindowDiagnosticsAsync(
     return mod.computeFftWindowDiagnostics(input);
 }
 
+export async function runExchangeCflAdvisoryAsync(
+    input: ExchangeCflInput,
+): Promise<ExchangeCflOutput> {
+    const mod = await loadDynamicsModule();
+    return mod.computeExchangeCflAdvisory(input);
+}
+
 export async function runSotAsync(input: SotInput): Promise<SotOutput> {
     const mod = await loadSpintronicsModule();
     return mod.computeSot(input);
+}
+
+export async function runMtjSlonczewskiAsync(
+    input: MtjSlonczewskiInput,
+): Promise<MtjSlonczewskiOutput> {
+    const mod = await loadSpintronicsModule();
+    return mod.computeMtjSlonczewski(input);
+}
+
+export async function runSkyrmionThieleAsync(
+    input: SkyrmionThieleInput,
+): Promise<SkyrmionThieleOutput> {
+    const mod = await loadSpintronicsModule();
+    return mod.computeSkyrmionThieleDynamics(input);
 }
 
 export async function runZhangLiAsync(input: ZhangLiInput): Promise<ZhangLiOutput> {
@@ -253,6 +303,13 @@ export async function checkSpintronicsConflictAsync(
 export async function runThermalFluctuationsAsync(input: ThermalInput): Promise<ThermalOutput> {
     const mod = await loadThermalModule();
     return mod.computeThermalFluctuations(input);
+}
+
+export async function runSingleDomainStabilityAsync(
+    input: SingleDomainStabilityInput,
+): Promise<SingleDomainStabilityOutput> {
+    const mod = await loadThermalModule();
+    return mod.computeSingleDomainThermalStability(input);
 }
 
 export async function runCallenCallenAsync(
@@ -696,8 +753,28 @@ export function applyGuidedMeshRepairToScript(
         const ry = pbc?.ry ?? 0;
         const rz = pbc?.rz ?? 0;
         const a = suggestion.after;
-        const fmtN = (v: number): string => (v === 0 ? '0' : String(v));
-        const setMeshLine = `SetMesh(${a.Nx}, ${a.Ny}, ${a.Nz}, ${fmtN(a.dx)}, ${fmtN(a.dy)}, ${fmtN(a.dz)}, ${rx}, ${ry}, ${rz})`;
+        const countSig = (x: number): number => {
+            const abs = Math.abs(x);
+            if (abs === 0 || !Number.isFinite(abs)) return 1;
+            const mantissa = (Number(abs.toPrecision(12)).toExponential().split('e')[0] ?? '').replace('.', '');
+            return mantissa.replace(/0+$/, '').length || 1;
+        };
+        const fmtStep = (v: number, n: number): string => {
+            if (v === 0) return '0';
+            if (countSig(v) <= 6) return Number(v.toPrecision(6)).toString();
+            if (Number.isSafeInteger(n) && n > 1) {
+                const box = v * n;
+                if (Number.isFinite(box) && box > 0 && countSig(box) <= 6) {
+                    const boxNm = Number((box * 1e9).toPrecision(6));
+                    if (boxNm >= 0.01 && boxNm < 1e6 && countSig(boxNm) <= 6) {
+                        return `${boxNm.toString()}e-9 / ${n}`;
+                    }
+                    return `${Number(box.toPrecision(6)).toString()} / ${n}`;
+                }
+            }
+            return Number(v.toPrecision(6)).toString();
+        };
+        const setMeshLine = `SetMesh(${a.Nx}, ${a.Ny}, ${a.Nz}, ${fmtStep(a.dx, a.Nx)}, ${fmtStep(a.dy, a.Ny)}, ${fmtStep(a.dz, a.Nz)}, ${rx}, ${ry}, ${rz})`;
         const updatedMeshScript =
             normalizedScript.slice(0, setMeshSpan.startOffset) +
             setMeshLine +

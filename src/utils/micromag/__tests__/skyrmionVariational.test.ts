@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { besselJ0, besselJ0J1Into, besselJ1 } from '../bessel.ts';
+import {
+    accumulateHankelJ0J1Pos,
+    accumulateHankelJ0Pos,
+    accumulateHankelSteppedJ0J1Pos,
+    accumulateHankelSteppedJ0Pos,
+    besselJ0,
+    besselJ0J1Into,
+    besselJ1,
+} from '../bessel.ts';
 import { MU_0 } from '../constants.ts';
 import { computeCoreStatics } from '../core.ts';
 import {
@@ -1285,5 +1293,189 @@ describe('skyrmionVariational.ts — Adversarial Edge Cases, Combined DMI, Giant
             0.0,
             'tiny M_s > 0 finite Q',
         );
+    });
+
+    it('verifies Stage 5-R3 stepped-Hankel dot-product accuracy (< 1e-13) and Pt/Fe3GaTe2 300 K (Huang 2026) B_z = 50 mT thick-film optimization parity', () => {
+        // 1. Direct numerical parity of accumulateHankelJ0J1Pos and accumulateHankelSteppedJ0J1Pos against point-by-point besselJ0J1Into
+        const nR = 64;
+        const rBuf = new Float64Array(nR);
+        const invRBuf = new Float64Array(nR);
+        const w0Buf = new Float64Array(nR);
+        const w1Buf = new Float64Array(nR);
+        const w0Asym = new Float64Array(nR);
+        const w1Asym = new Float64Array(nR);
+        const cpCur = new Float64Array(nR);
+        const cmCur = new Float64Array(nR);
+        const cStep = new Float64Array(nR);
+        const sStep = new Float64Array(nR);
+
+        for (let j = 0; j < nR; j++) {
+            const r = 0.2 + j * 1.35;
+            rBuf[j] = r;
+            invRBuf[j] = 1.0 / r;
+            w0Buf[j] = Math.exp(-0.04 * j) * (j % 2 === 0 ? 1.2 : -0.7);
+            w1Buf[j] = Math.exp(-0.03 * j) * 0.9;
+            const invSqrtR = Math.sqrt(invRBuf[j]!);
+            w0Asym[j] = w0Buf[j]! * invSqrtR;
+            w1Asym[j] = w1Buf[j]! * invSqrtR;
+        }
+
+        const q0 = 0.35;
+        const chunk = 0.42;
+        for (let j = 0; j < nR; j++) {
+            const x0 = q0 * rBuf[j]!;
+            const cx = Math.cos(x0);
+            const sx = Math.sin(x0);
+            cpCur[j] = cx + sx;
+            cmCur[j] = sx - cx;
+            const dPhi = chunk * rBuf[j]!;
+            cStep[j] = Math.cos(dPhi);
+            sStep[j] = Math.sin(dPhi);
+        }
+
+        const refPair = new Float64Array(2);
+        const fastPair = new Float64Array(2);
+        const steppedPair = new Float64Array(2);
+
+        for (let m = 0; m < 16; m++) {
+            const qi = q0 + m * chunk;
+            let ref0 = 0.0;
+            let ref1 = 0.0;
+            for (let j = 0; j < nR; j++) {
+                besselJ0J1Into(qi * rBuf[j]!, refPair);
+                ref0 += refPair[0]! * w0Buf[j]!;
+                ref1 += refPair[1]! * w1Buf[j]!;
+            }
+            accumulateHankelJ0J1Pos(
+                qi,
+                nR,
+                rBuf,
+                invRBuf,
+                w0Buf,
+                w0Asym,
+                w1Buf,
+                w1Asym,
+                fastPair,
+            );
+            const fast0Only = accumulateHankelJ0Pos(qi, nR, rBuf, invRBuf, w0Buf, w0Asym);
+            accumulateHankelSteppedJ0J1Pos(
+                qi,
+                nR,
+                rBuf,
+                invRBuf,
+                w0Buf,
+                w0Asym,
+                w1Buf,
+                w1Asym,
+                cpCur,
+                cmCur,
+                cStep,
+                sStep,
+                m < 15,
+                steppedPair,
+            );
+            assert.equal(Math.abs(fastPair[0]! - ref0) < 1e-13, true, `fast J0 sum at m=${m}`);
+            assert.equal(Math.abs(fastPair[1]! - ref1) < 1e-13, true, `fast J1 sum at m=${m}`);
+            assert.equal(Math.abs(fast0Only - ref0) < 1e-13, true, `fast J0-only at m=${m}`);
+            assert.equal(
+                Math.abs(steppedPair[0]! - ref0) < 1e-13,
+                true,
+                `stepped J0 sum at m=${m}`,
+            );
+            assert.equal(
+                Math.abs(steppedPair[1]! - ref1) < 1e-13,
+                true,
+                `stepped J1 sum at m=${m}`,
+            );
+        }
+
+        // Also check J0-only stepped accumulator at anchor
+        for (let j = 0; j < nR; j++) {
+            const x0 = q0 * rBuf[j]!;
+            cpCur[j] = Math.cos(x0) + Math.sin(x0);
+            cmCur[j] = Math.sin(x0) - Math.cos(x0);
+        }
+        const stepped0 = accumulateHankelSteppedJ0Pos(
+            q0,
+            nR,
+            rBuf,
+            invRBuf,
+            w0Buf,
+            w0Asym,
+            cpCur,
+            cmCur,
+            cStep,
+            sStep,
+            false,
+        );
+        const direct0 = accumulateHankelJ0Pos(q0, nR, rBuf, invRBuf, w0Buf, w0Asym);
+        assert.equal(Math.abs(stepped0 - direct0) < 1e-14, true);
+
+        // 2. Pt/Fe3GaTe2 300 K (Huang et al. 2026, t = 60 nm) at B_z = 50 mT thick-film golden parity & Parseval < 1e-10
+        const huangInput: SkyrmionInputSI = {
+            A: 7.5e-12,
+            K_u: 200_000,
+            M_s: 376_000,
+            t: 60e-9,
+            D_ind: 1.07e-3,
+            D_bulk: 0.0,
+            B_z: 0.05,
+            polarity: -1,
+            helicityMode: 'neel',
+        };
+        const resNeel = solveSkyrmionVariational(huangInput);
+        const resFree = solveSkyrmionVariational({ ...huangInput, helicityMode: 'free' });
+        for (const [tag, res] of [
+            ['Huang2026-Neel', resNeel],
+            ['Huang2026-Free', resFree],
+        ] as const) {
+            assertNoNonFiniteAnywhere(res, tag);
+            assert.equal(res.status, 'single');
+            assert.notEqual(res.primary, null);
+            assertRelOrAbs(res.primary!.R_Sk * 1e9, 332.472304, 1e-5, 1e-6, `${tag}.R_Sk`);
+            assertRelOrAbs(res.primary!.w * 1e9, 11.771459, 1e-5, 1e-6, `${tag}.w`);
+            assertRelOrAbs(
+                res.primary!.energy.totalDimless,
+                -800.586674,
+                1e-6,
+                1e-6,
+                `${tag}.E_tot`,
+            );
+            assert.equal(res.primary!.parsevalErrorF0 < 1e-10, true);
+            assert.equal(res.primary!.parsevalErrorF1 < 1e-10, true);
+        }
+
+        // 3. Adversarial 1-ULP wavevector segment-order threshold sweep across exact & scan tiers:
+        //    verifies uniform wavevector chunks never assign mixed Gauss-Legendre orders across segments.
+        for (const tier of ['exact', 'scan'] as const) {
+            const qMult = tier === 'scan' ? 14 : 22;
+            for (const np of [0.7, 1.0, 2.0, 2.5, 3.5]) {
+                const rwBase = ((4 * np + 1) * Math.PI) / qMult;
+                for (let k = -16; k <= 16; k++) {
+                    const rw = rwBase * (1 + k * 2e-16);
+                    const w_m = 10e-9;
+                    const sh = Math.sinh(2 * rw);
+                    if (sh < 1) continue;
+                    const c_m = 0.5 * w_m * Math.acosh(sh);
+                    const ev = evaluateSkyrmionEnergy(huangInput, c_m, w_m, {
+                        tier,
+                        checkParseval: true,
+                    });
+                    assertNoNonFiniteAnywhere(ev, `ULPBoundary-${tier}-np${np}-k${k}`);
+                    if (tier === 'exact') {
+                        assert.equal(
+                            ev.parsevalErrorF0 < 1e-10,
+                            true,
+                            `Parseval F0 exceeded 1e-10 at np=${np}, k=${k}: ${ev.parsevalErrorF0}`,
+                        );
+                        assert.equal(
+                            ev.parsevalErrorF1 < 1e-10,
+                            true,
+                            `Parseval F1 exceeded 1e-10 at np=${np}, k=${k}: ${ev.parsevalErrorF1}`,
+                        );
+                    }
+                }
+            }
+        }
     });
 });

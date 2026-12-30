@@ -25,6 +25,50 @@ export interface RgbTuple {
 }
 
 /**
+ * Dual 2D real-space spin colormap modes:
+ * - `'mz-burd'`: Pure out-of-plane `m_z` diverging Blue-White-Red (`Post_Processing` `thesis_burd`
+ *   5-stop LUT: `#053061 -> #4393C3 -> #F7F7F7 -> #D6604D -> #67001F`) paired with dual-halo in-plane quiver arrows.
+ * - `'mumax3-hsl'`: Classic MuMax3 HSL azimuth hue (`atan2(m_y, m_x)`) + `m_z` lightness (`0 = black`, `1 = white`).
+ */
+export type SpinColormapMode = 'mz-burd' | 'mumax3-hsl';
+
+/** Canonical 5-stop `thesis_burd` diverging `m_z` palette from `Post_Processing` (`mz in [-1, +1]`). */
+export const THESIS_BURD_STOPS: ReadonlyArray<{
+    readonly mz: number;
+    readonly t: number;
+    readonly hex: string;
+    readonly rgb: RgbTuple;
+}> = [
+    { mz: -1.0, t: 0.0, hex: '#053061', rgb: { r: 5, g: 48, b: 97 } },
+    { mz: -0.5, t: 0.25, hex: '#4393c3', rgb: { r: 67, g: 147, b: 195 } },
+    { mz: 0.0, t: 0.5, hex: '#f7f7f7', rgb: { r: 247, g: 247, b: 247 } },
+    { mz: 0.5, t: 0.75, hex: '#d6604d', rgb: { r: 214, g: 96, b: 77 } },
+    { mz: 1.0, t: 1.0, hex: '#67001f', rgb: { r: 103, g: 0, b: 31 } },
+];
+
+/**
+ * Maps `mz in [-1, +1]` to sRGB `[0..255]` via piecewise linear interpolation across
+ * the 5-stop `thesis_burd` diverging Blue-White-Red palette (`#053061` at `-1`, `#F7F7F7` at `0`, `#67001F` at `+1`).
+ */
+export function mzToBurdRgb(mz: number): RgbTuple {
+    if (!isFiniteNumber(mz)) {
+        return { r: 229, g: 231, b: 235 };
+    }
+    const clamped = Math.min(1, Math.max(-1, mz));
+    const t = 0.5 * (clamped + 1); // [0, 1]
+    const scaled = Math.min(3.999999999, Math.max(0, t * 4));
+    const seg = Math.min(3, Math.floor(scaled));
+    const frac = scaled - seg;
+    const c0 = THESIS_BURD_STOPS[seg]!.rgb;
+    const c1 = THESIS_BURD_STOPS[seg + 1]!.rgb;
+    return {
+        r: Math.min(255, Math.max(0, Math.round(c0.r + frac * (c1.r - c0.r)))),
+        g: Math.min(255, Math.max(0, Math.round(c0.g + frac * (c1.g - c0.g)))),
+        b: Math.min(255, Math.max(0, Math.round(c0.b + frac * (c1.b - c0.b)))),
+    };
+}
+
+/**
  * Converts a 3D spin vector `(mx, my, mz)` into standard micromagnetic HSL color-wheel
  * sRGB bytes (`[0..255]`):
  * - Azimuth `atan2(my, mx)` maps to Hue `[0, 360)` deg (`+x` red, `+y` yellow-green,
@@ -93,6 +137,90 @@ export function spinToRgb(mx: number, my: number, mz: number): RgbTuple {
     };
 }
 
+export interface HslColorWheelSector {
+    readonly index: number;
+    readonly startRad: number;
+    readonly endRad: number;
+    readonly midMx: number;
+    readonly midMy: number;
+    readonly rgb: RgbTuple;
+    readonly hex: string;
+}
+
+function byteToHex2(n: number): string {
+    return Math.min(255, Math.max(0, Math.round(n))).toString(16).padStart(2, '0');
+}
+
+/**
+ * Generates `sectorCount` chirality-locked in-plane (`m_z = 0`) HSL color-wheel annulus
+ * sectors matching `spinToRgb(cos(phi), sin(phi), 0)` (`+x` right = Red, `+y` up = Yellow-Green,
+ * `-x` left = Cyan, `-y` down = Violet).
+ */
+export function computeHslColorWheelSectors(
+    sectorCount = 36,
+): readonly HslColorWheelSector[] {
+    const n = Math.max(12, Math.min(180, Math.trunc(sectorCount)));
+    const out: HslColorWheelSector[] = new Array(n);
+    const step = (2 * Math.PI) / n;
+    for (let k = 0; k < n; k++) {
+        const startRad = k * step;
+        const endRad = (k + 1) * step;
+        const midRad = 0.5 * (startRad + endRad);
+        const midMx = Math.cos(midRad);
+        const midMy = Math.sin(midRad);
+        const rgb = spinToRgb(midMx, midMy, 0);
+        const hex = `#${byteToHex2(rgb.r)}${byteToHex2(rgb.g)}${byteToHex2(rgb.b)}`;
+        out[k] = Object.freeze({
+            index: k,
+            startRad,
+            endRad,
+            midMx,
+            midMy,
+            rgb,
+            hex,
+        });
+    }
+    return Object.freeze(out);
+}
+
+/**
+ * Computes a top-to-bottom RGBA pixel buffer of the MuMax3 in-plane (`m_z = 0`) HSL
+ * azimuth color wheel (`+x` right = Red `[255,0,0]`, `+y` top = Yellow-Green `[128,255,0]`,
+ * `-x` left = Cyan `[0,255,255]`, `-y` bottom = Violet `[128,0,255]`; pixels outside
+ * `[innerHoleRatio * R, R]` are transparent `[0,0,0,0]`).
+ */
+export function computeHslColorWheelRgbaBuffer(
+    sizePx = 64,
+    innerHoleRatio = 0.34,
+): RgbaImageBuffer {
+    const size = Math.max(8, Math.min(512, Math.trunc(sizePx)));
+    const holeFrac = Math.min(0.85, Math.max(0, innerHoleRatio));
+    const data = new Uint8ClampedArray(4 * size * size);
+    const center = 0.5 * (size - 1);
+    const rOuter = 0.5 * size;
+    const rInner = holeFrac * rOuter;
+
+    for (let row = 0; row < size; row++) {
+        // Screen row 0 is physical +y (top), row (size - 1) is physical -y (bottom)
+        const dyPhys = center - row;
+        for (let col = 0; col < size; col++) {
+            const dxPhys = col - center;
+            const r = Math.hypot(dxPhys, dyPhys);
+            if (r < rInner || r > rOuter) {
+                continue;
+            }
+            const rgb = r <= 1e-9 ? { r: 128, g: 128, b: 128 } : spinToRgb(dxPhys / r, dyPhys / r, 0);
+            const off = 4 * (row * size + col);
+            data[off] = rgb.r;
+            data[off + 1] = rgb.g;
+            data[off + 2] = rgb.b;
+            data[off + 3] = 255;
+        }
+    }
+
+    return { width: size, height: size, data };
+}
+
 export interface RgbaImageBuffer {
     readonly width: number;
     readonly height: number;
@@ -101,13 +229,23 @@ export interface RgbaImageBuffer {
 }
 
 /**
- * Generates an `Nx x Ny` top-to-bottom RGBA pixel buffer from a `SpinTextureSampledGrid`.
+ * Generates an `Nx x Ny` top-to-bottom RGBA pixel buffer from a `SpinTextureSampledGrid`
+ * under either `'mumax3-hsl'` (default) or `'mz-burd'` (`Post_Processing` Blue-White-Red `m_z`).
  */
-export function computeSpinTextureRgbaBuffer(grid: SpinTextureSampledGrid): RgbaImageBuffer {
+export function computeSpinTextureRgbaBuffer(
+    grid: SpinTextureSampledGrid,
+    options?: {
+        readonly colormap?: SpinColormapMode;
+        /** When `true` (e.g. scalar OVF slices), zero-norm cells map to scalar `0` color instead of vacuum gray. */
+        readonly treatZeroAsActive?: boolean;
+    },
+): RgbaImageBuffer {
     if (!grid.valid || grid.Nx < 1 || grid.Ny < 1) {
         return { width: 1, height: 1, data: new Uint8ClampedArray([128, 128, 128, 255]) };
     }
     const { Nx, Ny, flatSpins } = grid;
+    const cmap: SpinColormapMode = options?.colormap ?? 'mumax3-hsl';
+    const zeroIsActive = options?.treatZeroAsActive === true;
     const data = new Uint8ClampedArray(4 * Nx * Ny);
 
     for (let row = 0; row < Ny; row++) {
@@ -115,11 +253,18 @@ export function computeSpinTextureRgbaBuffer(grid: SpinTextureSampledGrid): Rgba
         for (let col = 0; col < Nx; col++) {
             const ix = col;
             const spinOffset = 3 * (ix * Ny + iy);
-            const rgb = spinToRgb(
-                flatSpins[spinOffset] ?? 0,
-                flatSpins[spinOffset + 1] ?? 0,
-                flatSpins[spinOffset + 2] ?? 0,
-            );
+            const mx = flatSpins[spinOffset] ?? 0;
+            const my = flatSpins[spinOffset + 1] ?? 0;
+            const mz = flatSpins[spinOffset + 2] ?? 0;
+            const normSq = mx * mx + my * my + mz * mz;
+            const rgb =
+                !zeroIsActive && normSq <= 1e-12
+                    ? cmap === 'mz-burd'
+                        ? { r: 229, g: 231, b: 235 }
+                        : { r: 128, g: 128, b: 128 }
+                    : cmap === 'mz-burd'
+                      ? mzToBurdRgb(mz)
+                      : spinToRgb(mx, my, mz);
             const pxOffset = 4 * (row * Nx + col);
             data[pxOffset] = rgb.r;
             data[pxOffset + 1] = rgb.g;
@@ -566,6 +711,8 @@ export interface PaintCanvasOptions {
     readonly devicePixelRatio?: number;
     readonly showQuiver?: boolean;
     readonly targetArrowsPerAxis?: number;
+    readonly colormap?: SpinColormapMode;
+    readonly treatZeroAsActive?: boolean;
     /** Optional offscreen `Nx x Ny` surface factory override for headless unit testing. */
     readonly createScratchSurface?: (
         width: number,
@@ -874,7 +1021,13 @@ export function paintSpinTextureCanvas(
         };
     }
 
-    const rgba = computeSpinTextureRgbaBuffer(grid);
+    const cmap: SpinColormapMode = options.colormap ?? 'mumax3-hsl';
+    const rgba = computeSpinTextureRgbaBuffer(grid, {
+        colormap: cmap,
+        ...(options.treatZeroAsActive !== undefined
+            ? { treatZeroAsActive: options.treatZeroAsActive }
+            : {}),
+    });
     const blitMode = renderRgbaSurface(canvas, ctx, rgba, cssW, cssH, options.createScratchSurface);
 
     let arrowCount = 0;
@@ -889,13 +1042,19 @@ export function paintSpinTextureCanvas(
         ctx.lineJoin = 'round';
 
         for (const a of arrows) {
-            // Dual-contrast stroke (subtle halo + crisp foreground shaft) ensures readability across mz in [-1, +1]
-            const isDarkBg = a.mz < -0.15;
-            const halo = isDarkBg ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.72)';
+            // In `mz-burd` mode, match `Post_Processing` dual-halo quiver (white halo + dark charcoal ink);
+            // in `mumax3-hsl` mode, invert contrast over near-black mz < -0.15 core regions.
+            const isDarkBg = cmap === 'mumax3-hsl' && a.mz < -0.15;
+            const halo =
+                cmap === 'mz-burd'
+                    ? 'rgba(255,255,255,0.88)'
+                    : isDarkBg
+                      ? 'rgba(0,0,0,0.65)'
+                      : 'rgba(255,255,255,0.72)';
             const ink = isDarkBg ? '#f9fafb' : '#111827';
 
             ctx.strokeStyle = halo;
-            ctx.lineWidth = 2.4;
+            ctx.lineWidth = cmap === 'mz-burd' ? 2.55 : 2.4;
             ctx.beginPath();
             ctx.moveTo(a.tailXPx, a.tailYPx);
             ctx.lineTo(a.tipXPx, a.tipYPx);
@@ -914,6 +1073,11 @@ export function paintSpinTextureCanvas(
             ctx.lineTo(a.wing2XPx, a.wing2YPx);
             ctx.stroke();
         }
+    }
+
+    const spinDataset = (canvas as { dataset?: Record<string, string> }).dataset;
+    if (spinDataset) {
+        spinDataset.paintedColormap = cmap;
     }
 
     return {
@@ -986,6 +1150,11 @@ export function paintFresnelLtemCanvas(
         };
     }
     const blitMode = renderRgbaSurface(canvas, ctx, ltem, cssW, cssH, options.createScratchSurface);
+    const ltemDataset = (canvas as { dataset?: Record<string, string> }).dataset;
+    if (ltemDataset) {
+        ltemDataset.paintedFocus = options.defocusSign === -1 ? 'under' : 'over';
+        ltemDataset.paintedTilt = String(ltem.effectiveTiltDeg);
+    }
 
     return {
         painted: true,
