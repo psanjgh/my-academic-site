@@ -1575,23 +1575,39 @@ export function buildStructuredSiPreview(
     });
 }
 
-/** Flips the leading sign of a raw draft string cleanly for mobile `+/-` buttons. */
+const DRAFT_MINUS_CHAR_RE = /^[\-\u2212\u2013\u2010\u2011\u2012\ufe63\uff0d]/;
+const DRAFT_PLUS_CHAR_RE = /^[+\uff0b]/;
+const DRAFT_SIGN_PREFIX_RE = /^[+\uff0b\-\u2212\u2013\u2010\u2011\u2012\ufe63\uff0d]\s*/;
+
+/** Flips the leading sign of a raw draft string cleanly for mobile `+/-` buttons (`0` stays `'0'`). */
 export function flipDraftStringSign(draft: string): string {
     const trimmed = draft.trim();
-    if (trimmed.length === 0 || trimmed === '0' || trimmed === '+0') {
+    if (trimmed.length === 0) {
         return '-';
     }
-    if (trimmed === '-') {
+    if (
+        (DRAFT_MINUS_CHAR_RE.test(trimmed) || DRAFT_PLUS_CHAR_RE.test(trimmed)) &&
+        trimmed.replace(DRAFT_SIGN_PREFIX_RE, '').length === 0
+    ) {
         return '';
     }
-    if (trimmed === '-0') {
-        return '0';
+    const unsignedBody = trimmed.replace(DRAFT_SIGN_PREFIX_RE, '');
+    if (
+        /^(?:0+(?:\.0*)?|\.0+)(?:[eE][+\-\u2212\u2013]?\d+)?(?:\s|$|[a-zA-Z\u00b5\u03bc\u00c5\u212b\u00b0])/.test(
+            unsignedBody,
+        )
+    ) {
+        const asciiTrimmed = trimmed
+            .replace(/[\u2212\u2013\u2010\u2011\u2012\ufe63\uff0d]/g, '-')
+            .replace(/\uff0b/g, '+');
+        const numOnly = Number(asciiTrimmed);
+        return Number.isFinite(numOnly) && numOnly === 0 ? '0' : unsignedBody;
     }
-    if (trimmed.startsWith('-')) {
-        return trimmed.slice(1).trimStart();
+    if (DRAFT_MINUS_CHAR_RE.test(trimmed)) {
+        return unsignedBody;
     }
-    if (trimmed.startsWith('+')) {
-        return `-${trimmed.slice(1).trimStart()}`;
+    if (DRAFT_PLUS_CHAR_RE.test(trimmed)) {
+        return `-${unsignedBody}`;
     }
     return `-${trimmed}`;
 }
@@ -1773,10 +1789,19 @@ export function createNumericFieldController(
                 const currentSi = siState.value;
 
                 if (activeDraft !== null) {
-                    const nextDraft =
-                        activeDraft.trim() === '-' && currentSi === 0
-                            ? '0'
-                            : flipDraftStringSign(activeDraft);
+                    const parsedActive = parseFieldInput(
+                        activeDraft,
+                        options.fieldKey,
+                        displayUnit.value,
+                    );
+                    if (parsedActive.ok && parsedActive.siValue === 0) {
+                        // Pressing +/- on 0 keeps 0 as 0 (never turns 0 into a bare '-')
+                        siState.value = 0;
+                        errorState.value = null;
+                        draftState.value = focusedState.value ? '0' : null;
+                        return;
+                    }
+                    const nextDraft = flipDraftStringSign(activeDraft);
                     draftState.value =
                         nextDraft === '0' && !focusedState.value ? null : nextDraft;
                     const parsed = parseFieldInput(nextDraft, options.fieldKey, displayUnit.value);
@@ -1794,8 +1819,15 @@ export function createNumericFieldController(
                     return;
                 }
 
-                if (currentSi === null || currentSi === 0) {
-                    // Mobile decimal-keypad pre-sign entry: stage leading '-' ready for digits
+                if (currentSi === 0) {
+                    // Pressing +/- on 0 keeps 0 as 0 (never stages a bare '-' without a numeric value)
+                    siState.value = 0;
+                    errorState.value = null;
+                    return;
+                }
+
+                if (currentSi === null) {
+                    // Mobile decimal-keypad pre-sign entry on empty input: stage leading '-' ready for digits
                     // without spoofing `focusedState` when `<input>` is not actually focused.
                     draftState.value = '-';
                     const parsed = parseFieldInput('-', options.fieldKey, displayUnit.value);

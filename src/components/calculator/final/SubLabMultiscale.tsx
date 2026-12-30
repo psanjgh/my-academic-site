@@ -570,14 +570,16 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                                     />
                                 </div>
 
-                                {/* Continuum DMI target symmetry with each (i) popover strictly outside its button */}
+                                {/* Continuum DMI target symmetry with single shared right-hand (i) popover matching a_0 / d_nn */}
                                 <div
-                                    role="group"
-                                    aria-label="Continuum DMI target symmetry"
                                     data-dmi-target-info
-                                    class="inline-flex items-center gap-2 flex-wrap text-xs"
+                                    class="inline-flex items-center gap-1"
                                 >
-                                    <span class="inline-flex items-center gap-1">
+                                    <div
+                                        role="group"
+                                        aria-label="Continuum DMI target symmetry"
+                                        class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden bg-background text-xs"
+                                    >
                                         <button
                                             type="button"
                                             data-multiscale-dmi-target="D_ind"
@@ -586,21 +588,15 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                                                 setDmiTarget('D_ind');
                                                 setAppliedAtomTarget(null);
                                             }}
-                                            class={`cf-seg-btn h-7 px-2.5 rounded border text-xs cursor-pointer ${
+                                            class={`cf-seg-btn px-2 text-xs cursor-pointer ${
                                                 dmiTarget === 'D_ind'
-                                                    ? 'border-accent bg-accent text-background font-semibold'
-                                                    : 'border-border bg-background text-foreground hover:text-accent hover:border-accent'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
                                             }`}
                                         >
                                             <Bi en="Target " zh="写入 " />
                                             <MathSym symbol="D_ind" />
                                         </button>
-                                        <StandaloneInfoPopover
-                                            infoId="in_D_ind"
-                                            symbolForAria="Interfacial DMI D_ind"
-                                        />
-                                    </span>
-                                    <span class="inline-flex items-center gap-1">
                                         <button
                                             type="button"
                                             data-multiscale-dmi-target="D_bulk"
@@ -609,20 +605,20 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                                                 setDmiTarget('D_bulk');
                                                 setAppliedAtomTarget(null);
                                             }}
-                                            class={`cf-seg-btn h-7 px-2.5 rounded border text-xs cursor-pointer ${
+                                            class={`cf-seg-btn px-2 text-xs border-l border-border cursor-pointer ${
                                                 dmiTarget === 'D_bulk'
-                                                    ? 'border-accent bg-accent text-background font-semibold'
-                                                    : 'border-border bg-background text-foreground hover:text-accent hover:border-accent'
+                                                    ? 'bg-accent text-background font-semibold'
+                                                    : 'bg-background text-foreground hover:text-accent'
                                             }`}
                                         >
                                             <Bi en="Target " zh="写入 " />
                                             <MathSym symbol="D_bulk" />
                                         </button>
-                                        <StandaloneInfoPopover
-                                            infoId="in_D_bulk"
-                                            symbolForAria="Bulk DMI D_bulk"
-                                        />
-                                    </span>
+                                    </div>
+                                    <StandaloneInfoPopover
+                                        infoId="in_dmi_symmetry"
+                                        symbolForAria="Continuum DMI target symmetry D_ind versus D_bulk"
+                                    />
                                 </div>
                             </div>
                         </div>
@@ -679,68 +675,67 @@ export function SubLabMultiscale(props: SubLabMultiscaleProps): JSX.Element {
                     </div>
                 </div>
 
-                {/* Highlighted Active J_ij Convention Entry Guidance Banner */}
+                {/* Formula-First Active J_ij Convention Prompt (Verified Against multiscale.ts) */}
                 <div
                     data-jij-convention-hint={convention}
-                    class="rounded border border-border border-l-2 border-l-accent bg-surface px-3 py-2 text-xs leading-snug"
+                    class="rounded border border-border border-l-2 border-l-accent bg-surface px-3 py-1.5 text-xs leading-snug text-foreground"
                 >
                     {convention === 'half-sum' ? (
-                        <div class="text-foreground">
-                            <strong class="text-accent">
-                                <Bi
-                                    en="Active Coupling Input Rule ("
-                                    zh="当前交换常数输入规则（"
-                                />
-                                1/2 {'\u2211'} <MathSym symbol="J_ij" />
-                                <Bi
-                                    en=", Single-Counted Bond): "
-                                    zh=" 单计键，如 VAMPIRE / Spirit）："
-                                />
-                            </strong>
-                            <Bi
-                                en="Enter the full undirected pair coupling per bond (each bond contributes "
-                                zh="请输入每根无向最近邻键的完整交换能量系数（单根键能量为 "
-                            />
-                            {'\u2212'}
-                            <MathSym symbol="J_ij" />{' '}
+                        <div>
+                            <Bi en="Enter " zh="请按 " />
+                            <span class="lang-en" lang="en">
+                                <MathSym symbol="J_ij" /> under{' '}
+                            </span>
+                            <var class="cf-math-base">H</var> = {'\u2212\u00bd \u2211'}
+                            <sub>i{'\u2260'}j</sub> <MathSym symbol="J_ij" />{' '}
+                            <MathSym symbol="S_i" />
+                            {'\u00b7'}
+                            <MathSym symbol="S_j" /> {'\u2261 \u2212\u2211'}
+                            <sub>{'\u27e8'}ij{'\u27e9'}</sub> <MathSym symbol="J_ij" />{' '}
                             <MathSym symbol="S_i" />
                             {'\u00b7'}
                             <MathSym symbol="S_j" />
+                            <Bi en=" (|" zh="（|" />
+                            <MathSym symbol="S_i" />| = 1, <MathSym symbol="J_ij" /> &gt; 0
                             <Bi
-                                en=", positive = ferromagnetic). If your DFT fit reports ordered-pair couplings without the 1/2 prefactor, switch to "
-                                zh="，正值代表铁磁耦合）。若第一性原理拟合采用不含 1/2 的有向双计求和，请切换为“"
+                                en=" ferromagnetic, single-counted bond)."
+                                zh=" 为铁磁，单计键）填入 "
                             />
-                            {'\u2211'} <MathSym symbol="J_ij" />
-                            <Bi en=" (double sum)." zh=" (双计键)”。" />
+                            <span class="lang-zh" lang="zh-CN">
+                                <MathSym symbol="J_ij" />。
+                            </span>
                         </div>
                     ) : (
-                        <div class="text-foreground">
-                            <strong class="text-accent">
-                                <Bi
-                                    en="Active Coupling Input Rule ("
-                                    zh="当前交换常数输入规则（"
-                                />
-                                {'\u2211'} <MathSym symbol="J_ij" />
-                                <Bi
-                                    en=", Double-Counted Ordered Pairs): "
-                                    zh=" 双计键，如 UppASD / LKAG）："
-                                />
-                            </strong>
-                            <Bi
-                                en="Enter the directed ordered-pair parameter where both (i,j) and (j,i) are summed without 1/2 (each bond contributes "
-                                zh="请输入不含 1/2 因子的有向键对参数（对 (i,j) 与 (j,i) 分别求和，每根无向键总能量为 "
-                            />
-                            {'\u22122'}
-                            <MathSym symbol="J_ij" />{' '}
+                        <div>
+                            <Bi en="Enter " zh="请按 " />
+                            <span class="lang-en" lang="en">
+                                <MathSym symbol="J_ij" /> under{' '}
+                            </span>
+                            <var class="cf-math-base">H</var> = {'\u2212\u2211'}
+                            <sub>i{'\u2260'}j</sub> <MathSym symbol="J_ij" />{' '}
+                            <MathSym symbol="S_i" />
+                            {'\u00b7'}
+                            <MathSym symbol="S_j" /> {'\u2261 \u2212'}2{'\u2211'}
+                            <sub>{'\u27e8'}ij{'\u27e9'}</sub> <MathSym symbol="J_ij" />{' '}
                             <MathSym symbol="S_i" />
                             {'\u00b7'}
                             <MathSym symbol="S_j" />
+                            <Bi en=" (|" zh="（|" />
+                            <MathSym symbol="S_i" />| = 1,{' '}
+                            <span class="cf-math-var">
+                                <var class="cf-math-base">J</var>
+                                <sub class="cf-math-sub">ii</sub>
+                            </span>{' '}
+                            = 0, <MathSym symbol="J_ij" /> &gt; 0
                             <Bi
-                                en=", yielding 2× continuum stiffness relative to "
-                                zh="，映射出的连续交换刚度与 DMI 为 "
+                                en=" ferromagnetic, ordered-pair double sum without 1/2; 2× continuum "
+                                zh=" 为铁磁，无 1/2 有序对双计键，连续 "
                             />
-                            1/2 {'\u2211'} <MathSym symbol="J_ij" />
-                            <Bi en=")." zh=" 单计键约定的 2 倍）。" />
+                            <MathSym symbol="A_ex" />, <MathSym symbol="D" />
+                            <Bi en=")." zh=" 为单计键 2×）填入 " />
+                            <span class="lang-zh" lang="zh-CN">
+                                <MathSym symbol="J_ij" />。
+                            </span>
                         </div>
                     )}
                 </div>

@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use the Micromagnetic & MuMax3 Calculator or source code from this repository in academic research or teaching, please cite it using the metadata below."
+title: "Micromagnetic & MuMax3 Calculator (PeiYu Cai Academic Portfolio)"
+type: software
+authors:
+  - family-names: "Cai"
+    given-names: "PeiYu"
+    affiliation: "School of Physics and Astronomy, University of Edinburgh"
+    orcid: "https://orcid.org/0000-0002-3903-8941"
+version: "3.0.0"
+date-released: "2026-12-30"
+url: "https://peiyucai.com/calculator/"
+repository-code: "https://github.com/psanjgh/my-academic-site"
+license: MIT
+abstract: >-
+  Open-source, browser-local micromagnetic simulation and experimental magnetometry
+  calculator built on Astro 7 and Preact Signals. Evaluates SI characteristic scales,
+  33 single-source literature material presets with DOI provenance, MuMax3 7-smooth
+  cuFFT finite-difference mesh diagnostics, bidirectional SQUID/VSM magnetometry unit
+  conversion, atomistic-to-continuum stiffness bridging, finite-thickness axisymmetric
+  skyrmion variational equilibrium radii in a dedicated ES Web Worker, 2D topological
+  spin-texture and tilted Fresnel Lorentz TEM contrast maps, Kittel FMR, spin-orbit
+  and Zhang-Li spin-transfer torques, 19-code static .mx3 script audits, and local
+  OVF 1.0/2.0 format conversion. Source code is MIT-licensed; personal biographical
+  content and portrait media follow the repository LICENSE terms.
+keywords:
+  - "micromagnetics"
+  - "MuMax3"
+  - "spintronics"
+  - "skyrmions"
+  - "2D van der Waals magnets"
+  - "Lorentz TEM"
+  - "SQUID magnetometry"
+  - "condensed matter physics"

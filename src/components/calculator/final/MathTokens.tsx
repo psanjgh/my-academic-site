@@ -702,11 +702,18 @@ export function MathSym(props: {
                 </span>
             );
         case 'helicity_deg':
+        case 'helicityMode':
         case 'gamma_h':
             return (
                 <span class={cls}>
                     <var class="cf-math-base">{'\u03b3'}</var>
                     <sub class="cf-math-sub">h</sub>
+                </span>
+            );
+        case 'polarity':
+            return (
+                <span class={cls}>
+                    <var class="cf-math-base">p</var>
                 </span>
             );
         case 'R_tex':

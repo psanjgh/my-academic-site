@@ -900,7 +900,7 @@ export function CoreDesignView(props: CoreDesignViewProps): JSX.Element {
                             <FinalReadoutRow
                                 symbol="sigma_DW"
                                 infoId="sigma_DW"
-                                label={biCopy('Chiral Wall Energy', '计入 DMI 的手性畴壁能')}
+                                label={biCopy('Chiral Wall Energy', '手性畴壁能')}
                                 quantity={statics?.sigma_DW}
                                 siUnit="J/m^2"
                                 engUnit="mJ/m^2"

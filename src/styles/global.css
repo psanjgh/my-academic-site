@@ -182,6 +182,32 @@
    =========================================== */
 
 @layer components {
+    /* Accessibility: Skip-to-Content Link */
+    .skip-link {
+        position: fixed;
+        top: 0.75rem;
+        left: 0.75rem;
+        z-index: 100;
+        padding: 0.5rem 0.875rem;
+        border-radius: 0.25rem;
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--background);
+        font-size: 0.85rem;
+        font-weight: 700;
+        text-decoration: none;
+        transform: translateY(-200%);
+        transition: transform 0.15s ease;
+    }
+
+    .skip-link:focus,
+    .skip-link:focus-visible {
+        transform: translateY(0);
+        color: var(--background);
+        outline: 2px dashed var(--foreground);
+        outline-offset: 2px;
+    }
+
     /* Typography Helpers */
     .title-md {
         font-size: 1.1rem;
@@ -432,7 +458,7 @@
     }
 
     @media (min-width: 1024px) {
-        .navbar {
+        .site-header {
             position: sticky;
             top: 0;
             z-index: 10;
@@ -610,6 +636,21 @@
         font-size: 1rem;
         line-height: 1.7;
         color: var(--foreground);
+        min-width: 0;
+        overflow-wrap: break-word;
+    }
+
+    .prose .katex-display {
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 0.25rem 0;
+    }
+
+    .prose table {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
     }
 
     .prose h1 {
@@ -753,6 +794,10 @@
             padding: 1rem 1.5rem;
         }
 
+        .footer {
+            padding: 1.25rem 1.5rem;
+        }
+
         .main-content {
             width: 100%;
             flex: none;
@@ -782,6 +827,10 @@
             padding: 0.75rem 1rem;
         }
 
+        .footer {
+            padding: 1rem;
+        }
+
         .nav-links {
             gap: 1rem;
         }
@@ -798,6 +847,88 @@
         .nav-tool-pill {
             font-size: 0.8rem;
             padding: 0.2rem 0.55rem;
+        }
+    }
+
+    /* Academic Print Readability (CV & Publication Detail Pages) */
+    @media print {
+        *,
+        *::before,
+        *::after {
+            transition: none !important;
+            animation: none !important;
+        }
+
+        :root,
+        [data-theme="light"],
+        [data-theme="dark"] {
+            color-scheme: light;
+            --background: #ffffff;
+            --foreground: #111827;
+            --accent: #1d4ed8;
+            --text-muted: #4b5563;
+            --border: #d1d5db;
+            --surface: #f9fafb;
+        }
+
+        body {
+            background: #ffffff !important;
+            color: #111827 !important;
+        }
+
+        .skip-link,
+        .site-header,
+        .navbar,
+        .back-link,
+        #lang-toggle,
+        #theme-toggle {
+            display: none !important;
+        }
+
+        [data-calculator-shell="true"] {
+            display: block !important;
+            max-width: none !important;
+            min-height: 0 !important;
+        }
+
+        .sidebar {
+            width: 100%;
+            height: auto;
+            position: static;
+            padding: 0 0 0.875rem;
+            margin-bottom: 0.875rem;
+            border-bottom: 1px solid var(--border);
+            flex-direction: row;
+            align-items: center;
+            background: transparent;
+        }
+
+        .sidebar-avatar {
+            width: 72px;
+            height: 72px;
+        }
+
+        .main-content {
+            display: block;
+            width: 100%;
+            background: transparent;
+        }
+
+        .main-body {
+            padding: 0.5rem 0;
+        }
+
+        .footer {
+            padding: 0.75rem 0 0;
+            border-top: 1px solid var(--border);
+        }
+
+        .timeline-item,
+        .card,
+        h1,
+        h2,
+        h3 {
+            break-inside: avoid;
         }
     }
 }

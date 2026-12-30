@@ -54,6 +54,28 @@ export interface FinalToolbarHeaderProps {
 
 const COMPACT_APPLIED_PREVIEW_COUNT = 3;
 
+export function buildShareablePermalinkUrl(
+    store: Pick<CalculatorStore, 'syncPermalinkToHistory' | 'encodePermalink'>,
+    loc?: {
+        readonly origin: string;
+        readonly pathname: string;
+        readonly search: string;
+        readonly hash: string;
+    } | null,
+): string {
+    const syncedPathAndQuery = store.syncPermalinkToHistory();
+    if (loc) {
+        if (syncedPathAndQuery !== null) {
+            return `${loc.origin}${syncedPathAndQuery}`;
+        }
+        const rawQuery = store.encodePermalink(loc.search);
+        const searchPart = rawQuery.length > 0 ? `?${rawQuery}` : '';
+        return `${loc.origin}${loc.pathname}${searchPart}${loc.hash || ''}`;
+    }
+    const fallbackQuery = store.encodePermalink();
+    return fallbackQuery.length > 0 ? `?${fallbackQuery}` : '';
+}
+
 export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element {
     const {
         store,
@@ -86,11 +108,10 @@ export function FinalToolbarHeader(props: FinalToolbarHeaderProps): JSX.Element 
     }, [mx3ImportState]);
 
     const handleCopyLink = async (): Promise<void> => {
-        const syncedQuery = store.syncPermalinkToHistory();
-        const urlStr =
-            typeof window !== 'undefined'
-                ? `${window.location.origin}${window.location.pathname}${syncedQuery ?? store.encodePermalink(window.location.search)}`
-                : store.encodePermalink();
+        const urlStr = buildShareablePermalinkUrl(
+            store,
+            typeof window !== 'undefined' ? window.location : null,
+        );
         const ok = await copyToClipboardSafe(urlStr);
         if (ok) {
             setLinkCopied(true);

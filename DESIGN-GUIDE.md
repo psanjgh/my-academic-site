@@ -46,6 +46,7 @@ All styles are defined in `src/styles/global.css`. No inline `<style>` allowed i
 ### Layout Section Classes
 | Class | Description |
 |-------|-------------|
+| `skip-link` | Off-screen keyboard skip-to-content link revealed on focus |
 | `sidebar` | 280px sticky profile sidebar |
 | `sidebar-avatar` | 160px circular avatar (112px tablet, 80px mobile) |
 | `sidebar-name` | Name heading (`<p>`) |
@@ -54,6 +55,7 @@ All styles are defined in `src/styles/global.css`. No inline `<style>` allowed i
 | `navbar` | Top navigation bar |
 | `nav-links` | Nav link list |
 | `nav-link` | Nav link with active indicator |
+| `nav-tool-item` / `nav-tool-pill` | Left-divider container and 1px accent-bordered pill for the `/calculator/` navbar tool link |
 | `main-content` | Right content area wrapper |
 | `main-body` | Content padding container (`<main>`) |
 | `footer` | Site footer |
@@ -145,6 +147,12 @@ All styles are defined in `src/styles/global.css`. No inline `<style>` allowed i
 - stroke-width: 1.5px.
 - Sizes: 24px (standard).
 
+### Route-Scoped Calculator Conventions (`/calculator/`)
+- **Strict CSS Isolation:** Calculator-specific styles live in `src/components/calculator/final/calc-final.css` and are scoped strictly under `.cf-root` (and `.cf-page-shell` / `.cf-reference-notes` for locale toggling and static reference cards) so `0 KB` of calculator CSS loads on non-calculator pages.
+- **3-Tier Flat Surface Hierarchy:** Preserves the zero-shadow 1px-border aesthetic via `--cf-card-bg` (elevated inputs/cards) and `--cf-well-bg` (recessed headers/decks) paired with `var(--background)` across both light and dark themes at WCAG AA/AAA contrast.
+- **Scientific & Numeric Typography:** Live numeric inputs, KPI readouts, and A/B deltas enforce `tabular-nums lining-nums` (`.cf-input`, `.cf-kpi-value`, `.cf-tabular`, `.cf-delta`); mathematical symbols use 1.05x screen-hinted serif italic `<var>` tokens (`.cf-math-var`); `.mx3` scripts use `JetBrains Mono` inside zero-horizontal-scroll soft-wrapped logical-line grids (`.cf-mx3-softwrap-shell`).
+- **Optional Wide Shell:** `[data-calculator-shell="true"]` defaults to `max-w-6xl` and expands cleanly when Wide Layout is toggled on `/calculator/`, restoring `max-w-6xl` on `astro:before-swap` for zero-jump View Transitions.
+
 ---
 
 ## Accessibility
@@ -168,16 +176,20 @@ All styles are defined in `src/styles/global.css`. No inline `<style>` allowed i
 ## Directory Overview
 
 ```
-public/          Static root files, Cloudflare _headers, _redirects & .assetsignore
+public/              Static root files (favicon, ogImage, robots.txt, llms.txt, CITATION.cff, _headers, _redirects, .assetsignore)
+CITATION.cff         Citation File Format metadata for academic software citation
 src/
-├── assets/      Central SVG icon registry (icons.ts) & astro:assets images
-├── components/  Layout sections (layout/) & reusable UI primitives (ui/)
-├── config/      Site, theme, navigation, page, and social configuration (barrel-exported)
-├── content/     Markdown singletons (bio.md, cv.md) & content collections
-├── i18n/        Bilingual UI label dictionary
-├── layouts/     BaseLayout, BaseListing, and BaseDetail page shells
-├── pages/       Astro file-based routes
-├── styles/      Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
-├── types/       TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
-└── utils/       Content adapters, 404 response, theme resolution, and base-URL utilities
+├── assets/          Central SVG icon registry (icons.ts) & astro:assets images
+├── components/
+│   ├── calculator/  Route-scoped Preact calculator views & .cf-root stylesheet (final/calc-final.css)
+│   ├── layout/      Layout sections (LeftSidebar, Navbar, RightMain, Footer)
+│   └── ui/          Reusable static UI primitives
+├── config/          Site, theme, navigation, page, and social configuration (barrel-exported)
+├── content/         Markdown singletons (bio.md, cv.md) & content collections
+├── i18n/            Bilingual UI label dictionary
+├── layouts/         BaseLayout, BaseListing, and BaseDetail page shells
+├── pages/           Astro file-based routes (including calculator.astro)
+├── styles/          Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
+├── types/           TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
+└── utils/           Pure-TS micromag physics (micromag/), headless calculator store/worker (calculator/), Schema.org builders (schema.ts), adapters, theme, and URL utilities
 ```

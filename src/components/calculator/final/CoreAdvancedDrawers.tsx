@@ -43,8 +43,8 @@ import { finalAsyncViews } from './asyncViewLoader.ts';
 export interface CoreAdvancedDrawersProps {
     readonly side: 'left' | 'right';
     readonly store: CalculatorStore;
-    readonly effectiveDmiChannel: 'interfacial' | 'bulk';
-    readonly onSelectDmiChannel: (channel: 'interfacial' | 'bulk') => void;
+    readonly effectiveDmiChannel?: 'interfacial' | 'bulk';
+    readonly onSelectDmiChannel?: (channel: 'interfacial' | 'bulk') => void;
     readonly showDelta: boolean;
     readonly onSelectTab: (tab: FinalTabId, subTab?: AnyLabSubTabId) => void;
     readonly onOpenConverter?: (target: ParamConverterFocusTarget) => void;
@@ -55,8 +55,6 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
     const {
         side,
         store,
-        effectiveDmiChannel,
-        onSelectDmiChannel,
         showDelta,
         onSelectTab,
         forceOpenPhysicsSeq = 0,
@@ -280,53 +278,6 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                                 <StandaloneInfoPopover
                                     infoId="in_dmi_convention"
                                     symbolForAria="DMI sign convention"
-                                />
-                            </div>
-                        </div>
-
-                        {/* Mutually Exclusive Active DMI Symmetry Switch (Interfacial vs Bulk, auto-zeroes inactive channel) */}
-                        <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs bg-background">
-                            <span class="cf-label text-text-muted">
-                                <Bi en="Active DMI Symmetry (Exclusive):" zh="有效 DMI 对称性 (互斥单通道):" />
-                            </span>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                <div class="inline-flex items-stretch h-7 border border-border rounded overflow-hidden">
-                                    <button
-                                        type="button"
-                                        data-dmi-channel="interfacial"
-                                        aria-pressed={
-                                            effectiveDmiChannel === 'interfacial' ? 'true' : 'false'
-                                        }
-                                        onClick={() => onSelectDmiChannel('interfacial')}
-                                        class={`cf-seg-btn px-2.5 text-xs cursor-pointer ${
-                                            effectiveDmiChannel === 'interfacial'
-                                                ? 'bg-accent text-background'
-                                                : 'bg-background text-foreground'
-                                        }`}
-                                    >
-                                        <Bi en="Interfacial (" zh="界面 Néel (" />
-                                        <MathSym symbol="D_ind" />)
-                                    </button>
-                                    <button
-                                        type="button"
-                                        data-dmi-channel="bulk"
-                                        aria-pressed={
-                                            effectiveDmiChannel === 'bulk' ? 'true' : 'false'
-                                        }
-                                        onClick={() => onSelectDmiChannel('bulk')}
-                                        class={`cf-seg-btn px-2.5 text-xs border-l border-border cursor-pointer ${
-                                            effectiveDmiChannel === 'bulk'
-                                                ? 'bg-accent text-background'
-                                                : 'bg-background text-foreground'
-                                        }`}
-                                    >
-                                        <Bi en="Bulk (" zh="体相 Bloch (" />
-                                        <MathSym symbol="D_bulk" />)
-                                    </button>
-                                </div>
-                                <StandaloneInfoPopover
-                                    infoId="in_dmi_symmetry"
-                                    symbolForAria="Active DMI symmetry"
                                 />
                             </div>
                         </div>
@@ -818,7 +769,7 @@ export function CoreAdvancedDrawers(props: CoreAdvancedDrawersProps): JSX.Elemen
                     <FinalReadoutRow
                         symbol="sigma_DW"
                         infoId="sigma_DW"
-                        label={biCopy('Chiral Wall Energy', '计入 DMI 的手性畴壁能')}
+                        label={biCopy('Chiral Wall Energy', '手性畴壁能')}
                         quantity={statics?.sigma_DW}
                         siUnit="J/m^2"
                         engUnit="mJ/m^2"

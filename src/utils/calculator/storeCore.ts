@@ -1556,10 +1556,10 @@ export function createCalculatorStoreCore(
                     fields.PBC_x.setSiValue(0);
                     fields.PBC_y.setSiValue(0);
                     fields.PBC_z.setSiValue(0);
-                    demagOverrideModeSig.value = 'thin-film';
-                    autoEngageDemagOnPbcEdit = true;
-                    demagMode.value = 'thin-film';
                 }
+                demagOverrideModeSig.value = 'auto';
+                autoEngageDemagOnPbcEdit = false;
+                syncAutoDemagFromMeshAndPbc();
                 gammaMode.value = 'mumax3';
                 enableStaticBext.value = false;
                 activeDmiSymmetrySig.value = 'interfacial';
@@ -1740,6 +1740,8 @@ export function createCalculatorStoreCore(
                         if (isPositiveFinite(boxLx)) fields.Lx.setSiValue(boxLx);
                         if (isPositiveFinite(boxLy)) fields.Ly.setSiValue(boxLy);
                     }
+                    syncAutoDemagFromMeshAndPbc();
+                } else {
                     syncAutoDemagFromMeshAndPbc();
                 }
 
@@ -2652,7 +2654,9 @@ export function createCalculatorStoreCore(
                 presetId: singleSourcePresetIdSig.value,
                 unitSystem: unitSystemSig.value,
                 dmiConvention: dmiConvSig.value,
-                demagMode: demagMode.value,
+                ...(demagOverrideModeSig.value !== 'auto'
+                    ? { demagMode: demagMode.value }
+                    : {}),
                 gammaMode: gammaMode.value,
                 skyrmionPolarity: skyrmionPolarity.value,
                 skyrmionHelicityMode: skyrmionHelicityMode.value,
@@ -2796,6 +2800,8 @@ export function createCalculatorStoreCore(
                         }
                     }
                     if (p.demagMode === undefined) {
+                        demagOverrideModeSig.value = 'auto';
+                        autoEngageDemagOnPbcEdit = false;
                         syncAutoDemagFromMeshAndPbc();
                     }
                     syncActiveDmiSymmetryFromValues();

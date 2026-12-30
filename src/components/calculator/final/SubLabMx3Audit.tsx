@@ -6,7 +6,7 @@
  */
 
 import type { JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import { downloadBlobSafe } from '../../../utils/calculator/exporters.ts';
 import {
@@ -35,8 +35,10 @@ import {
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
     FinalPill,
+    SoftWrapLogicalCodeView,
     StandaloneInfoPopover,
     ZeroAssumptionGateBanner,
+    splitLogicalCodeLines,
 } from './FinalPrimitives.tsx';
 import { RichBiProse } from './MathTokens.tsx';
 import {
@@ -100,19 +102,28 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
     const [auditReport, setAuditReport] = useState<Mx3DiagnosticsReport | null>(
         () => importedMx3State?.report ?? null,
     );
+    const [auditedScript, setAuditedScript] = useState<string>(() =>
+        importedMx3State?.report ? importedMx3State.script : '',
+    );
     const [auditBusy, setAuditBusy] = useState(false);
     const [repairNotice, setRepairNotice] = useState<BilingualCopy | null>(null);
     const [syncedCountNotice, setSyncedCountNotice] = useState<number | null>(null);
-    const [softWrapLines, setSoftWrapLines] = useState(false);
-    const gutterRef = useRef<HTMLDivElement | null>(null);
-    const physicalLines = mx3Script.length > 0 ? mx3Script.split(/\r?\n/) : [''];
+    const [isEditingSource, setIsEditingSource] = useState(false);
+    const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const sourceReqSeqRef = useRef(0);
+    const physicalLineCount = useMemo(
+        () => splitLogicalCodeLines(mx3Script).length,
+        [mx3Script],
+    );
 
     useEffect(() => {
         if (importedMx3State && importedMx3State.script.trim().length > 0) {
+            sourceReqSeqRef.current += 1;
             setSourceMode('imported');
             setMx3Script(importedMx3State.script);
             if (importedMx3State.report) {
                 setAuditReport(importedMx3State.report);
+                setAuditedScript(importedMx3State.script);
             }
         }
     }, [importedMx3State]);
@@ -160,6 +171,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
     useEffect(() => {
         if (sourceMode !== 'live') return;
         let cancelled = false;
+        const reqId = ++sourceReqSeqRef.current;
         setAuditDemag(storeDemag);
         if (!mx3Ready) {
             setMx3Script('');
@@ -170,23 +182,25 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
         void store
             .exportMx3ScriptAsync()
             .then(async (exp) => {
-                if (cancelled) return;
+                if (cancelled || sourceReqSeqRef.current !== reqId) return;
                 if (!exp || !exp.valid) {
                     setMx3Script('');
                     setAuditReport(null);
+                    setAuditedScript('');
                     return;
                 }
                 setMx3Script(exp.script);
                 const rep = await analyzeMx3ScriptAsync(exp.script, {
                     demagMode: storeDemag,
                 });
-                if (!cancelled) {
+                if (!cancelled && sourceReqSeqRef.current === reqId) {
                     setAuditReport(rep);
+                    setAuditedScript(exp.script);
                 }
             })
             .catch(() => {})
             .finally(() => {
-                if (!cancelled) {
+                if (!cancelled && sourceReqSeqRef.current === reqId) {
                     setAuditBusy(false);
                 }
             });
@@ -237,41 +251,59 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
         storeDemag,
     ]);
 
-    const handleAnalyzeMx3 = async (scriptOverride?: string): Promise<void> => {
+    const handleAnalyzeMx3 = async (
+        scriptOverride?: string,
+        expectedReqId?: number,
+    ): Promise<void> => {
         const target = scriptOverride ?? mx3Script;
         if (!target.trim()) return;
+        const reqId = expectedReqId ?? ++sourceReqSeqRef.current;
         setAuditBusy(true);
         setRepairNotice(null);
         setSyncedCountNotice(null);
         try {
             const rep = await analyzeMx3ScriptAsync(target, { demagMode: auditDemag });
+            if (sourceReqSeqRef.current !== reqId) return;
             setAuditReport(rep);
+            setAuditedScript(target);
+            setIsEditingSource(false);
         } finally {
-            setAuditBusy(false);
+            if (sourceReqSeqRef.current === reqId) {
+                setAuditBusy(false);
+            }
         }
     };
 
     const handleLoadLiveMx3 = async (): Promise<void> => {
+        const reqId = ++sourceReqSeqRef.current;
         setSourceMode('live');
         setRepairNotice(null);
         setSyncedCountNotice(null);
         const exp = await store.exportMx3ScriptAsync();
+        if (sourceReqSeqRef.current !== reqId) return;
         if (exp && exp.valid) {
             setMx3Script(exp.script);
-            await handleAnalyzeMx3(exp.script);
+            await handleAnalyzeMx3(exp.script, reqId);
         }
     };
 
     const handleLoadFaultyDemo = (): void => {
+        const reqId = ++sourceReqSeqRef.current;
         setSourceMode('demo');
+        setIsEditingSource(false);
         setMx3Script(SAMPLE_MX3_WITH_ISSUES);
-        void handleAnalyzeMx3(SAMPLE_MX3_WITH_ISSUES);
+        void handleAnalyzeMx3(SAMPLE_MX3_WITH_ISSUES, reqId);
     };
 
     const handleRepairMx3InPlace = async (): Promise<void> => {
         if (!auditReport) return;
-        const repaired = applyGuidedMeshRepairToScript(mx3Script, auditReport);
+        const freshReport =
+            auditedScript === mx3Script
+                ? auditReport
+                : await analyzeMx3ScriptAsync(mx3Script, { demagMode: auditDemag });
+        const repaired = applyGuidedMeshRepairToScript(mx3Script, freshReport);
         if (repaired.repaired) {
+            const reqId = ++sourceReqSeqRef.current;
             if (sourceMode === 'live') {
                 setSourceMode('manual');
             }
@@ -298,7 +330,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                     `已原地修复 SetGridsize (${gLocZh}) 与 SetCellsize (${cLocZh})。`,
                 ),
             );
-            await handleAnalyzeMx3(repaired.script);
+            await handleAnalyzeMx3(repaired.script, reqId);
         }
     };
 
@@ -311,6 +343,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
     );
 
     const extractedGrid = auditReport?.parseResult.extracted.grid ?? null;
+    const isAuditStale = auditReport !== null && auditedScript !== mx3Script;
     const rawAuditedOvfSizes = extractedGrid
         ? estimateSingleFrameOvfSizes(extractedGrid.Nx, extractedGrid.Ny, extractedGrid.Nz)
         : null;
@@ -347,10 +380,12 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                         onChange={(e) => {
                             const fObj = (e.currentTarget as HTMLInputElement).files?.[0];
                             if (fObj) {
+                                const reqId = ++sourceReqSeqRef.current;
                                 void fObj.text().then((txt) => {
+                                    if (sourceReqSeqRef.current !== reqId) return;
                                     setSourceMode('imported');
                                     setMx3Script(txt);
-                                    void handleAnalyzeMx3(txt);
+                                    void handleAnalyzeMx3(txt, reqId);
                                 });
                             }
                             (e.currentTarget as HTMLInputElement).value = '';
@@ -430,7 +465,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                 ) : null}
 
                 <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                    <div class="xl:col-span-6 space-y-2.5 min-w-0">
+                    <div class="xl:col-span-6 cf-mx3-audit-left-col min-w-0">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
                             {isAdvanced ? (
                                 <div class="flex items-center gap-1">
@@ -484,20 +519,28 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                 <button
                                     type="button"
                                     data-action="toggle-mx3-soft-wrap"
-                                    aria-pressed={softWrapLines ? 'true' : 'false'}
-                                    onClick={() => setSoftWrapLines(!softWrapLines)}
-                                    class={softWrapLines ? BTN_SMALL_PRIMARY : BTN_SMALL}
+                                    aria-pressed={isEditingSource ? 'true' : 'false'}
+                                    onClick={() => {
+                                        const nextEdit = !isEditingSource;
+                                        setIsEditingSource(nextEdit);
+                                        if (nextEdit && typeof window !== 'undefined') {
+                                            window.requestAnimationFrame(() => {
+                                                editorTextareaRef.current?.focus();
+                                            });
+                                        }
+                                    }}
+                                    class={isEditingSource ? BTN_SMALL_PRIMARY : BTN_SMALL}
                                 >
                                     <Bi
                                         en={
-                                            softWrapLines
-                                                ? 'Soft Wrap: On (Inspect)'
-                                                : 'Soft Wrap: Off (Edit)'
+                                            isEditingSource
+                                                ? 'Numbered View'
+                                                : 'Edit Script'
                                         }
                                         zh={
-                                            softWrapLines
-                                                ? '自动换行: 开 (检视)'
-                                                : '自动换行: 关 (编辑)'
+                                            isEditingSource
+                                                ? '带行号检视'
+                                                : '编辑脚本'
                                         }
                                     />
                                 </button>
@@ -518,86 +561,79 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                             </div>
                         </div>
 
-                        {!softWrapLines ? (
+                        {!isEditingSource ? (
                             <div
-                                data-mx3-editor-mode="nowrap-numbered"
-                                class="cf-mx3-editor-shell h-[310px]"
+                                data-mx3-editor-mode="softwrap-numbered"
+                                class="cf-mx3-audit-editor-slot min-w-0 max-w-full"
                             >
-                                <div
-                                    ref={gutterRef}
-                                    data-mx3-line-gutter
-                                    aria-hidden="true"
-                                    class="cf-mx3-gutter h-full"
-                                >
-                                    {physicalLines.map((_, idx) => (
-                                        <div key={idx}>{idx + 1}</div>
-                                    ))}
-                                    <div class="h-5" aria-hidden="true" />
-                                </div>
-                                <textarea
-                                    rows={13}
-                                    wrap="off"
-                                    value={mx3Script}
+                                <SoftWrapLogicalCodeView
+                                    code={mx3Script}
                                     placeholder={editorPlaceholder}
-                                    onScroll={(e) => {
-                                        if (gutterRef.current) {
-                                            gutterRef.current.scrollTop = (
-                                                e.currentTarget as HTMLTextAreaElement
-                                            ).scrollTop;
-                                        }
-                                    }}
-                                    onInput={(e) => {
-                                        setSourceMode('manual');
-                                        setMx3Script((e.currentTarget as HTMLTextAreaElement).value);
-                                    }}
-                                    spellcheck={false}
-                                    aria-label="MuMax3 script source editor"
-                                    class="cf-code cf-mx3-nowrap-textarea h-full text-foreground focus:outline-none"
+                                    maxHeightClass="max-h-[300px]"
+                                    stretchDesktop
+                                    headerNote={
+                                        <Bi
+                                            en={`${physicalLineCount} logical \\n lines · soft-wrapped (continuations indented, no line number)`}
+                                            zh={`共 ${physicalLineCount} 个真实 \\n 物理行 · 自动折行（续行悬挂缩进且不标行号）`}
+                                        />
+                                    }
+                                    headerAction={
+                                        <button
+                                            type="button"
+                                            data-action="mx3-open-edit"
+                                            onClick={() => {
+                                                setIsEditingSource(true);
+                                                if (typeof window !== 'undefined') {
+                                                    window.requestAnimationFrame(() => {
+                                                        editorTextareaRef.current?.focus();
+                                                    });
+                                                }
+                                            }}
+                                            class="text-accent underline cursor-pointer"
+                                        >
+                                            <Bi en="Edit Script →" zh="编辑脚本源码 →" />
+                                        </button>
+                                    }
                                 />
                             </div>
                         ) : (
                             <div
-                                data-mx3-editor-mode="softwrap-numbered"
-                                class="border border-border rounded bg-background overflow-hidden min-w-0 max-w-full"
+                                data-mx3-editor-mode="softwrap-edit"
+                                class="cf-mx3-softwrap-shell cf-mx3-stretch-xl min-w-0 max-w-full"
                             >
-                                <div class="px-2.5 py-1 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-muted">
+                                <div class="px-2.5 py-1 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-muted shrink-0">
                                     <span>
                                         <Bi
-                                            en={`Soft-wrap line inspector (${physicalLines.length} real \\n lines; wrapped continuations carry no line number)`}
-                                            zh={`自动换行分行检视（共 ${physicalLines.length} 个真实 \\n 物理行；折行续行不标行号）`}
+                                            en={`Editing .mx3 source (${physicalLineCount} logical \\n lines · soft-wrapped)`}
+                                            zh={`正在编辑 .mx3 源码（共 ${physicalLineCount} 个真实 \\n 物理行 · 自动换行）`}
                                         />
                                     </span>
                                     <button
                                         type="button"
-                                        data-action="mx3-return-edit"
-                                        onClick={() => setSoftWrapLines(false)}
+                                        data-action="mx3-return-numbered"
+                                        onClick={() => setIsEditingSource(false)}
                                         class="text-accent underline cursor-pointer"
                                     >
-                                        <Bi en="Edit Source →" zh="返回源码编辑 →" />
+                                        <Bi en="Numbered View →" zh="返回带行号检视 →" />
                                     </button>
                                 </div>
-                                <div
-                                    data-mx3-wrapped-lines
-                                    class="max-h-[280px] overflow-y-auto divide-y divide-border/40"
-                                >
-                                    {physicalLines.map((lineText, idx) => (
-                                        <div
-                                            key={idx}
-                                            data-mx3-physical-line={idx + 1}
-                                            class="grid grid-cols-[2.75rem_minmax(0,1fr)] items-stretch"
-                                        >
-                                            <span
-                                                aria-hidden="true"
-                                                class="cf-code select-none bg-surface border-r border-border px-1.5 py-0.5 text-right text-text-muted text-[12.5px] leading-[1.55]"
-                                            >
-                                                {idx + 1}
-                                            </span>
-                                            <code class="cf-code block px-2.5 py-0.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-foreground text-[12.5px] leading-[1.55] min-w-0">
-                                                {lineText.length > 0 ? lineText : ' '}
-                                            </code>
-                                        </div>
-                                    ))}
-                                </div>
+                                <textarea
+                                    ref={editorTextareaRef}
+                                    rows={13}
+                                    wrap="soft"
+                                    value={mx3Script}
+                                    placeholder={editorPlaceholder}
+                                    onInput={(e) => {
+                                        sourceReqSeqRef.current += 1;
+                                        setSourceMode('manual');
+                                        setMx3Script(
+                                            (e.currentTarget as HTMLTextAreaElement).value,
+                                        );
+                                    }}
+                                    spellcheck={false}
+                                    aria-label="MuMax3 script source editor"
+                                    class="cf-code cf-mx3-softwrap-textarea h-[280px] text-foreground focus:outline-none"
+                                />
                             </div>
                         )}
 
@@ -649,6 +685,14 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                                 zh={`提示: ${auditReport.counts.info}`}
                                             />
                                         </FinalPill>
+                                        {isAuditStale ? (
+                                            <FinalPill tone="warn">
+                                                <Bi
+                                                    en="Script Modified · Click Analyze .mx3"
+                                                    zh="脚本已修改 · 请点击执行物理审计"
+                                                />
+                                            </FinalPill>
+                                        ) : null}
                                     </div>
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         {syncedCountNotice !== null ? (
@@ -662,6 +706,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                         {sourceMode !== 'live' ? (
                                             <button
                                                 type="button"
+                                                disabled={isAuditStale}
                                                 onClick={() => {
                                                     const applied = applyExtractedMx3ToStore(
                                                         store,
@@ -721,6 +766,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                             <div class="flex items-center gap-1.5 flex-wrap">
                                                 <button
                                                     type="button"
+                                                    disabled={isAuditStale}
                                                     onClick={() => {
                                                         void handleRepairMx3InPlace();
                                                     }}
@@ -733,6 +779,7 @@ export function SubLabMx3Audit(props: SubLabMx3AuditProps): JSX.Element {
                                                 </button>
                                                 <button
                                                     type="button"
+                                                    disabled={isAuditStale}
                                                     onClick={() => {
                                                         const sug =
                                                             auditReport.guidedMeshAdvisor

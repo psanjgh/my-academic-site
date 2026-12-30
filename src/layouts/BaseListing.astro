@@ -12,12 +12,13 @@ interface Props {
     title: string;
     subtitle?: string;
     description?: string;
+    descriptionZh?: string;
     titleZh?: string;
     subtitleZh?: string;
     entries?: AnyContentEntry[];
 }
 
-const { collection, title, subtitle, description, titleZh, subtitleZh, entries: manualEntries } = Astro.props;
+const { collection, title, subtitle, description, descriptionZh, titleZh, subtitleZh, entries: manualEntries } = Astro.props;
 
 const entries: AnyContentEntry[] =
     manualEntries ||
@@ -33,7 +34,7 @@ const sortedEntries = [...entries].sort((a, b) => {
 });
 ---
 
-<BaseLayout title={title} description={description}>
+<BaseLayout title={title} titleZh={titleZh} description={description} descriptionZh={descriptionZh}>
     {(title || subtitle) && (
         <header class="page-header">
             {title && <h1 class="page-title"><span class="lang-en" lang="en">{title}</span><span class="lang-zh" lang="zh-CN">{titleZh || title}</span></h1>}

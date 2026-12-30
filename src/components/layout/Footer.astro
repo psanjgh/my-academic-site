@@ -7,10 +7,13 @@ const showToggle = THEME_CONFIG.lightAndDark;
 ---
 
 <footer class="footer">
-    <div class="flex items-center gap-8">
-        <span class="body-xs">&copy; {currentYear} {SITE.author}.</span>
+    <div class="flex items-center gap-4">
+        <span class="body-xs">
+            <span class="lang-en" lang="en">&copy; {currentYear} {SITE.author}.</span>
+            <span class="lang-zh" lang="zh-CN">&copy; {currentYear} {SITE.authorZh || SITE.author}.</span>
+        </span>
     </div>
-    <div class="flex items-center gap-8">
+    <div class="flex items-center gap-3 sm:gap-5">
         <span class="body-xs hidden sm:inline-block"
             >Built with <a
                 href="https://github.com/rubzip/academic-portfolio-astro/"
@@ -20,9 +23,13 @@ const showToggle = THEME_CONFIG.lightAndDark;
             ></span
         >
         <button
+            type="button"
             id="lang-toggle"
+            title="Switch to Chinese / 切换为中文"
+            data-title-en="Switch to Chinese / 切换为中文"
+            data-title-zh="切换为英文 / Switch to English"
             aria-label="语言 / Language"
-            class="btn-icon"
+            class="btn-icon cursor-pointer"
         >
             <span class="lang-en text-[0.7rem] font-bold w-5 text-center" lang="zh-CN">中</span>
             <span class="lang-zh text-[0.7rem] font-bold w-5 text-center" lang="en">EN</span>
@@ -30,9 +37,15 @@ const showToggle = THEME_CONFIG.lightAndDark;
         {
             showToggle && (
                 <button
+                    type="button"
                     id="theme-toggle"
+                    title="Toggle Dark Mode"
+                    data-title-en="Toggle Dark Mode"
+                    data-title-zh="切换深色 / 浅色主题"
+                    data-aria-en="Toggle Dark Mode"
+                    data-aria-zh="切换深色或浅色主题"
                     aria-label="Toggle Dark Mode"
-                    class="btn-icon"
+                    class="btn-icon cursor-pointer"
                 >
                     <Icon name="Sun" size={16} class="hidden dark:block" />
                     <Icon name="Moon" size={16} class="block dark:hidden" />

@@ -7,7 +7,10 @@ import { Bi, biCopy } from '../../../utils/calculator/bi.ts';
 import type { SvgPlotDocument } from '../../../utils/calculator/chartsSvg.ts';
 import { analyzeMx3ScriptAsync } from '../../../utils/calculator/lazyEngines.ts';
 import { localeSignal, mountBrowserRuntime } from '../../../utils/calculator/runtime.ts';
-import { createCalculatorStoreCore } from '../../../utils/calculator/storeCore.ts';
+import {
+    createCalculatorStoreCore,
+    type CalculatorStore,
+} from '../../../utils/calculator/storeCore.ts';
 import type { CalculatorFieldKey } from '../../../utils/calculator/types.ts';
 import { CoreDesignView, type CoreFocusFieldRequest } from './CoreDesignView.tsx';
 import { BTN_SMALL, BTN_SMALL_PRIMARY, FinalPill } from './FinalPrimitives.tsx';
@@ -148,6 +151,20 @@ export interface LocaleDocumentMeta {
     readonly descriptionZh: string;
 }
 
+/**
+ * Ensures at least one Thiele-driving torque channel (`SOT` or bulk `Zhang-Li`) is active
+ * before jumping from Module 02 Skyrmion Variational Solver to `#cf-skyrmion-thiele`,
+ * enabling `SOT` when neither channel is ON so the jump never lands on a hidden panel.
+ * Returns `true` if `SOT` was auto-enabled, or `false` if a driving channel was already ON.
+ */
+export function ensureThieleDrivingTorqueForJump(store: CalculatorStore): boolean {
+    if (!store.enableSot.value && !store.enableZhangLi.value) {
+        store.enableSot.value = true;
+        return true;
+    }
+    return false;
+}
+
 export interface CalcFinalAppProps {
     readonly localeDocumentMeta?: LocaleDocumentMeta;
 }
@@ -156,12 +173,18 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
     const store = useMemo(() => createCalculatorStoreCore(), []);
     const activeLocale = localeSignal.value;
     const docMeta = props?.localeDocumentMeta;
+    const rootRef = useRef<HTMLDivElement | null>(null);
 
     // Keep live browser document.title and head description/OpenGraph metadata reactive on `en` <-> `zh-CN`
-    // and re-apply on `astro:page-load` so `<ClientRouter />` head swaps never leave the static crawler title active.
+    // while strictly guarding `rootRef.current?.isConnected` and detaching on `astro:before-swap` so
+    // Preact's post-paint `useEffect` cleanup never overwrites another route's `<head>` on View Transitions.
     useEffect(() => {
         if (!docMeta || typeof document === 'undefined') return;
+        let detachedForSwap = false;
         const syncDocMeta = (): void => {
+            if (detachedForSwap || !rootRef.current || !rootRef.current.isConnected) {
+                return;
+            }
             const htmlLang = document.documentElement?.getAttribute('lang') ?? activeLocale;
             const isZh = htmlLang.toLowerCase().startsWith('zh') || activeLocale === 'zh-CN';
             const nextTitle = isZh ? docMeta.titleZh : docMeta.titleEn;
@@ -189,9 +212,18 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
             updateMetaContent('meta[name="twitter:description"]', nextDesc);
         };
 
+        let langObserver: MutationObserver | null = null;
+        const detachMetaSync = (): void => {
+            detachedForSwap = true;
+            document.removeEventListener('astro:page-load', syncDocMeta);
+            document.removeEventListener('astro:before-swap', detachMetaSync);
+            langObserver?.disconnect();
+            langObserver = null;
+        };
+
         syncDocMeta();
         document.addEventListener('astro:page-load', syncDocMeta);
-        let langObserver: MutationObserver | null = null;
+        document.addEventListener('astro:before-swap', detachMetaSync);
         if (typeof MutationObserver !== 'undefined' && document.documentElement) {
             langObserver = new MutationObserver(() => {
                 syncDocMeta();
@@ -202,8 +234,7 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
             });
         }
         return () => {
-            document.removeEventListener('astro:page-load', syncDocMeta);
-            langObserver?.disconnect();
+            detachMetaSync();
         };
     }, [activeLocale, docMeta]);
 
@@ -282,6 +313,38 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
             });
         }
     }, []);
+
+    const handleJumpToSkyrmionSolver = useCallback((): void => {
+        const loadTask = finalAsyncViews.load('plots-solvers').catch(() => {});
+        setPlotsSubTab('skyrmion-solver');
+        setActiveTab('plots-solvers');
+        if (typeof window !== 'undefined') {
+            void loadTask.then(() => {
+                window.setTimeout(() => {
+                    document
+                        .getElementById('cf-subpanel-skyrmion-solver')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+            });
+        }
+    }, []);
+
+    const handleJumpToThieleDynamics = useCallback((): void => {
+        const loadTask = finalAsyncViews.load('dynamics-spintronics').catch(() => {});
+        ensureThieleDrivingTorqueForJump(store);
+        setDisclosureMode('advanced');
+        setDynamicsSubTab('spintronics');
+        setActiveTab('dynamics-spintronics');
+        if (typeof window !== 'undefined') {
+            void loadTask.then(() => {
+                window.setTimeout(() => {
+                    document
+                        .getElementById('cf-skyrmion-thiele')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }, 60);
+            });
+        }
+    }, [store]);
     const handleOpenParamConverter = useCallback((target: ParamConverterFocusTarget): void => {
         const subTab: ParamConvertersSubTabId =
             target === 'squid-ms' ? 'squid-converter' : 'multiscale';
@@ -641,6 +704,7 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
                         activeSubTab={plotsSubTab}
                         onSelectSubTab={setPlotsSubTab}
                         onJumpToField={handleJumpToField}
+                        onJumpToThieleDynamics={handleJumpToThieleDynamics}
                     />
                 );
             }
@@ -654,6 +718,7 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
                         activeSubTab={dynamicsSubTab}
                         onSelectSubTab={setDynamicsSubTab}
                         onJumpToKittelPlot={handleJumpToKittelPlot}
+                        onJumpToSkyrmionSolver={handleJumpToSkyrmionSolver}
                     />
                 );
             }
@@ -713,7 +778,7 @@ export default function CalcFinalApp(props?: CalcFinalAppProps): JSX.Element {
     };
 
     return (
-        <div data-calc-final-root class="cf-root relative space-y-2 min-w-0">
+        <div ref={rootRef} data-calc-final-root class="cf-root relative space-y-2 min-w-0">
             {/* Global .mx3 Drag-and-Drop Dashed Overlay */}
             {isDraggingFile ? (
                 <div

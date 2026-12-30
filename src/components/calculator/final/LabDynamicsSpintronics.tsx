@@ -18,6 +18,7 @@ import {
     runFftWindowDiagnosticsAsync,
     runMtjSlonczewskiAsync,
     runOrbitalTorqueAsync,
+    runSkyrmionThieleAsync,
     runSotAsync,
     runZhangLiAsync,
 } from '../../../utils/calculator/lazyEngines.ts';
@@ -28,6 +29,10 @@ import {
     formatSiScientificNumber,
 } from '../../../utils/calculator/units.ts';
 import type {
+    CorePolarity,
+    SkyrmionBranchSolution,
+} from '../../../utils/micromag/skyrmionVariational.ts';
+import type {
     DynamicsOutput,
     ExchangeCflOutput,
     FftWindowOutput,
@@ -35,6 +40,7 @@ import type {
     GammaConfig,
     MtjSlonczewskiOutput,
     OrbitalTorqueOutput,
+    SkyrmionThieleOutput,
     SotOutput,
     SpintronicsConflictCheck,
     Vector3Tuple,
@@ -42,6 +48,7 @@ import type {
 } from '../../../utils/micromag/types.ts';
 import {
     BTN_JUMP,
+    BTN_PRIMARY,
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
@@ -49,7 +56,9 @@ import {
     FinalKpiBox,
     FinalPill,
     LabSubTabStrip,
+    SoftWrapLogicalCodeView,
     StandaloneInfoPopover,
+    splitLogicalCodeLines,
     type LabSubTabItem,
 } from './FinalPrimitives.tsx';
 import { ChemUnit, MathSym, RichBiProse } from './MathTokens.tsx';
@@ -59,12 +68,244 @@ import {
     type FinalDisclosureMode,
 } from './finalTypes.ts';
 
+interface ThieleProfileUiCache {
+    isManual: boolean;
+    rDraft: string;
+    wDraft: string;
+    syncedBranch: SkyrmionBranchSolution | null;
+    syncedCommittedSig: string | null;
+}
+
+const thieleProfileUiCacheByStore = new WeakMap<CalculatorStore, ThieleProfileUiCache>();
+
+function getOrInitThieleProfileUiCache(
+    store: CalculatorStore,
+    skActiveBranch: SkyrmionBranchSolution | null,
+    skIsStale: boolean,
+    skCommittedSig: string | null,
+): ThieleProfileUiCache {
+    const existing = thieleProfileUiCacheByStore.get(store);
+    if (existing) {
+        return existing;
+    }
+    const dEff = store.coreStatics.value?.Delta_eff.value;
+    const defaultW =
+        dEff !== null && dEff !== undefined && Number.isFinite(dEff) && dEff > 0
+            ? formatScalarReadout(Math.min(15, Math.max(1.5, 2 * dEff * 1e9)), 3)
+            : '6';
+    const created: ThieleProfileUiCache = {
+        isManual: false,
+        rDraft: skActiveBranch ? formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4) : '15',
+        wDraft: skActiveBranch ? formatScalarReadout(skActiveBranch.w * 1e9, 4) : defaultW,
+        syncedBranch: skActiveBranch,
+        syncedCommittedSig: skCommittedSig ?? (!skIsStale && skActiveBranch ? '__fresh__' : null),
+    };
+    thieleProfileUiCacheByStore.set(store, created);
+    return created;
+}
+
+export function computeInitialThieleProfileState(
+    store: CalculatorStore,
+    skActiveBranch: SkyrmionBranchSolution | null,
+    skIsStale: boolean,
+    skCommittedSig: string | null,
+): {
+    readonly cache: ThieleProfileUiCache;
+    readonly isManual: boolean;
+    readonly rDraft: string;
+    readonly wDraft: string;
+} {
+    const cache = getOrInitThieleProfileUiCache(
+        store,
+        skActiveBranch,
+        skIsStale,
+        skCommittedSig,
+    );
+    if (skActiveBranch === null) {
+        return {
+            cache,
+            isManual: cache.syncedBranch !== null ? false : cache.isManual,
+            rDraft: cache.rDraft,
+            wDraft: cache.wDraft,
+        };
+    }
+    if (
+        !skIsStale &&
+        (cache.syncedBranch !== skActiveBranch || cache.syncedCommittedSig !== skCommittedSig)
+    ) {
+        return {
+            cache,
+            isManual: false,
+            rDraft: formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4),
+            wDraft: formatScalarReadout(skActiveBranch.w * 1e9, 4),
+        };
+    }
+    if (skIsStale && !cache.isManual && cache.syncedBranch !== skActiveBranch) {
+        return {
+            cache,
+            isManual: false,
+            rDraft: formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4),
+            wDraft: formatScalarReadout(skActiveBranch.w * 1e9, 4),
+        };
+    }
+    return {
+        cache,
+        isManual: cache.isManual,
+        rDraft: cache.rDraft,
+        wDraft: cache.wDraft,
+    };
+}
+
 export interface LabDynamicsSpintronicsProps {
     readonly store: CalculatorStore;
     readonly disclosureMode: FinalDisclosureMode;
     readonly activeSubTab?: DynamicsSubTabId;
     readonly onSelectSubTab?: (subTab: DynamicsSubTabId) => void;
     readonly onJumpToKittelPlot?: () => void;
+    readonly onJumpToSkyrmionSolver?: () => void;
+    readonly initialMtjOut?: MtjSlonczewskiOutput | null;
+    readonly initialThieleOut?: SkyrmionThieleOutput | null;
+}
+
+/**
+ * Returns `true` iff at least one torque channel that actually drives
+ * `computeSkyrmionThieleDynamics` (`SOT` or bulk `Zhang-Li`) is enabled.
+ * Perpendicular `MTJ STT` and experimental `OT` do not feed the Thiele kernel.
+ */
+export function hasActiveThieleDrivingTorque(params: {
+    readonly enableSot: boolean;
+    readonly enableZhangLi: boolean;
+}): boolean {
+    return params.enableSot || params.enableZhangLi;
+}
+
+export function resolveThieleEffectiveGammaH(params: {
+    readonly activeDmiSymmetry: 'interfacial' | 'bulk';
+    readonly dBulkVal: number;
+    readonly skPolarity: CorePolarity;
+    readonly skHelicityMode: 'neel' | 'bloch' | 'free';
+    readonly eqNeelHelicityRad: number | null;
+    readonly showStaleThieleWarning: boolean;
+    readonly skActiveBranch: SkyrmionBranchSolution | null;
+}): number {
+    if (params.showStaleThieleWarning && params.skActiveBranch !== null) {
+        return params.skActiveBranch.gamma_h;
+    }
+    if (params.activeDmiSymmetry === 'bulk') {
+        return params.dBulkVal === 0
+            ? Math.PI / 2
+            : (-Math.sign(params.skPolarity * params.dBulkVal) * Math.PI) / 2;
+    }
+    if (params.skHelicityMode === 'bloch' && params.eqNeelHelicityRad === null) {
+        return Math.PI / 2;
+    }
+    return params.eqNeelHelicityRad ?? 0;
+}
+
+const DOUBLE_SOLITON_ASINH_1 = Math.asinh(1);
+
+export interface ResolvedThieleProfileParams {
+    readonly valid: boolean;
+    readonly domainViolated: boolean;
+    readonly cMeters: number;
+    readonly wMeters: number;
+    readonly minRadiusForWidthMeters: number;
+    readonly maxWidthForRadiusMeters: number;
+}
+
+/**
+ * Exact 360-degree double-soliton inverse mapping `(R_Sk, w) -> (c, w)` matching
+ * `skyrmionVariational.ts` (`R_Sk = (w / 2) * asinh(cosh(2c / w))`, feasible iff
+ * `R_Sk >= (w / 2) * asinh(1)` <=> `w <= 2 * R_Sk / asinh(1)`).
+ */
+export function resolveThieleProfileFromRadiusAndWidth(
+    rSkMeters: number,
+    wMeters: number,
+): ResolvedThieleProfileParams {
+    if (
+        !Number.isFinite(rSkMeters) ||
+        !Number.isFinite(wMeters) ||
+        rSkMeters <= 0 ||
+        wMeters <= 0
+    ) {
+        return {
+            valid: false,
+            domainViolated: false,
+            cMeters: 0,
+            wMeters: 0,
+            minRadiusForWidthMeters:
+                Number.isFinite(wMeters) && wMeters > 0
+                    ? 0.5 * wMeters * DOUBLE_SOLITON_ASINH_1
+                    : 0,
+            maxWidthForRadiusMeters:
+                Number.isFinite(rSkMeters) && rSkMeters > 0
+                    ? (2 * rSkMeters) / DOUBLE_SOLITON_ASINH_1
+                    : 0,
+        };
+    }
+    const hw = 0.5 * wMeters;
+    const minRadiusForWidthMeters = hw * DOUBLE_SOLITON_ASINH_1;
+    const maxWidthForRadiusMeters = (2 * rSkMeters) / DOUBLE_SOLITON_ASINH_1;
+    if (!Number.isFinite(hw) || hw <= 0) {
+        return {
+            valid: false,
+            domainViolated: false,
+            cMeters: 0,
+            wMeters: 0,
+            minRadiusForWidthMeters,
+            maxWidthForRadiusMeters,
+        };
+    }
+    const x = rSkMeters / hw;
+    if (x > 20) {
+        return {
+            valid: true,
+            domainViolated: false,
+            cMeters: rSkMeters,
+            wMeters,
+            minRadiusForWidthMeters,
+            maxWidthForRadiusMeters,
+        };
+    }
+    if (Math.abs(x - DOUBLE_SOLITON_ASINH_1) <= 2e-15) {
+        return {
+            valid: true,
+            domainViolated: false,
+            cMeters: 0,
+            wMeters,
+            minRadiusForWidthMeters,
+            maxWidthForRadiusMeters,
+        };
+    }
+    const sh = Math.sinh(x);
+    if (sh < 1) {
+        if (1 - sh <= 1e-12) {
+            return {
+                valid: true,
+                domainViolated: false,
+                cMeters: 0,
+                wMeters,
+                minRadiusForWidthMeters,
+                maxWidthForRadiusMeters,
+            };
+        }
+        return {
+            valid: false,
+            domainViolated: true,
+            cMeters: 0,
+            wMeters,
+            minRadiusForWidthMeters,
+            maxWidthForRadiusMeters,
+        };
+    }
+    return {
+        valid: true,
+        domainViolated: false,
+        cMeters: hw * Math.acosh(sh),
+        wMeters,
+        minRadiusForWidthMeters,
+        maxWidthForRadiusMeters,
+    };
 }
 
 const DYNAMICS_SUBTABS: ReadonlyArray<LabSubTabItem<DynamicsSubTabId>> = Object.freeze([
@@ -142,10 +383,102 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
     const [fftOut, setFftOut] = useState<FftWindowOutput | null>(null);
     const [cflOut, setCflOut] = useState<ExchangeCflOutput | null>(null);
     const [sotOut, setSotOut] = useState<SotOutput | null>(null);
-    const [mtjOut, setMtjOut] = useState<MtjSlonczewskiOutput | null>(null);
+    const [mtjOut, setMtjOut] = useState<MtjSlonczewskiOutput | null>(
+        () => props.initialMtjOut ?? null,
+    );
     const [zlOut, setZlOut] = useState<ZhangLiOutput | null>(null);
     const [otOut, setOtOut] = useState<OrbitalTorqueOutput | null>(null);
+    const [thieleState, setThieleState] = useState<{
+        readonly output: SkyrmionThieleOutput;
+        readonly forSot: boolean;
+        readonly forZl: boolean;
+    } | null>(() =>
+        props.initialThieleOut
+            ? {
+                  output: props.initialThieleOut,
+                  forSot: store.enableSot.value,
+                  forZl: store.enableZhangLi.value,
+              }
+            : null,
+    );
+    const thieleOut = thieleState?.output ?? null;
     const [conflictOut, setConflictOut] = useState<SpintronicsConflictCheck | null>(null);
+
+    // Rigid-skyrmion Thiele profile state: auto-consumes solved Module 02 equilibrium (c, w, gamma_h)
+    // strictly when fresh (`!skyrmionStaleGuard.isStale`), falling back to editable (R_Sk, w) [nm] when stale or unsolved.
+    const skActiveBranch = store.skyrmionWorker.activeBranch.value;
+    const skIsStale = store.skyrmionStaleGuard.isStale.value;
+    const skChangedKeys = store.skyrmionStaleGuard.changedKeys.value;
+    const skCommittedSig = store.skyrmionStaleGuard.committedSignature.value;
+    const hasFreshSolvedBranch = skActiveBranch !== null && !skIsStale;
+    const skPolarity = store.skyrmionPolarity.value;
+    const skHelicityMode = store.skyrmionHelicityMode.value;
+    const initThieleUi = computeInitialThieleProfileState(
+        store,
+        skActiveBranch,
+        skIsStale,
+        skCommittedSig,
+    );
+    const thieleUiCache = initThieleUi.cache;
+    const [isManualThieleProfile, setIsManualThieleProfileState] = useState(
+        () => initThieleUi.isManual,
+    );
+    const [thieleRnmDraft, setThieleRnmDraftState] = useState(() => initThieleUi.rDraft);
+    const [thieleWnmDraft, setThieleWnmDraftState] = useState(() => initThieleUi.wDraft);
+
+    const setIsManualThieleProfile = (next: boolean): void => {
+        thieleUiCache.isManual = next;
+        setIsManualThieleProfileState(next);
+    };
+    const setThieleRnmDraft = (next: string): void => {
+        thieleUiCache.rDraft = next;
+        setThieleRnmDraftState(next);
+    };
+    const setThieleWnmDraft = (next: string): void => {
+        thieleUiCache.wDraft = next;
+        setThieleWnmDraftState(next);
+    };
+
+    // Whenever Module 02 produces or switches a solved Skyrmion equilibrium branch, sync Preact state & cache cleanly
+    useEffect(() => {
+        if (!skActiveBranch) {
+            if (thieleUiCache.syncedBranch !== null) {
+                thieleUiCache.syncedBranch = null;
+                thieleUiCache.syncedCommittedSig = null;
+                setIsManualThieleProfile(false);
+            }
+            return;
+        }
+        if (!skIsStale) {
+            if (
+                thieleUiCache.isManual &&
+                thieleUiCache.syncedBranch === skActiveBranch &&
+                thieleUiCache.syncedCommittedSig === skCommittedSig
+            ) {
+                return;
+            }
+            const nextR = formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4);
+            const nextW = formatScalarReadout(skActiveBranch.w * 1e9, 4);
+            thieleUiCache.syncedBranch = skActiveBranch;
+            thieleUiCache.syncedCommittedSig = skCommittedSig;
+            setIsManualThieleProfile(false);
+            setThieleRnmDraft(nextR);
+            setThieleWnmDraft(nextW);
+            return;
+        }
+        if (!thieleUiCache.isManual && thieleUiCache.syncedBranch !== skActiveBranch) {
+            const nextR = formatScalarReadout(skActiveBranch.R_Sk * 1e9, 4);
+            const nextW = formatScalarReadout(skActiveBranch.w * 1e9, 4);
+            thieleUiCache.syncedBranch = skActiveBranch;
+            if (thieleUiCache.syncedCommittedSig === null) {
+                thieleUiCache.syncedCommittedSig = skCommittedSig;
+            }
+            setThieleRnmDraft(nextR);
+            setThieleWnmDraft(nextW);
+        }
+    }, [skActiveBranch, skIsStale, skCommittedSig]);
+    const showStaleThieleWarning =
+        skActiveBranch !== null && skIsStale && !isManualThieleProfile;
 
     // Standalone I / (w * t) -> J_c channel current converter state (t synced to Core t by default)
     const [jcHelperOpen, setJcHelperOpen] = useState(false);
@@ -239,6 +572,14 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
     const enMtj = store.enableMtj.value;
     const enZl = store.enableZhangLi.value;
     const enOt = store.enableOt.value;
+    const showThielePanel =
+        isAdvanced &&
+        hasActiveThieleDrivingTorque({
+            enableSot: enSot,
+            enableZhangLi: enZl,
+        });
+    const showSotThieleReadouts = enSot && thieleState?.forSot === true;
+    const showZlThieleReadouts = enZl && thieleState?.forZl === true;
     const mtjPos = store.mtjFixedLayerPos.value;
     const mtjVec = store.mtjFixedLayerVec.value;
     const thetaSh = f.theta_SH.siValue.value;
@@ -263,6 +604,23 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
     const demagNx = staticsLive?.demag.Nx.value ?? null;
     const demagNy = staticsLive?.demag.Ny.value ?? null;
     const demagNz = staticsLive?.demag.Nz.value ?? null;
+    const activeDmiSymmetry = store.activeDmiSymmetry.value;
+    const rawDbulkVal = f.D_bulk.siValue.value ?? 0;
+    const dBulkVal =
+        rawDbulkVal !== 0 &&
+        store.dmiSignState.value === 'magnitude-only' &&
+        store.magnitudeSignConfirmed.value
+            ? Math.abs(rawDbulkVal) * store.magnitudeSignChoice.value
+            : rawDbulkVal;
+    const eqNeelHelicityRad = store.chiralityPreview.value.equilibriumHelicityRad;
+
+    const usingSolvedThieleBranch = hasFreshSolvedBranch && !isManualThieleProfile;
+    const parsedManualRnm = Number(thieleRnmDraft.trim());
+    const parsedManualWnm = Number(thieleWnmDraft.trim());
+    const manualThieleProfile = resolveThieleProfileFromRadiusAndWidth(
+        parsedManualRnm * 1e-9,
+        parsedManualWnm * 1e-9,
+    );
 
     const effectiveFmrGeom: FmrGeometry =
         !isAdvanced && fmrGeometry === 'ellipsoid' ? 'OOP' : fmrGeometry;
@@ -513,6 +871,99 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
             setOtOut(null);
         }
 
+        // Rigid-skyrmion Thiele Hall angle & steady-state velocity (Advanced Mode in 01 Spin Torques,
+        // gated strictly on active Thiele-driving torques: SOT and/or Zhang-Li)
+        if (showThielePanel) {
+            const effectiveManualOrStaleGammaH = resolveThieleEffectiveGammaH({
+                activeDmiSymmetry,
+                dBulkVal,
+                skPolarity,
+                skHelicityMode,
+                eqNeelHelicityRad,
+                showStaleThieleWarning,
+                skActiveBranch,
+            });
+            const activeProfile = usingSolvedThieleBranch
+                ? {
+                      valid: true,
+                      c: skActiveBranch.c,
+                      w: skActiveBranch.w,
+                      gamma_h: skActiveBranch.gamma_h,
+                  }
+                : manualThieleProfile.valid
+                  ? {
+                        valid: true,
+                        c: manualThieleProfile.cMeters,
+                        w: manualThieleProfile.wMeters,
+                        gamma_h: effectiveManualOrStaleGammaH,
+                    }
+                  : null;
+
+            if (activeProfile !== null) {
+                void (async () => {
+                    let bDlSot: number | undefined;
+                    if (
+                        enSot &&
+                        ms !== null &&
+                        ms > 0 &&
+                        effTfm !== null &&
+                        effTfm > 0 &&
+                        jCurr !== null &&
+                        thetaSh !== null
+                    ) {
+                        const sotRes = await runSotAsync({
+                            M_s: ms,
+                            t_FM: effTfm,
+                            J: jCurr,
+                            theta_SH: thetaSh,
+                        });
+                        if (sotRes.valid && sotRes.B_DL.value !== null) {
+                            bDlSot = sotRes.B_DL.value;
+                        }
+                    }
+
+                    let uLlgStt: number | undefined;
+                    if (enZl && ms !== null && ms > 0 && jCurr !== null && pol !== null) {
+                        const zlRes = await runZhangLiAsync({
+                            M_s: ms,
+                            J: jCurr,
+                            Pol: pol,
+                            xi: xi ?? 0,
+                            ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
+                        });
+                        if (zlRes.valid && zlRes.u_LLG.value !== null) {
+                            uLlgStt = zlRes.u_LLG.value;
+                        }
+                    }
+
+                    const thiele = await runSkyrmionThieleAsync({
+                        c: activeProfile.c,
+                        w: activeProfile.w,
+                        polarity: skPolarity,
+                        gamma_h: activeProfile.gamma_h,
+                        alpha: Math.max(0, alpha ?? 0),
+                        ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
+                        ...(enSot && bDlSot !== undefined ? { B_DL_sot: bDlSot } : {}),
+                        ...(enZl && uLlgStt !== undefined ? { u_LLG_stt: uLlgStt } : {}),
+                        ...(enZl ? { xi_stt: xi ?? 0 } : {}),
+                    });
+                    if (!cancelled) {
+                        setThieleState(
+                            thiele.valid
+                                ? { output: thiele, forSot: enSot, forZl: enZl }
+                                : null,
+                        );
+                    }
+                })().catch(() => {
+                    if (!cancelled) setThieleState(null);
+                });
+            } else {
+                setThieleState(null);
+            }
+        } else {
+            setThieleState(null);
+        }
+
         return () => {
             cancelled = true;
         };
@@ -547,6 +998,17 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
         tIntDraft,
         etaLsDraft,
         etaFlOtDraft,
+        usingSolvedThieleBranch,
+        showStaleThieleWarning,
+        skActiveBranch,
+        skPolarity,
+        skHelicityMode,
+        manualThieleProfile.valid,
+        manualThieleProfile.cMeters,
+        manualThieleProfile.wMeters,
+        activeDmiSymmetry,
+        dBulkVal,
+        eqNeelHelicityRad,
     ]);
 
     const coreEffectiveThicknessSi =
@@ -1317,13 +1779,20 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
-                                        <div class="cf-tabular text-foreground">
+                                    <div class="flex items-center justify-end gap-2.5 flex-wrap pt-2 border-t border-border">
+                                        <div
+                                            data-jc-computed-readout
+                                            class="inline-flex items-baseline gap-1.5 flex-wrap cf-tabular text-foreground"
+                                        >
                                             {computedHelperJSi !== null &&
                                             computedHelperJInActiveUnit !== null ? (
                                                 <>
-                                                    <MathSym symbol="J" /> ={' '}
-                                                    <strong>
+                                                    <MathSym
+                                                        symbol="J"
+                                                        className="text-[13.5px] text-foreground"
+                                                    />
+                                                    <span class="text-text-muted text-sm">=</span>
+                                                    <output class="cf-kpi-value text-foreground">
                                                         {activeJUnit === 'A/m^2'
                                                             ? formatSiScientificNumber(
                                                                   computedHelperJSi,
@@ -1332,17 +1801,20 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                                             : formatScalarReadout(
                                                                   computedHelperJInActiveUnit,
                                                                   5,
-                                                              )}{' '}
-                                                        <ChemUnit unit={activeJUnit} />
-                                                    </strong>{' '}
+                                                              )}
+                                                    </output>
+                                                    <ChemUnit
+                                                        unit={activeJUnit}
+                                                        className="text-[13px] text-text-muted"
+                                                    />
                                                     {activeJUnit !== 'A/m^2' ? (
-                                                        <span class="cf-code text-text-muted">
+                                                        <span class="cf-code text-xs text-text-muted">
                                                             (= {formatSiScientificNumber(computedHelperJSi, 4)} A/m²)
                                                         </span>
                                                     ) : null}
                                                 </>
                                             ) : (
-                                                <span class="text-text-muted">
+                                                <span class="text-xs text-text-muted">
                                                     <Bi
                                                         en="Enter finite current I and positive width w, thickness t."
                                                         zh="请输入有限电流 I 与正值通道宽度 w、厚度 t。"
@@ -1361,7 +1833,7 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                                     });
                                                 }
                                             }}
-                                            class={BTN_SMALL_PRIMARY}
+                                            class={BTN_PRIMARY}
                                         >
                                             <Bi en="Apply to " zh="填入 " />
                                             <MathSym symbol="J" />
@@ -1728,7 +2200,10 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                                     />
                                                 </div>
 
-                                                <div class="border border-border rounded bg-background p-2.5 space-y-1.5 text-xs">
+                                                <div
+                                                    data-mtj-mx3-snippet
+                                                    class="border border-border rounded bg-background p-2.5 space-y-1.5 text-xs min-w-0"
+                                                >
                                                     <div class="flex items-center justify-between gap-2 flex-wrap">
                                                         <span class="font-medium text-foreground">
                                                             <Bi
@@ -1740,9 +2215,16 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                                             copyText={mtjOut.mx3Snippet}
                                                         />
                                                     </div>
-                                                    <pre class="cf-code m-0 p-2 border border-border rounded bg-surface overflow-x-auto max-h-[150px]">
-                                                        {mtjOut.mx3Snippet}
-                                                    </pre>
+                                                    <SoftWrapLogicalCodeView
+                                                        code={mtjOut.mx3Snippet}
+                                                        maxHeightClass="max-h-[300px]"
+                                                        headerNote={
+                                                            <Bi
+                                                                en={`${splitLogicalCodeLines(mtjOut.mx3Snippet).length} logical \\n lines · soft-wrapped (continuations indented, no line number)`}
+                                                                zh={`共 ${splitLogicalCodeLines(mtjOut.mx3Snippet).length} 个真实 \\n 物理行 · 自动折行（续行悬挂缩进且不标行号）`}
+                                                            />
+                                                        }
+                                                    />
                                                 </div>
                                             </div>
                                         ) : null}
@@ -1798,6 +2280,568 @@ export function LabDynamicsSpintronics(props: LabDynamicsSpintronicsProps): JSX.
                                 ) : null}
                             </>
                         )}
+
+                        {/* Advanced Only: Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity (gated on active SOT / Zhang-Li) */}
+                        {showThielePanel ? (
+                            <div
+                                id="cf-skyrmion-thiele"
+                                data-skyrmion-thiele
+                                data-thiele-channels={
+                                    enSot && enZl ? 'sot,zhang-li' : enSot ? 'sot' : 'zhang-li'
+                                }
+                                data-thiele-profile-source={
+                                    usingSolvedThieleBranch ? 'solved' : 'editable'
+                                }
+                                class="border border-border rounded bg-background overflow-hidden min-w-0"
+                            >
+                                <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-xs">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-semibold text-foreground inline-flex items-center gap-1.5">
+                                            <Bi
+                                                en="Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity"
+                                                zh="刚性斯格明子 Thiele 霍尔偏转角与稳态驱动速度"
+                                            />
+                                            <StandaloneInfoPopover
+                                                infoId="D_xx_Thiele"
+                                                symbolForAria="Thiele dissipation D_xx and gyroconstant G"
+                                            />
+                                        </span>
+                                        <FinalPill tone="accent">
+                                            {enSot && enZl ? (
+                                                <Bi
+                                                    en="Active: SOT + Zhang-Li"
+                                                    zh="当前通道: SOT + Zhang-Li"
+                                                />
+                                            ) : enSot ? (
+                                                <Bi en="Active: SOT" zh="当前通道: SOT" />
+                                            ) : (
+                                                <Bi
+                                                    en="Active: Zhang-Li"
+                                                    zh="当前通道: Zhang-Li"
+                                                />
+                                            )}
+                                        </FinalPill>
+                                        <FinalPill
+                                            tone={
+                                                usingSolvedThieleBranch
+                                                    ? 'ok'
+                                                    : showStaleThieleWarning
+                                                      ? 'warn'
+                                                      : 'muted'
+                                            }
+                                        >
+                                            {usingSolvedThieleBranch ? (
+                                                <Bi
+                                                    en="Solved Equilibrium Synced ✓"
+                                                    zh="已联动变分平衡解 ✓"
+                                                />
+                                            ) : showStaleThieleWarning ? (
+                                                <Bi
+                                                    en="Stale Solve · Editable Profile"
+                                                    zh="参数已变更 · 需重求变分解"
+                                                />
+                                            ) : isManualThieleProfile ? (
+                                                <Bi
+                                                    en="Manual Profile Override"
+                                                    zh="手动覆盖剖面参数"
+                                                />
+                                            ) : (
+                                                <Bi
+                                                    en="Editable Profile (Unsolved)"
+                                                    zh="手动估算剖面（未运行变分求解）"
+                                                />
+                                            )}
+                                        </FinalPill>
+                                    </div>
+                                    {thieleOut?.valid ? (
+                                        <span class="cf-tabular text-text-muted">
+                                            <MathSym symbol="Q" /> ={' '}
+                                            <strong class="text-foreground">
+                                                {thieleOut.Q_top.value === 1 ? '+1' : '\u22121'}
+                                            </strong>{' '}
+                                            · <var class="cf-math-base">G</var> ={' '}
+                                            <strong class="text-foreground">
+                                                {formatScalarReadout(thieleOut.G_gyro.value, 4)}
+                                            </strong>{' '}
+                                            · <MathSym symbol="D_xx" /> ={' '}
+                                            <strong class="text-foreground">
+                                                {formatScalarReadout(thieleOut.D_xx.value, 4)}
+                                            </strong>
+                                        </span>
+                                    ) : null}
+                                </div>
+
+                                <div class="p-3 space-y-2.5 text-xs">
+                                    {showStaleThieleWarning ? (
+                                        <div
+                                            role="status"
+                                            data-thiele-stale-warning
+                                            data-thiele-changed-keys={skChangedKeys.join(',')}
+                                            class="border border-dashed border-accent rounded bg-surface px-3 py-2 flex items-center justify-between gap-2.5 flex-wrap text-xs"
+                                        >
+                                            <div class="space-y-0.5 min-w-0 flex-1">
+                                                <div class="font-medium text-foreground flex items-center gap-1 flex-wrap">
+                                                    <Bi
+                                                        en="Solved Skyrmion snapshot is stale"
+                                                        zh="先前求得的斯格明子平衡剖面已过期"
+                                                    />
+                                                    <span>:</span>
+                                                    <span class="text-accent inline-flex items-center gap-1 flex-wrap">
+                                                        <Bi
+                                                            en="parameters changed ("
+                                                            zh="上游参数已变更 ("
+                                                        />
+                                                        {skChangedKeys.map((key, idx) => (
+                                                            <span key={key}>
+                                                                {idx > 0 ? ', ' : ''}
+                                                                <MathSym symbol={key} />
+                                                            </span>
+                                                        ))}
+                                                        <span>)</span>
+                                                    </span>
+                                                </div>
+                                                <div class="cf-sublabel text-text-muted">
+                                                    <Bi en="Displayed (" zh="当前显示的 (" />
+                                                    <MathSym symbol="R_Sk" />,{' '}
+                                                    <MathSym symbol="w" />
+                                                    <Bi
+                                                        en=") was computed under previous parameters. Re-solve in Module 02 for updated equilibrium, or switch to manual ("
+                                                        zh=") 来自变更前的模块 02 求解快照；请返回模块 02 重新求解平衡态，或切换为手动 ("
+                                                    />
+                                                    <MathSym symbol="R_Sk" />,{' '}
+                                                    <MathSym symbol="w" />
+                                                    <Bi en=") input." zh=") 输入。" />
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+                                                {props.onJumpToSkyrmionSolver ? (
+                                                    <button
+                                                        type="button"
+                                                        data-action="thiele-re-solve-skyrmion"
+                                                        onClick={props.onJumpToSkyrmionSolver}
+                                                        class={BTN_SMALL_PRIMARY}
+                                                    >
+                                                        <Bi
+                                                            en="Re-Solve in Module 02 →"
+                                                            zh="返回模块 02 重新求解 →"
+                                                        />
+                                                    </button>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    data-action="thiele-switch-manual-profile"
+                                                    onClick={() => setIsManualThieleProfile(true)}
+                                                    class={BTN_SMALL}
+                                                >
+                                                    <Bi en="Use Manual (" zh="切换为手动 (" />
+                                                    <MathSym symbol="R_Sk" />,{' '}
+                                                    <MathSym symbol="w" />)
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : null}
+
+                                    {/* Editable / Solved (R_Sk, w, p) Profile Bar + One-Click Jump to Module 02 */}
+                                    <div class="border border-border rounded bg-surface p-2.5 space-y-2">
+                                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                                            <span class="cf-sublabel text-text-muted">
+                                                {usingSolvedThieleBranch ? (
+                                                    <>
+                                                        <Bi
+                                                            en="Using exact solved 360° variational profile ("
+                                                            zh="当前直接采用模块 02 求得的精确 360° 变分平衡剖面 ("
+                                                        />
+                                                        <var class="cf-math-base">c</var>,{' '}
+                                                        <MathSym symbol="w" />,{' '}
+                                                        <MathSym symbol="gamma_h" />
+                                                        <Bi
+                                                            en=") from Module 02. Edit "
+                                                            zh=")；亦可直接修改下方 "
+                                                        />
+                                                        <MathSym symbol="R_Sk" />
+                                                        <Bi en=" or " zh=" 或 " />
+                                                        <MathSym symbol="w" />
+                                                        <Bi
+                                                            en=" below for quick what-if checks:"
+                                                            zh=" 进行试算："
+                                                        />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Bi
+                                                            en="Evaluating 360° double-soliton quadrature on editable ("
+                                                            zh="当前基于可编辑 ("
+                                                        />
+                                                        <MathSym symbol="R_Sk" />,{' '}
+                                                        <MathSym symbol="w" />
+                                                        <Bi
+                                                            en="); solve Module 02 for exact non-local dipolar equilibrium:"
+                                                            zh=") 积分 360° 双孤子 Thiele 耗散核；如需含非局域偶极核的精确平衡解："
+                                                        />
+                                                    </>
+                                                )}
+                                            </span>
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                {hasFreshSolvedBranch && isManualThieleProfile ? (
+                                                    <button
+                                                        type="button"
+                                                        data-action="resync-solved-thiele-profile"
+                                                        onClick={() => {
+                                                            setIsManualThieleProfile(false);
+                                                            setThieleRnmDraft(
+                                                                formatScalarReadout(
+                                                                    skActiveBranch.R_Sk * 1e9,
+                                                                    4,
+                                                                ),
+                                                            );
+                                                            setThieleWnmDraft(
+                                                                formatScalarReadout(
+                                                                    skActiveBranch.w * 1e9,
+                                                                    4,
+                                                                ),
+                                                            );
+                                                        }}
+                                                        class={BTN_SMALL}
+                                                    >
+                                                        <Bi
+                                                            en="Re-Sync Solved ("
+                                                            zh="恢复变分解 ("
+                                                        />
+                                                        <MathSym symbol="R_Sk" />,{' '}
+                                                        <MathSym symbol="w" />)
+                                                    </button>
+                                                ) : null}
+                                                {props.onJumpToSkyrmionSolver ? (
+                                                    <button
+                                                        type="button"
+                                                        data-action="jump-thiele-to-skyrmion-solver"
+                                                        onClick={props.onJumpToSkyrmionSolver}
+                                                        class={BTN_JUMP}
+                                                    >
+                                                        <Bi
+                                                            en="Skyrmion Variational Solver →"
+                                                            zh="前往斯格明子变分求解器 →"
+                                                        />
+                                                    </button>
+                                                ) : null}
+                                            </div>
+                                        </div>
+
+                                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                            <div class="border border-border rounded bg-background px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                                <label
+                                                    for="cf-thiele-rsk"
+                                                    class="cf-label text-foreground whitespace-nowrap cursor-pointer"
+                                                >
+                                                    <MathSym symbol="R_Sk" />{' '}
+                                                    <span class="text-text-muted">
+                                                        (<Bi en="Radius" zh="半径" />)
+                                                    </span>
+                                                </label>
+                                                <div class="flex items-center gap-1 min-w-0">
+                                                    <input
+                                                        id="cf-thiele-rsk"
+                                                        data-thiele-input="R_Sk"
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        value={thieleRnmDraft}
+                                                        onInput={(e) => {
+                                                            setIsManualThieleProfile(true);
+                                                            setThieleRnmDraft(
+                                                                (
+                                                                    e.currentTarget as HTMLInputElement
+                                                                ).value,
+                                                            );
+                                                        }}
+                                                        class="cf-input w-20 border border-border rounded px-2 py-0.5 text-right text-xs"
+                                                    />
+                                                    <ChemUnit
+                                                        unit="nm"
+                                                        className="text-text-muted text-[11px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div class="border border-border rounded bg-background px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                                <label
+                                                    for="cf-thiele-w"
+                                                    class="cf-label text-foreground whitespace-nowrap cursor-pointer"
+                                                >
+                                                    <MathSym symbol="w" />{' '}
+                                                    <span class="text-text-muted">
+                                                        (<Bi en="Wall Width" zh="壁宽" />)
+                                                    </span>
+                                                </label>
+                                                <div class="flex items-center gap-1 min-w-0">
+                                                    <input
+                                                        id="cf-thiele-w"
+                                                        data-thiele-input="w"
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        value={thieleWnmDraft}
+                                                        onInput={(e) => {
+                                                            setIsManualThieleProfile(true);
+                                                            setThieleWnmDraft(
+                                                                (
+                                                                    e.currentTarget as HTMLInputElement
+                                                                ).value,
+                                                            );
+                                                        }}
+                                                        class="cf-input w-20 border border-border rounded px-2 py-0.5 text-right text-xs"
+                                                    />
+                                                    <ChemUnit
+                                                        unit="nm"
+                                                        className="text-text-muted text-[11px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div class="border border-border rounded bg-background px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                                <span class="cf-label text-foreground whitespace-nowrap">
+                                                    <Bi en="Core " zh="核心极性 " />
+                                                    <var class="cf-math-base">p</var>
+                                                </span>
+                                                <div class="inline-flex items-center gap-1">
+                                                    {(
+                                                        [-1, 1] as ReadonlyArray<CorePolarity>
+                                                    ).map((pOpt) => (
+                                                        <button
+                                                            key={pOpt}
+                                                            type="button"
+                                                            data-thiele-polarity={
+                                                                pOpt === 1 ? '+1' : '-1'
+                                                            }
+                                                            aria-pressed={
+                                                                skPolarity === pOpt
+                                                                    ? 'true'
+                                                                    : 'false'
+                                                            }
+                                                            onClick={() => {
+                                                                store.skyrmionPolarity.value =
+                                                                    pOpt;
+                                                            }}
+                                                            class={
+                                                                skPolarity === pOpt
+                                                                    ? BTN_SMALL_PRIMARY
+                                                                    : BTN_SMALL
+                                                            }
+                                                        >
+                                                            {pOpt === 1 ? '+1' : '\u22121'}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {!usingSolvedThieleBranch &&
+                                        !manualThieleProfile.valid ? (
+                                            <div
+                                                role="alert"
+                                                class="text-[11.5px] text-foreground font-medium"
+                                            >
+                                                {manualThieleProfile.domainViolated ? (
+                                                    <>
+                                                        <Bi
+                                                            en="360° double-soliton constraint requires "
+                                                            zh="360° 双孤子几何约束要求壁宽 "
+                                                        />
+                                                        <MathSym symbol="w" /> {'\u2264'} 2·
+                                                        <MathSym symbol="R_Sk" /> / asinh(1) (
+                                                        {formatScalarReadout(
+                                                            manualThieleProfile.maxWidthForRadiusMeters *
+                                                                1e9,
+                                                            3,
+                                                        )}{' '}
+                                                        nm <Bi en="at " zh="，当前 " />
+                                                        <MathSym symbol="R_Sk" /> ={' '}
+                                                        {thieleRnmDraft} nm).
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Bi
+                                                            en="Enter positive finite "
+                                                            zh="请输入正值有限半径 "
+                                                        />
+                                                        <MathSym symbol="R_Sk" /> &gt; 0
+                                                        <Bi en=" and " zh=" 与壁宽 " />
+                                                        <MathSym symbol="w" /> &gt; 0 [nm].
+                                                    </>
+                                                )}
+                                            </div>
+                                        ) : null}
+                                    </div>
+
+                                    {thieleState?.output.valid &&
+                                    (showSotThieleReadouts || showZlThieleReadouts) ? (
+                                        <div
+                                            data-thiele-readouts
+                                            class={
+                                                showSotThieleReadouts && showZlThieleReadouts
+                                                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5'
+                                                    : 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+                                            }
+                                        >
+                                            {showSotThieleReadouts ? (
+                                                <>
+                                                    <FinalKpiBox
+                                                        symbol="theta_SkH_SOT"
+                                                        infoId="theta_SkH_SOT"
+                                                        label={biCopy(
+                                                            'SOT Skyrmion Hall Angle',
+                                                            'SOT 斯格明子霍尔角',
+                                                        )}
+                                                        quantity={
+                                                            thieleState.output.theta_SkH_SOT_deg
+                                                        }
+                                                        siUnit="deg"
+                                                        store={store}
+                                                    />
+                                                    <FinalKpiBox
+                                                        symbol="v_SOT"
+                                                        infoId="theta_SkH_SOT"
+                                                        label={biCopy(
+                                                            'SOT Steady-State Speed',
+                                                            'SOT 稳态漂移速率',
+                                                        )}
+                                                        quantity={thieleState.output.v_SOT_mag}
+                                                        siUnit="m/s"
+                                                        store={store}
+                                                    />
+                                                </>
+                                            ) : null}
+                                            {showZlThieleReadouts ? (
+                                                <>
+                                                    <FinalKpiBox
+                                                        symbol="theta_SkH_STT"
+                                                        infoId="theta_SkH_STT"
+                                                        label={biCopy(
+                                                            'Zhang-Li STT Hall Angle',
+                                                            'Zhang-Li 斯格明子霍尔角',
+                                                        )}
+                                                        quantity={
+                                                            thieleState.output.theta_SkH_STT_deg
+                                                        }
+                                                        siUnit="deg"
+                                                        store={store}
+                                                    />
+                                                    <FinalKpiBox
+                                                        symbol="v_STT"
+                                                        infoId="theta_SkH_STT"
+                                                        label={biCopy(
+                                                            'Zhang-Li Steady-State Speed',
+                                                            'Zhang-Li 稳态漂移速率',
+                                                        )}
+                                                        quantity={thieleState.output.v_STT_mag}
+                                                        siUnit="m/s"
+                                                        store={store}
+                                                    />
+                                                </>
+                                            ) : null}
+                                        </div>
+                                    ) : null}
+
+                                    <div class="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-text-muted leading-snug">
+                                        <span>
+                                            {enSot && enZl ? (
+                                                <>
+                                                    <Bi
+                                                        en="Driven directly by active SOT and Zhang-Li parameters "
+                                                        zh="直接耦合本页已开启的 SOT 与 Zhang-Li 驱动参数 "
+                                                    />
+                                                    <MathSym symbol="J" />,{' '}
+                                                    <MathSym symbol="theta_SH" />,{' '}
+                                                    <MathSym symbol="t_FM" />,{' '}
+                                                    <MathSym symbol="Pol" />,{' '}
+                                                    <MathSym symbol="xi" />,{' '}
+                                                    <MathSym symbol="alpha" />
+                                                    <Bi
+                                                        en=". At the Galilean compensation point "
+                                                        zh="；在伽利略不变性补偿点 "
+                                                    />
+                                                    <MathSym symbol="xi" /> ={' '}
+                                                    <MathSym symbol="alpha" />
+                                                    <Bi
+                                                        en=", Zhang-Li transverse deflection vanishes identically ("
+                                                        zh=" 处，Zhang-Li 横向偏转严格归零 ("
+                                                    />
+                                                    <MathSym symbol="theta_SkH_STT" /> = 0°).
+                                                </>
+                                            ) : enSot ? (
+                                                <>
+                                                    <Bi
+                                                        en="Driven directly by active SOT parameters "
+                                                        zh="直接耦合本页已开启的 SOT 驱动参数 "
+                                                    />
+                                                    <MathSym symbol="J" />,{' '}
+                                                    <MathSym symbol="theta_SH" />,{' '}
+                                                    <MathSym symbol="t_FM" />,{' '}
+                                                    <MathSym symbol="alpha" />
+                                                    <Bi
+                                                        en=". Enable Zhang-Li above to evaluate bulk STT Hall deflection alongside SOT."
+                                                        zh="；如需同步评估体相自旋转移力矩的霍尔偏转，可开启上方 Zhang-Li 通道。"
+                                                    />
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Bi
+                                                        en="Driven directly by active Zhang-Li parameters "
+                                                        zh="直接耦合本页已开启的 Zhang-Li 驱动参数 "
+                                                    />
+                                                    <MathSym symbol="J" />,{' '}
+                                                    <MathSym symbol="Pol" />,{' '}
+                                                    <MathSym symbol="xi" />,{' '}
+                                                    <MathSym symbol="alpha" />
+                                                    <Bi
+                                                        en=". At the Galilean compensation point "
+                                                        zh="；在伽利略不变性补偿点 "
+                                                    />
+                                                    <MathSym symbol="xi" /> ={' '}
+                                                    <MathSym symbol="alpha" />
+                                                    <Bi
+                                                        en=", Zhang-Li transverse deflection vanishes identically ("
+                                                        zh=" 处，Zhang-Li 横向偏转严格归零 ("
+                                                    />
+                                                    <MathSym symbol="theta_SkH_STT" /> = 0°).
+                                                </>
+                                            )}
+                                        </span>
+                                        {!enSot || !enZl ? (
+                                            <span class="inline-flex items-center gap-1.5 shrink-0">
+                                                {!enSot ? (
+                                                    <button
+                                                        type="button"
+                                                        data-action="thiele-reveal-sot"
+                                                        onClick={() => {
+                                                            store.enableSot.value = true;
+                                                        }}
+                                                        class={BTN_SMALL}
+                                                    >
+                                                        <Bi en="Enable SOT " zh="开启 SOT " />
+                                                        <MathSym symbol="theta_SH" /> /{' '}
+                                                        <MathSym symbol="t_FM" />
+                                                    </button>
+                                                ) : null}
+                                                {!enZl ? (
+                                                    <button
+                                                        type="button"
+                                                        data-action="thiele-reveal-zl"
+                                                        onClick={() => {
+                                                            store.enableZhangLi.value = true;
+                                                        }}
+                                                        class={BTN_SMALL}
+                                                    >
+                                                        <Bi
+                                                            en="Enable Zhang-Li (Pol / ξ)"
+                                                            zh="开启 Zhang-Li (Pol / ξ)"
+                                                        />
+                                                    </button>
+                                                ) : null}
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
 
                         {/* Advanced Only: Orbital Torque (OT) Calculator (Badged Experimental, Collapsed/Disabled by Default) */}
                         {isAdvanced ? (

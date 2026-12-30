@@ -1,0 +1,41 @@
+# PeiYu Cai | Academic Portfolio & Micromagnetic Calculator
+
+> Bilingual (`en` / `zh-CN`) academic research portfolio of PeiYu Cai (PhD Candidate in Condensed Matter Physics, University of Edinburgh, group of Prof. Elton J. G. Santos) and home of the open-source, browser-local Micromagnetic & MuMax3 Calculator.
+
+Research focus spans computational magnetism, atomistic spin dynamics (VAMPIRE), GPU-accelerated continuum micromagnetics (MuMax3), Lorentz transmission electron microscopy (L-TEM) contrast modeling, topological spin textures (skyrmions, chiral domain walls), and two-dimensional van der Waals magnets (Fe3GaTe2, Fe3GeTe2, CrTe2, Cr2Ge2Te6, Cr2Si2Te6, CrSBr).
+
+## Core Pages
+
+- [Home / Biography](https://peiyucai.com/): Academic biography, research overview, and institutional affiliation (ORCID `0000-0002-3903-8941`).
+- [Micromagnetic & MuMax3 Calculator](https://peiyucai.com/calculator/): Interactive browser-local simulation design, magnetometry conversion, chiral spin-texture solver, `.mx3` static audit, and OVF 1.0/2.0 conversion workspace.
+- [Publications](https://peiyucai.com/publications/): Peer-reviewed articles in *Nature Communications*, *Advanced Materials*, *Advanced Functional Materials*, *ACS Nano*, *npj Spintronics*, *Advanced Electronic Materials*, and *Physical Review A*.
+- [Talks & Presentations](https://peiyucai.com/talks/): Conference presentations and posters at MMM 2026, INTERMAG 2026, IEEE ATC-ATG 2025, and the VAMPIRE Workshop.
+- [Teaching](https://peiyucai.com/teaching/): Graduate teaching assistantship and computational physics laboratory instruction at the University of Edinburgh and University of Central Florida.
+- [Curriculum Vitae](https://peiyucai.com/cv/): Education, research appointments, national HPC experience (ARCHER2, Cirrus, DiRAC), technical skills, and awards.
+
+## Micromagnetic & MuMax3 Calculator Scope (`https://peiyucai.com/calculator/`)
+
+All numerical evaluations, `.mx3` script audits, and `.ovf` binary/text file conversions execute 100% locally in the user's browser in SI base units with zero server uploads.
+
+- **Core Simulation Design & 7-Smooth Mesh Diagnostics**: Magnetostatic exchange length (`l_ex`), effective domain-wall width (`Delta_eff`), effective perpendicular anisotropy (`K_eff` under thin-film or 3D Aharoni rectangular prism demagnetization), quality factor `Q`, critical DMI `D_c`, chiral stability ratio `kappa = |D| / D_c`, helical period `L_D`, MuMax3 `{2, 3, 5, 7}` 7-smooth cuFFT grid factorization, neighbor spin-angle (`dtheta_max < 20 deg`) checks, `Nz = 1` single-layer discretization handling, VRAM footprint, and single-frame OVF size estimates.
+- **33 Single-Source Literature Presets**: Audited catalog across 6 material regimes (`Permalloy 300 K`, `Pt/Co 300 K`, `YIG 300 K`, `Fe3GaTe2 300 K`, `Fe3GaTe2 2 K`, `Fe3GeTe2 low-T`) with per-parameter DOI provenance, explicit Zero-Assumption Physics Gate for unmeasured fields (`null` never silently coerced to `0`), and explicit sign mapping between MuMax3 Lifshitz `Dind` and Damon-Eshbach BLS cycloid `D` conventions.
+- **SQUID / VSM Magnetometry & Multiscale Converters**: 118-element IUPAC chemical formula parser with bidirectional conversion among `emu/g` (with XRD density), `mu_B/f.u.` (with unit-cell volume `V_uc` and `Z_fu`), thin-flake total moment (`emu`), `A/m`, `emu/cm^3`, `mu_0 * M_s` (`T`), and `4 * pi * M_s` (`G`), plus atomistic Heisenberg exchange `J`, Moriya `d`, and single-ion anisotropy mapping across square, cubic, triangular, and honeycomb lattices.
+- **Chiral Solvers, 1D Plots & Tilted Fresnel L-TEM**: 1D Walker domain-wall profile with cell-sampling overlay, Kittel FMR dispersion, Stoner-Wohlfarth switching curves and 2D astroid, Callen-Callen thermal power-law scaling, Web-Worker-isolated finite-thickness axisymmetric skyrmion variational solver (nonlocal Hankel magnetostatics), 2D polar spin-texture visualizer, discrete Berg-Luscher topological charge `Q_BL`, and thin-sample tilted Fresnel L-TEM contrast simulation.
+- **Dynamics, Spintronics & Local `.mx3` / OVF Tools**: Kittel OOP/IP/ellipsoid FMR and Gilbert linewidth, broadband sinc-pulse FFT Nyquist diagnostics, interfacial SOT (MuMax3 native `Lambda = 1` Slonczewski vs. decoupled custom field terms), bulk Zhang-Li STT (`cuda/zhangli2.cu` `g = 2` vs. custom `GammaLL` drift-velocity verification), MTJ Slonczewski and orbital torque, Thiele skyrmion drift, 19-code eval-free `.mx3` static audit with one-click 7-smooth Guided Mesh Repair, zero-upload OVF 1.0/2.0 text/binary format conversion, side-by-side A/B comparison, and `.mx3` / Markdown / LaTeX `booktabs` / JSON v1.0 / SVG / HiDPI PNG exports.
+
+## Peer-Reviewed Publications
+
+- [Giant Exfoliation Induced Magnetic Coercivity in Fe3GaTe2](https://peiyucai.com/publications/giant-exfoliation-induced-magnetic-coercivity-fe3gate2/): *Advanced Electronic Materials* 12(15), e70493 (2026), DOI `10.1002/aelm.70493` (co-first author).
+- [Optimal Control Drives Ultrafast and Energy-Efficient Magnetization Switching in van der Waals Magnets](https://peiyucai.com/publications/optimal-control-magnetization-switching/): *Advanced Materials* e23059 (2026), DOI `10.1002/adma.202523059` (co-first author, Journal Back Cover).
+- [Imaging of a van der Waals spin-orbit torque system using spin ensembles in hBN](https://peiyucai.com/publications/imaging-van-der-waals-spin-orbit-torque-hbn/): *Nature Communications* 17, 7350 (2026), DOI `10.1038/s41467-026-74178-7`.
+- [Laser-induced topological spin switching at room temperature in the van der Waals ferromagnet Fe3GaTe2](https://peiyucai.com/publications/laser-induced-toggle-switching/): *npj Spintronics* 4, 24 (2026), DOI `10.1038/s44306-026-00139-x`.
+- [Room-Temperature Skyrmionic Synapse in 2D Ferromagnet Fe3GaTe2 Operating via Collective Spin Texture Transformation](https://peiyucai.com/publications/room-temperature-skyrmionic-synapse/): *Advanced Materials* e20288 (2026), DOI `10.1002/adma.202520288` (co-first author, Journal Cover).
+- [Thickness-Dependent Skyrmion Evolution in Fe3GeTe2 During Magnetization Reversal](https://peiyucai.com/publications/thickness-dependent-skyrmion-fgt/): *Advanced Functional Materials* e18239 (2025), DOI `10.1002/adfm.202518239`.
+- [Local Inversion Symmetry Breaking and Thermodynamic Evidence for Ferrimagnetism in Fe3GaTe2](https://peiyucai.com/publications/local-inversion-fe3gate2/): *ACS Nano* 19, 28702-28718 (2025), DOI `10.1021/acsnano.5c08312`.
+- [Epitaxial Growth of Large-Scale 2D CrTe2 Films on Amorphous Silicon Wafers With Low Thermal Budget](https://peiyucai.com/publications/epitaxial-growth-crte2/): *Advanced Materials* 36, 2311591 (2024), DOI `10.1002/adma.202311591` (Journal Back Cover).
+- [Wave Functions for High-Symmetry, Two-Dimensional Microstrip Antennas and Boxes](https://peiyucai.com/publications/wave-functions-microstrip-antennas/): *Physical Review A* 104, 062205 (2021), DOI `10.1103/PhysRevA.104.062205` (co-first author).
+
+## Machine-Readable Indexes & Citation
+
+- [XML Sitemap](https://peiyucai.com/sitemap-index.xml): Canonical route index for search crawlers.
+- [CITATION.cff](https://peiyucai.com/CITATION.cff): Citation File Format (v1.2.0) metadata for citing the Micromagnetic & MuMax3 Calculator software (MIT License; personal content and portrait media remain Copyright PeiYu Cai, All Rights Reserved).

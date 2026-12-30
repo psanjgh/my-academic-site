@@ -14,7 +14,7 @@
  */
 
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Bi, biCopy, pickBilingual } from '../../../utils/calculator/bi.ts';
 import { localeSignal } from '../../../utils/calculator/runtime.ts';
 import type { QuantityDeltaResult } from '../../../utils/calculator/snapshots.ts';
@@ -660,10 +660,13 @@ export function Ku1PhysicalStateHint(props: {
         return (
             <div
                 data-ku1-state="easy-plane"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-text-muted leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-text-muted leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi en="Easy-plane (" zh="易面各向异性 (" />
                     <MathSym symbol="K_u1" /> &lt; 0)
                 </span>
@@ -676,10 +679,13 @@ export function Ku1PhysicalStateHint(props: {
             return (
                 <div
                     data-ku1-state="pma"
-                    class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+                    class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
                 >
-                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                    <span>
+                    <span
+                        aria-hidden="true"
+                        class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                    />
+                    <span class="min-w-0">
                         <Bi en="Shape-driven easy-axis (" zh="形状退磁垂直易轴 (" />
                         <MathSym symbol="K_u1" /> = 0, <MathSym symbol="K_eff" /> &gt; 0)
                     </span>
@@ -690,10 +696,13 @@ export function Ku1PhysicalStateHint(props: {
             return (
                 <div
                     data-ku1-state="compensated"
-                    class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-text-muted leading-snug"
+                    class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-text-muted leading-snug"
                 >
-                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0" />
-                    <span>
+                    <span
+                        aria-hidden="true"
+                        class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0"
+                    />
+                    <span class="min-w-0">
                         <Bi en="Shape-compensated (" zh="各向同性/退磁补偿 (" />
                         <MathSym symbol="K_u1" /> = 0, <MathSym symbol="K_eff" /> = 0)
                     </span>
@@ -703,10 +712,13 @@ export function Ku1PhysicalStateHint(props: {
         return (
             <div
                 data-ku1-state="easy-plane"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-text-muted leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-text-muted leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi en="Shape easy-plane (" zh="形状退磁易面 (" />
                     <MathSym symbol="K_u1" /> = 0, <MathSym symbol="K_eff" /> &lt; 0)
                 </span>
@@ -718,10 +730,13 @@ export function Ku1PhysicalStateHint(props: {
         return (
             <div
                 data-ku1-state="pma"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi en="Perpendicular easy-axis (PMA, " zh="垂直易轴 (PMA, " />
                     <MathSym symbol="K_eff" /> &gt; 0)
                 </span>
@@ -734,10 +749,13 @@ export function Ku1PhysicalStateHint(props: {
         return (
             <div
                 data-ku1-state="weak-easy-axis"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-foreground leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-foreground leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-foreground shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-foreground shrink-0"
+                />
+                <span class="min-w-0">
                     {isThinFilm ? (
                         <>
                             <Bi
@@ -785,12 +803,15 @@ export function DmiChiralityStateHint(props: {
         return (
             <div
                 data-dmi-state="magnitude-only"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi
-                        en="Magnitude |D| only: confirm +|D| or -|D| chirality sign"
+                        en="Magnitude |D| only: confirm +|D| or -|D| sign"
                         zh="仅含幅值 |D|：请确认 +|D| 或 -|D| 手性符号"
                     />
                 </span>
@@ -802,12 +823,15 @@ export function DmiChiralityStateHint(props: {
         return (
             <div
                 data-dmi-state="zero"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-text-muted leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-text-muted leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi
-                        en="Zero interfacial DMI (achiral Bloch / Néel symmetry)"
+                        en="Zero interfacial DMI (achiral Bloch / Néel)"
                         zh="零界面 DMI（无手性对称畴壁）"
                     />
                 </span>
@@ -817,24 +841,27 @@ export function DmiChiralityStateHint(props: {
 
     const isLeftCycloid = preview.cycloidHandedness === 'left-handed';
     const isOutwardNeel = preview.neelDirection === 'outward';
-    const polStr = preview.corePolarity === 1 ? 'p = +1' : 'p = -1';
+    const polStr = preview.corePolarity === 1 ? 'p=+1' : 'p=\u22121';
     const stateAttr = `${isLeftCycloid ? 'left-handed' : 'right-handed'}-${
         isOutwardNeel ? 'outward' : 'inward'
     }`;
-    const enLabel = `${isLeftCycloid ? 'Left-handed' : 'Right-handed'} / ${
-        isOutwardNeel ? 'Outward' : 'Inward'
+    const enLabel = `${isLeftCycloid ? 'Left-handed' : 'Right-handed'} ${
+        isOutwardNeel ? 'outward' : 'inward'
     } N\u00e9el (${polStr}, ${convTag})`;
-    const zhLabel = `${isLeftCycloid ? '左旋摆线' : '右旋摆线'} / ${
+    const zhLabel = `${isLeftCycloid ? '左旋摆线' : '右旋摆线'} · ${
         isOutwardNeel ? '向外' : '向内'
     } N\u00e9el 壁 (${polStr}, ${convTag})`;
 
     return (
         <div
             data-dmi-state={stateAttr}
-            class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+            class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
         >
-            <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-            <span>
+            <span
+                aria-hidden="true"
+                class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+            />
+            <span class="min-w-0">
                 <Bi en={enLabel} zh={zhLabel} />
             </span>
         </div>
@@ -861,12 +888,15 @@ export function BulkDmiChiralityStateHint(props: {
         return (
             <div
                 data-dbulk-state="magnitude-only"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi
-                        en="Magnitude |D| only: confirm +|D| or -|D| chirality sign"
+                        en="Magnitude |D| only: confirm +|D| or -|D| sign"
                         zh="仅含幅值 |D|：请确认 +|D| 或 -|D| 手性符号"
                     />
                 </span>
@@ -884,12 +914,15 @@ export function BulkDmiChiralityStateHint(props: {
         return (
             <div
                 data-dbulk-state="zero"
-                class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-text-muted leading-snug"
+                class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-text-muted leading-snug"
             >
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0" />
-                <span>
+                <span
+                    aria-hidden="true"
+                    class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-text-muted shrink-0"
+                />
+                <span class="min-w-0">
                     <Bi
-                        en="Zero bulk DMI (achiral Bloch / Néel symmetry)"
+                        en="Zero bulk DMI (achiral Bloch / Néel)"
                         zh="零体相 DMI（无手性对称畴壁）"
                     />
                 </span>
@@ -900,21 +933,24 @@ export function BulkDmiChiralityStateHint(props: {
     const p = store.skyrmionPolarity.value;
     const isRightHelix = effDbulk > 0;
     const favorsCcw = -p * effDbulk > 0;
-    const polStr = p === 1 ? 'p = +1' : 'p = -1';
-    const enLabel = `${isRightHelix ? 'Right-handed' : 'Left-handed'} Bloch helix / ${
+    const polStr = p === 1 ? 'p=+1' : 'p=\u22121';
+    const enLabel = `${isRightHelix ? 'Right-handed' : 'Left-handed'} Bloch, ${
         favorsCcw ? 'CCW (+90\u00b0' : 'CW (\u221290\u00b0'
     }, ${polStr}, MuMax3)`;
-    const zhLabel = `${isRightHelix ? '右旋' : '左旋'}体相螺旋 / ${
+    const zhLabel = `${isRightHelix ? '右旋' : '左旋'}体相螺旋 · ${
         favorsCcw ? '逆时针 Bloch (+90\u00b0' : '顺时针 Bloch (\u221290\u00b0'
     }, ${polStr}, MuMax3)`;
 
     return (
         <div
             data-dbulk-state={isRightHelix ? 'right-handed-bloch' : 'left-handed-bloch'}
-            class="cf-hint mt-1 flex items-center gap-1.5 flex-wrap text-[11.5px] text-accent leading-snug"
+            class="cf-hint mt-1 flex items-start gap-1.5 text-[11.5px] text-accent leading-snug"
         >
-            <span class="inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-            <span>
+            <span
+                aria-hidden="true"
+                class="mt-[0.38em] inline-block w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+            />
+            <span class="min-w-0">
                 <Bi en={enLabel} zh={zhLabel} />
             </span>
         </div>
@@ -1437,8 +1473,8 @@ export function FinalReadoutRow(props: {
             data-readout-row={props.symbol}
             class="px-2.5 py-1 bg-background min-w-0"
         >
-            <div class="flex items-baseline justify-between gap-3 min-w-0">
-                <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-baseline justify-between gap-1.5 min-w-0">
+                <div class="min-w-0 flex items-center gap-1 flex-wrap">
                     <MathSym symbol={props.symbol} className="text-[14px] text-foreground" />
                     <span class="cf-label text-text-muted break-words">
                         <Bi text={props.label} />
@@ -1454,7 +1490,7 @@ export function FinalReadoutRow(props: {
                     ) : null}
                 </div>
 
-                <div class="shrink-0 flex items-baseline gap-1.5 text-right">
+                <div class="shrink-0 flex items-baseline gap-1 text-right">
                     {formatted.status === 'ok' ? (
                         <>
                             <output
@@ -2375,4 +2411,90 @@ export function formatMeshSummaryText(
             ? `${formatScalarReadout(lMinSi * 1e9, 3)} nm`
             : '--';
     return `d/l_min = ${rText} (l_min = ${lText})`;
+}
+
+/**
+ * Splits a `.mx3` or manuscript export document into 1-based real `\n` logical lines
+ * (`\r\n` and `\r` normalized cleanly without mutating caller copy/download strings),
+ * guaranteeing identical physical line counts across Chromium, Firefox, and WebKit.
+ */
+export function splitLogicalCodeLines(rawText: string): readonly string[] {
+    if (rawText.length === 0) {
+        return [''];
+    }
+    return rawText.replace(/\r\n?/g, '\n').split('\n');
+}
+
+/**
+ * Fast, full-width pure-CSS Grid soft-wrapping logical-line code view (`0px` horizontal scroll,
+ * zero JS `getBoundingClientRect` mirror-height measurement). Real `\n` logical lines display
+ * their 1-based physical line number in the left gutter, while visually wrapped continuations
+ * stay inside the same row with a blank gutter and a `+2ch` hanging indent.
+ */
+export function SoftWrapLogicalCodeView(props: {
+    readonly code: string;
+    readonly placeholder?: string;
+    readonly maxHeightClass?: string;
+    readonly stretchDesktop?: boolean;
+    readonly dataExportFormat?: string;
+    readonly headerNote?: ComponentChildren;
+    readonly headerAction?: ComponentChildren;
+}): JSX.Element {
+    const lines = useMemo(() => splitLogicalCodeLines(props.code), [props.code]);
+    const isEmpty = props.code.length === 0;
+    const scrollView = (
+        <div
+            data-mx3-line-gutter
+            data-mx3-wrapped-lines
+            class={`cf-mx3-softwrap-scroll ${props.maxHeightClass ?? 'max-h-[360px]'}`}
+        >
+            {isEmpty && props.placeholder ? (
+                <div data-mx3-physical-line={1} class="cf-mx3-logical-row">
+                    <span aria-hidden="true" data-mx3-line-num={1} class="cf-mx3-row-gutter">
+                        1
+                    </span>
+                    <code class="cf-mx3-row-code text-text-muted">{props.placeholder}</code>
+                </div>
+            ) : (
+                lines.map((lineText, idx) => (
+                    <div
+                        key={idx}
+                        data-mx3-physical-line={idx + 1}
+                        class="cf-mx3-logical-row"
+                    >
+                        <span
+                            aria-hidden="true"
+                            data-mx3-line-num={idx + 1}
+                            class="cf-mx3-row-gutter"
+                        >
+                            {idx + 1}
+                        </span>
+                        <code class="cf-mx3-row-code">{lineText}</code>
+                    </div>
+                ))
+            )}
+        </div>
+    );
+
+    return (
+        <div
+            data-mx3-softwrap-shell
+            data-mx3-stretch-desktop={props.stretchDesktop ? 'true' : undefined}
+            data-export-code-preview={props.dataExportFormat}
+            data-logical-line-count={lines.length}
+            class={`cf-mx3-softwrap-shell${props.stretchDesktop ? ' cf-mx3-stretch-xl' : ''}`}
+        >
+            {props.headerNote !== undefined || props.headerAction !== undefined ? (
+                <div class="px-2.5 py-1 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-muted shrink-0">
+                    <span>{props.headerNote}</span>
+                    {props.headerAction ?? null}
+                </div>
+            ) : null}
+            {props.stretchDesktop ? (
+                <div class="cf-mx3-stretch-viewport">{scrollView}</div>
+            ) : (
+                scrollView
+            )}
+        </div>
+    );
 }

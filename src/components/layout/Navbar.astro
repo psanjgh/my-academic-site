@@ -1,5 +1,5 @@
 ---
-import { NAV_LINKS, PAGES } from "../../config";
+import { NAV_LINKS, PAGES, PAGES_ZH } from "../../config";
 import { getBasePath, toBaseHref } from "../../utils/url";
 import { UI } from "../../i18n/translations";
 
@@ -8,6 +8,9 @@ const basePath = getBasePath();
 const normalizedPath = currentPath.startsWith(basePath)
     ? currentPath.slice(basePath.length) || "/"
     : currentPath;
+
+const stripTrailingSlash = (p: string) => (p !== "/" && p.endsWith("/") ? p.slice(0, -1) : p);
+const normalizedKeyPath = stripTrailingSlash(normalizedPath);
 
 // Route → i18n key mapping (shared with i18n/translations.ts UI dictionary)
 const routeToKey: Record<string, string> = {
@@ -32,21 +35,23 @@ const routeToPageKey: Record<string, string> = {
 };
 ---
 
-<nav class="navbar">
+<nav class="navbar" aria-label="Primary navigation">
     <ul class="nav-links">
         {
             NAV_LINKS.filter((link) => {
-                const pageKey = routeToPageKey[link.href];
+                const keyHref = stripTrailingSlash(link.href);
+                const pageKey = routeToPageKey[keyHref];
                 const pageConfig = pageKey ? (PAGES as any)[pageKey] : undefined;
                 return link.isActive !== false && pageConfig?.isActive !== false;
             }).map((link) => {
-                const i18nKey = routeToKey[link.href];
+                const keyHref = stripTrailingSlash(link.href);
+                const i18nKey = routeToKey[keyHref];
                 const translations = i18nKey
                     ? (UI as any)[i18nKey]
                     : { en: link.label, zh: link.label };
                 const isActive =
-                    normalizedPath === link.href ||
-                    (link.href !== "/" && normalizedPath.startsWith(link.href));
+                    normalizedKeyPath === keyHref ||
+                    (keyHref !== "/" && normalizedKeyPath.startsWith(`${keyHref}/`));
                 const isTool = link.kind === "tool";
 
                 if (isTool) {
@@ -56,6 +61,8 @@ const routeToPageKey: Record<string, string> = {
                                 href={toBaseHref(link.href)}
                                 data-nav-tool="calculator"
                                 title={PAGES.calculator.title}
+                                data-title-en={PAGES.calculator.title}
+                                data-title-zh={PAGES_ZH.calculator.title}
                                 aria-current={isActive ? "page" : undefined}
                                 class={`nav-tool-pill ${isActive ? "active" : "inactive"}`}
                             >

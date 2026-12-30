@@ -1,6 +1,7 @@
 ---
 import Tag from "./Tag.astro";
 import Icon from "./Icon.astro";
+import { UI } from "../../i18n/translations";
 
 interface Props {
     title: string;
@@ -27,32 +28,46 @@ const {
     tags,
     externalUrl,
 } = Astro.props;
+const actionLabelZh =
+    actionLabel === "Read Paper ↗"
+        ? UI["action.readPaper"].zh
+        : actionLabel === "View Slides ↗"
+          ? UI["action.viewSlides"].zh
+          : actionLabel === "Course Page ↗"
+            ? UI["action.coursePage"].zh
+            : actionLabel === "View external ↗"
+              ? UI["action.viewExternal"].zh
+              : actionLabel;
 ---
 
 <article class="card">
-    <div class="card-content">
+    <div class="card-content" lang="en">
         <a href={href} class="card-title">{title}</a>
 
         <div class="card-fields">
             {date && (
                 <span class="flex items-start gap-2">
-                    <Icon name="Calendar" size={24} />
+                    <Icon name="Calendar" size={16} class="mt-0.5 shrink-0" />
                     <span>{date}</span>
                 </span>
             )}
             {authors && (
                 <span class="flex items-start gap-2">
-                    <Icon name="User" size={24} />
+                    <Icon name="User" size={16} class="mt-0.5 shrink-0" />
                     <span>
-                        {authors.split(/(PeiYu Cai)/g).map((part) =>
-                            part === "PeiYu Cai" ? <strong>{part}</strong> : part
+                        {authors.split(/(PeiYu Cai†?)/g).map((part) =>
+                            part === "PeiYu Cai" || part === "PeiYu Cai†" ? (
+                                <strong>{part}</strong>
+                            ) : (
+                                part
+                            )
                         )}
                     </span>
                 </span>
             )}
             {extraInput && (
                 <span class="flex items-start gap-2">
-                    <Icon name={extraIcon} size={24} />
+                    <Icon name={extraIcon} size={16} class="mt-0.5 shrink-0" />
                     <span>{extraInput}</span>
                 </span>
             )}
@@ -73,7 +88,7 @@ const {
 
     {
         externalUrl && (
-            <div class="shrink-0">
+            <div class="shrink-0 mt-2.5">
                 <a
                     href={externalUrl}
                     target="_blank"
@@ -81,7 +96,8 @@ const {
                     class="card-link"
                     aria-label={`${actionLabel.replace(' ↗', '')}: ${title}`}
                 >
-                    {actionLabel}
+                    <span class="lang-en" lang="en">{actionLabel}</span>
+                    <span class="lang-zh" lang="zh-CN">{actionLabelZh}</span>
                 </a>
             </div>
         )

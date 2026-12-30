@@ -7,10 +7,12 @@ import { Image } from 'astro:assets';
 const activeSocials = SOCIALS.filter((s) => s.isActive);
 const bioCollection = await getCollection("bio");
 const bio = bioCollection[0]?.data;
+const nameZh = bio?.name_zh || bio?.name;
 const shortBioZh = bio?.shortBio_zh || bio?.shortBio;
+const institutionZh = bio?.institution_zh || bio?.institution;
 ---
 
-<aside class="sidebar max-lg:flex-row max-lg:flex-wrap max-lg:gap-3 max-md:gap-2">
+<aside aria-label="Author profile" class="sidebar max-lg:flex-row max-lg:flex-wrap max-lg:gap-3 max-md:gap-2">
     <div class="flex flex-col items-center text-center max-lg:flex-row max-lg:text-left max-lg:gap-3 max-lg:items-center max-md:gap-2">
         {bio?.avatar && (
             <Image
@@ -22,14 +24,22 @@ const shortBioZh = bio?.shortBio_zh || bio?.shortBio;
                 format="webp"
                 class="sidebar-avatar"
                 loading="eager"
+                fetchpriority="high"
+                decoding="async"
             />
         )}
         <div class="flex flex-col items-center max-lg:items-start">
-            {bio?.name && <p class="sidebar-name">{bio.name}</p>}
+            {bio?.name && (
+                <p class="sidebar-name">
+                    <span class="lang-en" lang="en">{bio.name}</span>
+                    <span class="lang-zh" lang="zh-CN">{nameZh}</span>
+                </p>
+            )}
             {bio?.institution && (
                 <p class="sidebar-info">
-                    <Icon name="Institution" size={24} />
-                    {bio.institution}
+                    <Icon name="Institution" size={16} class="shrink-0" />
+                    <span class="lang-en" lang="en">{bio.institution}</span>
+                    <span class="lang-zh" lang="zh-CN">{institutionZh}</span>
                 </p>
             )}
             <p class="sidebar-bio mt-2 max-md:hidden">
@@ -44,6 +54,10 @@ const shortBioZh = bio?.shortBio_zh || bio?.shortBio;
                             href={social.href}
                             aria-label={social.linkTitle}
                             title={social.linkTitle}
+                            data-title-en={social.linkTitleZh ? social.linkTitle : undefined}
+                            data-title-zh={social.linkTitleZh}
+                            data-aria-en={social.linkTitleZh ? social.linkTitle : undefined}
+                            data-aria-zh={social.linkTitleZh}
                             target={isMailto ? undefined : "_blank"}
                             rel={isMailto ? undefined : "noopener noreferrer"}
                             class="social-link"

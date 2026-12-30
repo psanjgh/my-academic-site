@@ -3,7 +3,8 @@ import { SITE, THEME_CONFIG, ANALYTICS } from "../config";
 import { ClientRouter } from "astro:transitions";
 import LeftSidebar from "../components/layout/LeftSidebar.astro";
 import RightMain from "../components/layout/RightMain.astro";
-import { resolveFaviconHref } from "../utils/url";
+import { ensureTrailingSlashPath, resolveFaviconHref } from "../utils/url";
+import { buildHomeStructuredData, buildSectionPageStructuredData } from "../utils/schema";
 import { resolveThemes, themeToCSSVars } from "../utils/theme";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
@@ -26,6 +27,7 @@ interface Props {
     description?: string;
     descriptionZh?: string;
     ogImage?: string;
+    ogImageAlt?: string;
     ogType?: "website" | "article";
     robots?: "index, follow" | "noindex, nofollow";
     twitterCard?: "summary" | "summary_large_image";
@@ -39,6 +41,7 @@ const {
     description = SITE.desc,
     descriptionZh,
     ogImage = SITE.ogImage,
+    ogImageAlt = `${SITE.author} | Computational Magnetism & 2D Spintronics`,
     ogType = "website",
     robots = "index, follow",
     twitterCard = SITE.twitterCard || "summary",
@@ -46,25 +49,38 @@ const {
     structuredData,
 } = Astro.props;
 
-const canonicalURL = new URL(Astro.url.pathname, Astro.site || SITE.website);
+const isIndexable = !robots.toLowerCase().includes("noindex");
+const canonicalPath = ensureTrailingSlashPath(Astro.url.pathname);
+const canonicalURL = new URL(canonicalPath, Astro.site || SITE.website);
 const faviconHref = resolveFaviconHref(SITE.favicon);
 const ogImageUrl = new URL(ogImage, Astro.site || SITE.website).toString();
 
 const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
+const siteSuffixZh = SITE.authorZh || "蔡培煜";
 const baseEnTitle = title === SITE.title || title.includes(siteSuffix) ? title : `${title} | ${siteSuffix}`;
-const baseZhTitle = titleZh ? `${titleZh} | ${siteSuffix}` : undefined;
+const baseZhTitle = titleZh
+    ? titleZh.includes(siteSuffixZh)
+        ? titleZh
+        : `${titleZh} | ${siteSuffixZh}`
+    : title === SITE.title || title.includes(siteSuffix)
+      ? title.replace(siteSuffix, siteSuffixZh)
+      : `${title} | ${siteSuffixZh}`;
 const pageTitle = baseEnTitle;
 const metaDescription = description;
 const hasBilingualMeta = Boolean(titleZh || descriptionZh);
 
-const jsonLd = structuredData ?? {
-    "@context": "https://schema.org",
-    "@type": "Person",
-    name: SITE.author,
-    url: SITE.website,
-    jobTitle: "PhD Candidate in Condensed Matter Physics",
-    description: SITE.desc,
-};
+const jsonLd =
+    structuredData ??
+    (!isIndexable
+        ? null
+        : canonicalPath === "/"
+          ? buildHomeStructuredData(Astro.site)
+          : buildSectionPageStructuredData({
+                title,
+                description: metaDescription,
+                pathname: canonicalPath,
+                site: Astro.site,
+            }));
 ---
 
 <!doctype html>
@@ -98,15 +114,21 @@ const jsonLd = structuredData ?? {
                     : "light";
             }
 
+            function normalizeLocale(raw) {
+                return typeof raw === "string" && raw.toLowerCase().startsWith("zh")
+                    ? "zh-CN"
+                    : "en";
+            }
+
             function getLocale() {
                 try {
                     if (typeof localStorage !== "undefined") {
                         const stored = localStorage.getItem("lang");
-                        if (stored) return stored;
+                        if (stored) return normalizeLocale(stored);
                     }
                 } catch {}
                 if (typeof navigator !== "undefined" && navigator.language) {
-                    return navigator.language.startsWith("zh") ? "zh-CN" : "en";
+                    return normalizeLocale(navigator.language);
                 }
                 return "en";
             }
@@ -144,9 +166,26 @@ const jsonLd = structuredData ?? {
                 doc.documentElement.setAttribute("data-theme", theme);
                 doc.documentElement.style.colorScheme = theme;
                 syncThemeColorMeta(doc, theme, Boolean(isManual));
+                const toggleEl = doc.getElementById("theme-toggle");
+                if (toggleEl) {
+                    toggleEl.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+                }
             }
 
             function syncDocTitle(doc, lang) {
+                doc.querySelectorAll("[data-title-zh]").forEach((el) => {
+                    if (el.tagName === "TITLE") return;
+                    const tip =
+                        lang === "zh-CN"
+                            ? el.getAttribute("data-title-zh")
+                            : el.getAttribute("data-title-en");
+                    if (tip) el.setAttribute("title", tip);
+                    const aria =
+                        lang === "zh-CN"
+                            ? el.getAttribute("data-aria-zh")
+                            : el.getAttribute("data-aria-en");
+                    if (aria) el.setAttribute("aria-label", aria);
+                });
                 const titleEl = doc.querySelector("title[data-title-zh], title[data-desc-zh]");
                 if (!titleEl) return;
                 const nextTitle =
@@ -170,8 +209,10 @@ const jsonLd = structuredData ?? {
                 }
                 const ogLocale = doc.querySelector('meta[property="og:locale"]');
                 const ogAlt = doc.querySelector('meta[property="og:locale:alternate"]');
-                if (ogLocale) ogLocale.setAttribute("content", lang === "zh-CN" ? "zh_CN" : "en_US");
-                if (ogAlt) ogAlt.setAttribute("content", lang === "zh-CN" ? "en_US" : "zh_CN");
+                if (ogLocale && ogAlt) {
+                    ogLocale.setAttribute("content", lang === "zh-CN" ? "zh_CN" : "en_US");
+                    ogAlt.setAttribute("content", lang === "zh-CN" ? "en_US" : "zh_CN");
+                }
             }
 
             function applyPreferences(doc) {
@@ -195,41 +236,27 @@ const jsonLd = structuredData ?? {
 
             applyPreferences(document);
 
-            document.addEventListener("astro:before-swap", (ev) => {
-                applyPreferences(ev.newDocument);
-            });
-
-            if (typeof window.matchMedia === "function") {
-                const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
-                const onSchemeChange = (e) => {
-                    let isManual = false;
-                    try {
-                        isManual = localStorage.getItem("theme-manual") === "true";
-                    } catch {}
-                    if (!isManual) {
-                        const theme = e.matches ? "dark" : "light";
-                        applyThemeToDoc(document, theme, false);
-                    }
-                };
-                if (typeof darkModeQuery.addEventListener === "function") {
-                    darkModeQuery.addEventListener("change", onSchemeChange);
-                }
-            }
-
             function initControls() {
-                syncDocTitle(document, document.documentElement.getAttribute("lang") || getLocale());
+                const activeLang = normalizeLocale(
+                    document.documentElement.getAttribute("lang") || getLocale()
+                );
+                const activeTheme = document.documentElement.getAttribute("data-theme") || getTheme();
+                syncDocTitle(document, activeLang);
                 const toggle = document.getElementById("theme-toggle");
-                if (toggle && !toggle.dataset.bound) {
-                    toggle.dataset.bound = "true";
-                    toggle.addEventListener("click", () => {
-                        const current = document.documentElement.getAttribute("data-theme") || getTheme();
-                        const next = current === "dark" ? "light" : "dark";
-                        applyThemeToDoc(document, next, true);
-                        try {
-                            localStorage.setItem("theme", next);
-                            localStorage.setItem("theme-manual", "true");
-                        } catch {}
-                    });
+                if (toggle) {
+                    toggle.setAttribute("aria-pressed", activeTheme === "dark" ? "true" : "false");
+                    if (!toggle.dataset.bound) {
+                        toggle.dataset.bound = "true";
+                        toggle.addEventListener("click", () => {
+                            const current = document.documentElement.getAttribute("data-theme") || getTheme();
+                            const next = current === "dark" ? "light" : "dark";
+                            applyThemeToDoc(document, next, true);
+                            try {
+                                localStorage.setItem("theme", next);
+                                localStorage.setItem("theme-manual", "true");
+                            } catch {}
+                        });
+                    }
                 }
 
                 const langBtn = document.getElementById("lang-toggle");
@@ -247,9 +274,51 @@ const jsonLd = structuredData ?? {
                 }
             }
 
-            document.addEventListener("DOMContentLoaded", initControls);
-            document.addEventListener("astro:after-swap", initControls);
-            document.addEventListener("astro:page-load", initControls);
+            if (!window.__portfolioPrefsBound) {
+                window.__portfolioPrefsBound = true;
+                document.addEventListener("click", (ev) => {
+                    const raw = ev.target;
+                    const el =
+                        raw instanceof Element
+                            ? raw
+                            : raw && raw.parentElement
+                              ? raw.parentElement
+                              : null;
+                    const skip = el ? el.closest('a.skip-link[href="#main-content"]') : null;
+                    if (!skip) return;
+                    const mainEl = document.getElementById("main-content");
+                    if (!mainEl) return;
+                    ev.preventDefault();
+                    mainEl.focus({ preventScroll: true });
+                    if (typeof mainEl.scrollIntoView === "function") {
+                        mainEl.scrollIntoView({ block: "start" });
+                    }
+                });
+                document.addEventListener("astro:before-swap", (ev) => {
+                    applyPreferences(ev.newDocument);
+                });
+
+                if (typeof window.matchMedia === "function") {
+                    const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+                    const onSchemeChange = (e) => {
+                        let isManual = false;
+                        try {
+                            isManual = localStorage.getItem("theme-manual") === "true";
+                        } catch {}
+                        if (!isManual) {
+                            const theme = e.matches ? "dark" : "light";
+                            applyThemeToDoc(document, theme, false);
+                        }
+                    };
+                    if (typeof darkModeQuery.addEventListener === "function") {
+                        darkModeQuery.addEventListener("change", onSchemeChange);
+                    }
+                }
+
+                document.addEventListener("DOMContentLoaded", initControls);
+                document.addEventListener("astro:after-swap", initControls);
+                document.addEventListener("astro:page-load", initControls);
+            }
         </script>
         <link rel="icon" type="image/svg+xml" href={faviconHref} />
         <link rel="preload" as="font" type="font/woff2" href={interLatin400Woff2} crossorigin="anonymous" />
@@ -272,8 +341,8 @@ const jsonLd = structuredData ?? {
 
         {hasMath && <link rel="stylesheet" href={katexCssHref} />}
 
-        <!-- Canonical URL -->
-        <link rel="canonical" href={canonicalURL} />
+        <!-- Canonical URL (omitted on noindex routes such as 404.html) -->
+        {isIndexable && <link rel="canonical" href={canonicalURL} />}
 
         <!-- General Meta Tags -->
         <meta name="title" content={pageTitle} />
@@ -282,23 +351,31 @@ const jsonLd = structuredData ?? {
 
         <!-- Open Graph / Facebook -->
         <meta property="og:type" content={ogType} />
-        <meta property="og:url" content={canonicalURL} />
-        {hasBilingualMeta && <meta property="og:site_name" content={SITE.title} />}
-        {hasBilingualMeta && <meta property="og:locale" content="en_US" />}
+        {isIndexable && <meta property="og:url" content={canonicalURL} />}
+        <meta property="og:site_name" content={SITE.title} />
+        <meta property="og:locale" content="en_US" />
         {hasBilingualMeta && <meta property="og:locale:alternate" content="zh_CN" />}
         <meta property="og:title" content={pageTitle} />
         <meta property="og:description" content={metaDescription} />
         <meta property="og:image" content={ogImageUrl} />
+        <meta property="og:image:alt" content={ogImageAlt} />
 
         <!-- Twitter -->
-        <meta property="twitter:card" content={twitterCard} />
-        <meta property="twitter:url" content={canonicalURL} />
-        <meta property="twitter:title" content={pageTitle} />
-        <meta property="twitter:description" content={metaDescription} />
-        <meta property="twitter:image" content={ogImageUrl} />
+        <meta name="twitter:card" content={twitterCard} />
+        {isIndexable && <meta name="twitter:url" content={canonicalURL} />}
+        <meta name="twitter:title" content={pageTitle} />
+        <meta name="twitter:description" content={metaDescription} />
+        <meta name="twitter:image" content={ogImageUrl} />
+        <meta name="twitter:image:alt" content={ogImageAlt} />
+
+        <slot name="head" />
 
         <!-- Structured Data (JSON-LD) -->
-        <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
+        {
+            jsonLd && (
+                <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
+            )
+        }
 
         <ClientRouter />
 
@@ -307,33 +384,113 @@ const jsonLd = structuredData ?? {
                 <script is:inline define:vars={{
                     ga4Id: ANALYTICS.ga4Id
                 }}>
-                    let analyticsLoaded = false;
-                    const loadAnalytics = () => {
-                        if (analyticsLoaded) return;
-                        analyticsLoaded = true;
+                    if (
+                        !window.__portfolioNativeReplaceState &&
+                        window.history &&
+                        typeof window.history.replaceState === 'function'
+                    ) {
+                        // Capture native `replaceState` before `gtag.js` loads so `/calculator/`
+                        // permalink updates bypass GA4 Enhanced Measurement history listeners.
+                        window.__portfolioNativeReplaceState = window.history.replaceState.bind(window.history);
+                    }
+                    if (!window.__portfolioGa4Bound) {
+                        window.__portfolioGa4Bound = true;
+                        let analyticsLoaded = false;
+                        let initialConfigSent = false;
+                        const isLoopbackHost = () => {
+                            const host = window.location.hostname;
+                            return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+                        };
+                        const buildSanitizedPageParams = () => {
+                            const params = {
+                                page_location: window.location.origin + window.location.pathname,
+                                page_path: window.location.pathname,
+                            };
+                            if (document.referrer) {
+                                try {
+                                    const refUrl = new URL(document.referrer);
+                                    params.page_referrer =
+                                        refUrl.origin === window.location.origin
+                                            ? refUrl.origin + refUrl.pathname
+                                            : document.referrer;
+                                } catch {}
+                            }
+                            return params;
+                        };
+                        const loadAnalytics = () => {
+                            if (analyticsLoaded) return;
+                            analyticsLoaded = true;
 
-                        const host = window.location.hostname;
-                        if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
-                            return;
-                        }
+                            if (isLoopbackHost() || !ga4Id) {
+                                return;
+                            }
 
-                        if (ga4Id) {
                             const script1 = document.createElement('script');
                             script1.src = 'https://www.googletagmanager.com/gtag/js?id=' + ga4Id;
                             script1.async = true;
                             document.head.appendChild(script1);
 
                             window.dataLayer = window.dataLayer || [];
-                            window.gtag = function(){window.dataLayer.push(arguments);}
+                            window.gtag = function(){window.dataLayer.push(arguments);};
                             window.gtag('js', new Date());
-                            window.gtag('config', ga4Id);
-                        }
-                    };
+                            // Privacy guardrail: strip URL query strings and hashes from persistent
+                            // gtag defaults, page_view config, and same-origin referrers so shareable
+                            // `/calculator/?v=1&...` physics parameters are never sent to GA4.
+                            const cleanParams = buildSanitizedPageParams();
+                            window.gtag('set', cleanParams);
+                            window.gtag('config', ga4Id, cleanParams);
+                            initialConfigSent = true;
+                        };
 
-                    ['scroll', 'click', 'mousemove', 'touchstart', 'keydown'].forEach(event => {
-                        window.addEventListener(event, loadAnalytics, { once: true, passive: true });
-                    });
-                    setTimeout(loadAnalytics, 5000);
+                        ['scroll', 'click', 'mousemove', 'touchstart', 'keydown'].forEach(event => {
+                            window.addEventListener(event, loadAnalytics, { once: true, passive: true });
+                        });
+                        setTimeout(loadAnalytics, 5000);
+
+                        document.addEventListener('astro:before-swap', (ev) => {
+                            if (
+                                initialConfigSent &&
+                                typeof window.gtag === 'function' &&
+                                !isLoopbackHost() &&
+                                ev &&
+                                ev.to
+                            ) {
+                                window.gtag('set', {
+                                    page_location: ev.to.origin + ev.to.pathname,
+                                    page_path: ev.to.pathname,
+                                    page_referrer: window.location.origin + window.location.pathname,
+                                });
+                            }
+                        });
+
+                        document.addEventListener('astro:after-swap', () => {
+                            if (
+                                initialConfigSent &&
+                                typeof window.gtag === 'function' &&
+                                !isLoopbackHost()
+                            ) {
+                                window.gtag('set', buildSanitizedPageParams());
+                            }
+                        });
+
+                        let seenInitialPageLoad = false;
+                        document.addEventListener('astro:page-load', () => {
+                            if (!seenInitialPageLoad) {
+                                seenInitialPageLoad = true;
+                                return;
+                            }
+                            if (
+                                initialConfigSent &&
+                                typeof window.gtag === 'function' &&
+                                !isLoopbackHost() &&
+                                ga4Id
+                            ) {
+                                const cleanParams = buildSanitizedPageParams();
+                                window.gtag('set', cleanParams);
+                                window.gtag('config', ga4Id, cleanParams);
+                            }
+                        });
+                    }
                 </script>
             )
         }
@@ -341,6 +498,10 @@ const jsonLd = structuredData ?? {
     <body
         class="bg-background text-foreground transition-colors duration-300 min-h-screen"
     >
+        <a href="#main-content" class="skip-link">
+            <span class="lang-en" lang="en">Skip to main content</span>
+            <span class="lang-zh" lang="zh-CN">跳转至主内容</span>
+        </a>
         <div data-calculator-shell="true" class="flex max-lg:flex-col mx-auto max-w-6xl w-full min-h-screen">
             <LeftSidebar />
             <RightMain>

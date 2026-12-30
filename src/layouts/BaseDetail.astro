@@ -6,7 +6,18 @@ import Tag from "../components/ui/Tag.astro";
 import Icon from "../components/ui/Icon.astro";
 import { getDetailItem, hasLatexMath } from "../utils/adapters";
 import { notFound } from "../utils/response";
-import { SITE } from "../config";
+import {
+    buildBreadcrumbEntity,
+    buildCanonicalUrl,
+    buildPersonEntity,
+    buildWebSiteEntity,
+    cleanJournalTitle as extractCleanJournalTitle,
+    extractDoiFromUrl,
+    parseScholarlyAuthors,
+    resolveSiteOrigin,
+} from "../utils/schema";
+import { PAGES, SITE } from "../config";
+import { UI } from "../i18n/translations";
 import type { AnyContentEntry, ContentCollectionName } from "../types";
 
 interface Props {
@@ -38,71 +49,166 @@ if (detail.extraInput) {
 const entryData = entry.data as Record<string, any>;
 const description = entryData.description || detail.description || SITE.desc;
 const ogImage = entryData.image || SITE.ogImage;
+const actionLabelEn = detail.actionLabel || UI["action.viewExternal"].en;
+const actionLabelZh =
+    actionLabelEn === "Read Paper ↗"
+        ? UI["action.readPaper"].zh
+        : actionLabelEn === "View Slides ↗"
+          ? UI["action.viewSlides"].zh
+          : actionLabelEn === "Course Page ↗"
+            ? UI["action.coursePage"].zh
+            : UI["action.viewExternal"].zh;
+
+const siteOrigin = resolveSiteOrigin(Astro.site);
+const canonicalPageUrl = buildCanonicalUrl(Astro.url.pathname, Astro.site);
+const sectionTitle = (PAGES as Record<string, { title?: string }>)[collection]?.title || collection;
+const parsedAuthors = parseScholarlyAuthors(entryData.author, SITE.author);
+const cleanJournalTitle = extractCleanJournalTitle(entryData.journal);
+const extractedDoi = extractDoiFromUrl(detail.externalUrl);
+const citationDateSlash =
+    typeof entryData.date === "string" ? entryData.date.replace(/-/g, "/") : undefined;
+
+const breadcrumbEntity = buildBreadcrumbEntity(
+    [
+        { name: "Home", pathname: "/" },
+        { name: sectionTitle, pathname: `/${collection}/` },
+        { name: detail.title, pathname: Astro.url.pathname },
+    ],
+    canonicalPageUrl,
+    Astro.site,
+);
 
 const structuredData =
     collection === "publications"
         ? {
               "@context": "https://schema.org",
-              "@type": "ScholarlyArticle",
-              headline: detail.title,
-              name: detail.title,
-              author: (entryData.author
-                  ? String(entryData.author)
-                        .split(";")
-                        .map((a: string) => a.replace(/†/g, "").trim())
-                        .filter(Boolean)
-                  : [SITE.author]
-              ).map((name: string) => ({
-                  "@type": "Person",
-                  name,
-              })),
-              ...(entryData.date ? { datePublished: entryData.date } : {}),
-              ...(entryData.journal
-                  ? {
-                        isPartOf: {
-                            "@type": "Periodical",
-                            name: entryData.journal,
-                        },
-                    }
-                  : {}),
-              ...(detail.externalUrl ? { sameAs: detail.externalUrl } : {}),
-              description,
-              url: new URL(Astro.url.pathname, Astro.site || SITE.website).toString(),
+              "@graph": [
+                  buildWebSiteEntity(Astro.site),
+                  buildPersonEntity(Astro.site),
+                  {
+                      "@type": "ScholarlyArticle",
+                      "@id": `${canonicalPageUrl}#article`,
+                      headline: detail.title,
+                      name: detail.title,
+                      inLanguage: "en",
+                      author: parsedAuthors.map((name: string) =>
+                          name === SITE.author
+                              ? {
+                                    "@type": "Person",
+                                    "@id": `${siteOrigin}/#person`,
+                                    name,
+                                }
+                              : {
+                                    "@type": "Person",
+                                    name,
+                                },
+                      ),
+                      ...(entryData.date ? { datePublished: entryData.date } : {}),
+                      ...(cleanJournalTitle
+                          ? {
+                                isPartOf: {
+                                    "@type": "Periodical",
+                                    name: cleanJournalTitle,
+                                },
+                            }
+                          : {}),
+                      ...(extractedDoi
+                          ? {
+                                identifier: {
+                                    "@type": "PropertyValue",
+                                    propertyID: "DOI",
+                                    value: extractedDoi,
+                                },
+                            }
+                          : {}),
+                      ...(detail.externalUrl ? { sameAs: detail.externalUrl } : {}),
+                      ...(detail.tags && detail.tags.length > 0
+                          ? { keywords: detail.tags }
+                          : {}),
+                      description,
+                      url: canonicalPageUrl,
+                      mainEntityOfPage: canonicalPageUrl,
+                  },
+                  breadcrumbEntity,
+              ],
           }
-        : undefined;
+        : {
+              "@context": "https://schema.org",
+              "@graph": [
+                  buildWebSiteEntity(Astro.site),
+                  buildPersonEntity(Astro.site),
+                  {
+                      "@type": "WebPage",
+                      "@id": `${canonicalPageUrl}#webpage`,
+                      url: canonicalPageUrl,
+                      name: detail.title,
+                      description,
+                      inLanguage: "en",
+                      isPartOf: { "@id": `${siteOrigin}/#website` },
+                      about: { "@id": `${siteOrigin}/#person` },
+                      breadcrumb: { "@id": `${canonicalPageUrl}#breadcrumb` },
+                  },
+                  breadcrumbEntity,
+              ],
+          };
 ---
 
 <BaseLayout
     title={detail.title}
     description={description}
     ogImage={ogImage}
-    ogType="article"
+    ogType={collection === "publications" ? "article" : "website"}
     hasMath={hasMath}
     structuredData={structuredData}
 >
+    {
+        collection === "publications" && (
+            <Fragment slot="head">
+                <meta name="citation_title" content={detail.title} />
+                {parsedAuthors.map((authorName: string) => (
+                    <meta name="citation_author" content={authorName} />
+                ))}
+                {citationDateSlash && (
+                    <meta name="citation_publication_date" content={citationDateSlash} />
+                )}
+                {cleanJournalTitle && (
+                    <meta name="citation_journal_title" content={cleanJournalTitle} />
+                )}
+                {extractedDoi && <meta name="citation_doi" content={extractedDoi} />}
+                {entryData.date && (
+                    <meta property="article:published_time" content={String(entryData.date)} />
+                )}
+            </Fragment>
+        )
+    }
     <div class="flex justify-between items-center mb-4">
         <BackLink href={detail.backHref} label={collection} />
         {detail.externalUrl && (
             <a href={detail.externalUrl} target="_blank" rel="noopener noreferrer" class="link">
-                View external
+                <span class="lang-en" lang="en">{actionLabelEn}</span>
+                <span class="lang-zh" lang="zh-CN">{actionLabelZh}</span>
             </a>
         )}
     </div>
 
-    <article>
+    <article lang="en">
         <h1 class="page-title mb-4">{detail.title}</h1>
 
         {meta.length > 0 && (
             <div class="card-meta mb-4">
                 {meta.map((m: any) => (
                     <span class="flex items-center gap-2">
-                        <Icon name={m.icon} size={14} />
+                        <Icon name={m.icon} size={16} class="shrink-0" />
                         <span>
                             {m.label === "Author"
                                 ? String(m.value)
-                                      .split(/(PeiYu Cai)/g)
+                                      .split(/(PeiYu Cai†?)/g)
                                       .map((part) =>
-                                          part === "PeiYu Cai" ? <strong>{part}</strong> : part
+                                          part === "PeiYu Cai" || part === "PeiYu Cai†" ? (
+                                              <strong>{part}</strong>
+                                          ) : (
+                                              part
+                                          )
                                       )
                                 : m.value}
                         </span>

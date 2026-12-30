@@ -17,11 +17,6 @@ import {
     type SkyrmionEnergyPlotUnit,
     type SvgPlotDocument,
 } from '../../../utils/calculator/chartsSvg.ts';
-import {
-    runSkyrmionThieleAsync,
-    runSotAsync,
-    runZhangLiAsync,
-} from '../../../utils/calculator/lazyEngines.ts';
 import { DEFAULT_SVG_PLOT_BUILDERS } from '../../../utils/calculator/store.ts';
 import type { CalculatorStore } from '../../../utils/calculator/storeCore.ts';
 import type {
@@ -35,16 +30,15 @@ import type {
     SkyrmionBranchSolution,
     SkyrmionSolverStatus,
 } from '../../../utils/micromag/skyrmionVariational.ts';
-import type { GammaConfig, SkyrmionThieleOutput } from '../../../utils/micromag/types.ts';
 import { SvgPlotCardWithLightbox } from './ChartExportLightbox.tsx';
 import {
+    BTN_JUMP,
     BTN_PRIMARY,
     BTN_SECONDARY,
     BTN_SMALL,
     BTN_SMALL_PRIMARY,
     FinalCopyButton,
     FinalInputRow,
-    FinalKpiBox,
     FinalPill,
     LabSubTabStrip,
     StandaloneInfoPopover,
@@ -69,6 +63,7 @@ export interface LabPlotsSolversProps {
     readonly activeSubTab?: PlotsSubTabId;
     readonly onSelectSubTab?: (subTab: PlotsSubTabId) => void;
     readonly onJumpToField?: (fieldKey: CalculatorFieldKey) => void;
+    readonly onJumpToThieleDynamics?: () => void;
 }
 
 const HELICITY_MODE_LABEL: Readonly<Record<'neel' | 'bloch', BilingualCopy>> = Object.freeze({
@@ -174,7 +169,6 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
     );
 
     const [showAstroid, setShowAstroid] = useState(false);
-    const [thieleOut, setThieleOut] = useState<SkyrmionThieleOutput | null>(null);
     const [solveElapsedSec, setSolveElapsedSec] = useState(0);
 
     const committedPlots = store.committedPlots.value;
@@ -221,110 +215,6 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
             onCommitAstroidPlot(buildStonerWohlfarthAstroidPlot({ B_Keff_T: bKeffNow }));
         }
     }, [currentSubTab, staticsValid, livePlotsSig, store, onCommitAstroidPlot]);
-
-    // Rigid-skyrmion Thiele dynamics (Advanced Mode): evaluates SOT & Zhang-Li Skyrmion Hall Angles and steady-state speeds
-    const skPolarity = store.skyrmionPolarity.value;
-    const alphaVal = store.fields.alpha.siValue.value ?? 0;
-    const msVal = store.fields.M_s.siValue.value;
-    const tVal = store.fields.t.siValue.value;
-    const tFmVal = store.fields.t_FM.siValue.value;
-    const jVal = store.fields.J.siValue.value;
-    const thetaShVal = store.fields.theta_SH.siValue.value;
-    const polVal = store.fields.Pol.siValue.value;
-    const xiVal = store.fields.xi.siValue.value ?? 0;
-    const gammaModeVal = store.gammaMode.value;
-    const gFacVal = store.fields.g_factor.siValue.value;
-    const fallbackGammaVal = store.confirmedFallbackGamma.value;
-
-    useEffect(() => {
-        if (!isAdvanced || currentSubTab !== 'skyrmion-solver' || !skActiveBranch) {
-            setThieleOut(null);
-            return;
-        }
-        let cancelled = false;
-        const resolvedGamma: GammaConfig | undefined =
-            gammaModeVal === 'g-factor'
-                ? gFacVal !== null && gFacVal > 0
-                    ? { mode: 'g-factor', g: gFacVal }
-                    : fallbackGammaVal !== null
-                      ? { mode: fallbackGammaVal }
-                      : undefined
-                : { mode: gammaModeVal };
-
-        void (async () => {
-            let bDlSot: number | undefined;
-            const effTfm = tFmVal ?? tVal;
-            if (
-                msVal !== null &&
-                msVal > 0 &&
-                effTfm !== null &&
-                effTfm > 0 &&
-                jVal !== null &&
-                thetaShVal !== null
-            ) {
-                const sotRes = await runSotAsync({
-                    M_s: msVal,
-                    t_FM: effTfm,
-                    J: jVal,
-                    theta_SH: thetaShVal,
-                });
-                if (sotRes.valid && sotRes.B_DL.value !== null) {
-                    bDlSot = sotRes.B_DL.value;
-                }
-            }
-
-            let uLlgStt: number | undefined;
-            if (msVal !== null && msVal > 0 && jVal !== null && polVal !== null) {
-                const zlRes = await runZhangLiAsync({
-                    M_s: msVal,
-                    J: jVal,
-                    Pol: polVal,
-                    xi: xiVal,
-                    ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
-                });
-                if (zlRes.valid && zlRes.u_LLG.value !== null) {
-                    uLlgStt = zlRes.u_LLG.value;
-                }
-            }
-
-            const thiele = await runSkyrmionThieleAsync({
-                c: skActiveBranch.c,
-                w: skActiveBranch.w,
-                polarity: skPolarity,
-                gamma_h: skActiveBranch.gamma_h,
-                alpha: Math.max(0, alphaVal),
-                ...(resolvedGamma !== undefined ? { gamma: resolvedGamma } : {}),
-                ...(bDlSot !== undefined ? { B_DL_sot: bDlSot } : {}),
-                ...(uLlgStt !== undefined ? { u_LLG_stt: uLlgStt } : {}),
-                xi_stt: xiVal,
-            });
-            if (!cancelled) {
-                setThieleOut(thiele.valid ? thiele : null);
-            }
-        })().catch(() => {
-            if (!cancelled) setThieleOut(null);
-        });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [
-        isAdvanced,
-        currentSubTab,
-        skActiveBranch,
-        skPolarity,
-        alphaVal,
-        msVal,
-        tVal,
-        tFmVal,
-        jVal,
-        thetaShVal,
-        polVal,
-        xiVal,
-        gammaModeVal,
-        gFacVal,
-        fallbackGammaVal,
-    ]);
 
     const paramSubtitle1D = buildActiveParameterSubtitle(store);
     const paramSubtitleSk = buildActiveParameterSubtitle(
@@ -1058,109 +948,44 @@ export function LabPlotsSolvers(props: LabPlotsSolversProps): JSX.Element {
                                     </div>
                                 </div>
 
-                                {/* Advanced Only: Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity */}
-                                {isAdvanced && thieleOut?.valid ? (
+                                {/* Cross-Module Shortcut to Relocated Thiele Dynamics in Module 03 */}
+                                {isAdvanced && skActiveBranch && props.onJumpToThieleDynamics ? (
                                     <div
-                                        data-skyrmion-thiele
-                                        class="border border-border rounded bg-background overflow-hidden min-w-0"
+                                        data-skyrmion-thiele-crosslink
+                                        class="border border-border rounded bg-surface px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs"
                                     >
-                                        <div class="px-3 py-2 bg-surface border-b border-border flex items-center justify-between gap-2 flex-wrap text-xs">
-                                            <span class="font-semibold text-foreground inline-flex items-center gap-1.5">
-                                                <Bi
-                                                    en="Rigid-Skyrmion Thiele Hall Angle & Steady-State Velocity"
-                                                    zh="刚性斯格明子 Thiele 霍尔偏转角与稳态驱动速度"
-                                                />
-                                                <StandaloneInfoPopover
-                                                    infoId="D_xx_Thiele"
-                                                    symbolForAria="Thiele dissipation D_xx and gyroconstant G"
-                                                />
-                                            </span>
-                                            <span class="cf-tabular text-text-muted">
-                                                <MathSym symbol="Q" /> ={' '}
-                                                <strong class="text-foreground">
-                                                    {thieleOut.Q_top.value === 1 ? '+1' : '\u22121'}
-                                                </strong>{' '}
-                                                · <var class="cf-math-base">G</var> ={' '}
-                                                <strong class="text-foreground">
-                                                    {formatScalarReadout(
-                                                        thieleOut.G_gyro.value,
-                                                        4,
-                                                    )}
-                                                </strong>{' '}
-                                                · <MathSym symbol="D_xx" /> ={' '}
-                                                <strong class="text-foreground">
-                                                    {formatScalarReadout(thieleOut.D_xx.value, 4)}
-                                                </strong>
-                                            </span>
-                                        </div>
-                                        <div class="p-3 space-y-2.5">
-                                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                                                <FinalKpiBox
-                                                    symbol="theta_SkH_SOT"
-                                                    infoId="theta_SkH_SOT"
-                                                    label={biCopy(
-                                                        'SOT Skyrmion Hall Angle',
-                                                        'SOT 斯格明子霍尔角',
-                                                    )}
-                                                    quantity={thieleOut.theta_SkH_SOT_deg}
-                                                    siUnit="deg"
-                                                    store={store}
-                                                />
-                                                <FinalKpiBox
-                                                    symbol="v_SOT"
-                                                    infoId="theta_SkH_SOT"
-                                                    label={biCopy(
-                                                        'SOT Steady-State Speed',
-                                                        'SOT 稳态漂移速率',
-                                                    )}
-                                                    quantity={thieleOut.v_SOT_mag}
-                                                    siUnit="m/s"
-                                                    store={store}
-                                                />
-                                                <FinalKpiBox
-                                                    symbol="theta_SkH_STT"
-                                                    infoId="theta_SkH_STT"
-                                                    label={biCopy(
-                                                        'Zhang-Li STT Hall Angle',
-                                                        'Zhang-Li 斯格明子霍尔角',
-                                                    )}
-                                                    quantity={thieleOut.theta_SkH_STT_deg}
-                                                    siUnit="deg"
-                                                    store={store}
-                                                />
-                                                <FinalKpiBox
-                                                    symbol="v_STT"
-                                                    infoId="theta_SkH_STT"
-                                                    label={biCopy(
-                                                        'Zhang-Li Steady-State Speed',
-                                                        'Zhang-Li 稳态漂移速率',
-                                                    )}
-                                                    quantity={thieleOut.v_STT_mag}
-                                                    siUnit="m/s"
-                                                    store={store}
-                                                />
-                                            </div>
-                                            <div class="text-[11.5px] text-text-muted leading-snug">
-                                                <Bi
-                                                    en="Evaluated from current Dynamics & Torque parameters ("
-                                                    zh="耦合当前“动力学与力矩”模块参数 ("
-                                                />
-                                                <MathSym symbol="J" />, <MathSym symbol="theta_SH" />
-                                                , <MathSym symbol="Pol" />, <MathSym symbol="xi" />
-                                                , <MathSym symbol="alpha" />
-                                                <Bi
-                                                    en="). At the Galilean compensation point "
-                                                    zh=")；在伽利略不变性补偿点 "
-                                                />
-                                                <MathSym symbol="xi" /> ={' '}
-                                                <MathSym symbol="alpha" />
-                                                <Bi
-                                                    en=", Zhang-Li transverse deflection vanishes identically ("
-                                                    zh=" 处，Zhang-Li 横向霍尔偏转严格归零 ("
-                                                />
-                                                <MathSym symbol="theta_SkH_STT" /> = 0°).
-                                            </div>
-                                        </div>
+                                        <span class="cf-sublabel text-text-muted">
+                                            <Bi
+                                                en="Solved equilibrium ("
+                                                zh="平衡变分解 ("
+                                            />
+                                            <MathSym symbol="R_Sk" />, <MathSym symbol="w" />
+                                            <Bi
+                                                en={
+                                                    store.enableSot.value ||
+                                                    store.enableZhangLi.value
+                                                        ? ') is synced to Dynamics & Torque for SOT / Zhang-Li Skyrmion Hall Angle and velocity:'
+                                                        : ') is synced to Dynamics & Torque for SOT / Zhang-Li Skyrmion Hall Angle and velocity (auto-enables SOT if both channels are off):'
+                                                }
+                                                zh={
+                                                    store.enableSot.value ||
+                                                    store.enableZhangLi.value
+                                                        ? ') 已自动同步至“动力学与力矩”模块以计算 SOT / Zhang-Li 斯格明子霍尔角与稳态速度：'
+                                                        : ') 已自动同步至“动力学与力矩”模块以计算 SOT / Zhang-Li 斯格明子霍尔角与稳态速度（若两通道均关闭，跳转时将自动开启 SOT）：'
+                                                }
+                                            />
+                                        </span>
+                                        <button
+                                            type="button"
+                                            data-action="jump-skyrmion-to-thiele"
+                                            onClick={props.onJumpToThieleDynamics}
+                                            class={BTN_JUMP}
+                                        >
+                                            <Bi
+                                                en="Open Thiele Hall Angle & Velocity →"
+                                                zh="前往 Thiele 霍尔角与稳态速度 →"
+                                            />
+                                        </button>
                                     </div>
                                 ) : null}
 

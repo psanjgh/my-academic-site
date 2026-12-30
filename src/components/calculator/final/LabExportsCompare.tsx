@@ -66,8 +66,10 @@ import {
     FinalDeltaSpan,
     FinalPill,
     LabSubTabStrip,
+    SoftWrapLogicalCodeView,
     StandaloneInfoPopover,
     ZeroAssumptionGateBanner,
+    splitLogicalCodeLines,
     type LabSubTabItem,
 } from './FinalPrimitives.tsx';
 import { ChemUnit, MathSym, RichBiProse, type DerivedInfoId } from './MathTokens.tsx';
@@ -1747,14 +1749,17 @@ export function LabExportsCompare(props: LabExportsCompareProps): JSX.Element {
                             </div>
                         ) : null}
 
-                        <div class="cf-code-scroll-wrap">
-                            <pre
-                                data-export-code-preview={activeFormat}
-                                class="cf-code m-0 p-3 border border-border rounded bg-surface text-foreground overflow-x-auto max-h-[380px]"
-                            >
-                                <code>{activePreviewText}</code>
-                            </pre>
-                        </div>
+                        <SoftWrapLogicalCodeView
+                            code={activePreviewText}
+                            dataExportFormat={activeFormat}
+                            maxHeightClass="max-h-[380px]"
+                            headerNote={
+                                <Bi
+                                    en={`${splitLogicalCodeLines(activePreviewText).length} logical \\n lines · soft-wrapped preview (Copy / Download preserves exact raw lines)`}
+                                    zh={`共 ${splitLogicalCodeLines(activePreviewText).length} 个真实 \\n 物理行 · 自动折行预览（复制或下载严格保持原始未换行文本）`}
+                                />
+                            }
+                        />
                     </div>
                 </section>
             ) : null}

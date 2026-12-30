@@ -1177,8 +1177,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '由第一性原理或非弹性散射最近邻海森堡交换常数 J_ij 映射得到的连续介质交换刚度系数。',
             ),
             convention: biCopy(
-                'Carefully match 1/2 \u2211 J_ij (double-counted bond pairs) vs \u2211 J_ij (unique bond pairs, 2x larger A_ex per J_ij).',
-                '务必核对文献哈密顿量采用 1/2 \u2211 J_ij 还是每键仅计一次的 \u2211 J_ij，两者映射系数相差精确的 2 倍。',
+                'Match 1/2 \u2211 J_ij (single-counted undirected bonds, equivalent to unique-bond sum over \u27e8ij\u27e9) vs \u2211 J_ij without 1/2 (ordered-pair double sum over i \u2260 j, yielding strictly 2\u00d7 larger A_ex per J_ij).',
+                '务必对齐文献哈密顿量约定：含 1/2 因子的 1/2 \u2211 J_ij（等价于无向单计键 \u2211\u27e8ij\u27e9 J_ij）与不含 1/2 的有序对双计键 \u2211 J_ij（i \u2260 j），相同 J_ij 数值下后者连续介质 A_ex 精确为前者的 2 倍。',
             ),
         },
         D_atom: {
@@ -1194,8 +1194,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '由晶格最近邻键合 Dzyaloshinskii-Moriya 矢量幅值 d_ij 长波展开映射得到的连续介质 DMI 常数。',
             ),
             convention: biCopy(
-                'Follows the same bond-counting convention (half-sum vs unique-bond double-sum) selected for Heisenberg J_ij.',
-                '与海森堡交换项保持一致的键求和约定（含 1/2 因子或无 1/2 双倍计数约定）。',
+                'Follows the same pair-summation convention selected for Heisenberg J_ij: 1/2 \u2211 (single-counted undirected bonds) vs \u2211 without 1/2 (ordered-pair double sum over i \u2260 j, 2\u00d7 continuum D).',
+                '与海森堡交换项保持同一求和约定：1/2 \u2211 单计键约定或不含 1/2 的有序对双计键约定（双计键下连续介质 D 精确为单计键的 2 倍）。',
             ),
         },
         K_u1_atom: {
@@ -2319,7 +2319,7 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
             equation: () => (
                 <span>
                     <var class="cf-math-base">H</var>
-                    <sub>DM</sub> = {'\u2212'}(1/2) {'\u2211'}
+                    <sub>DM</sub> = +(1/2) {'\u2211'}
                     <sub>i{'\u2260'}j</sub> <var class="cf-math-base">d</var>
                     <sub>ij</sub> {'\u00b7'} (<var class="cf-math-base">S</var>
                     <sub>i</sub> {'\u00d7'} <var class="cf-math-base">S</var>
@@ -2331,8 +2331,8 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 '相邻磁性原子键上的微观 Dzyaloshinskii-Moriya 反对称交换矢量幅值。',
             ),
             convention: biCopy(
-                'Entered in [meV] per bond for unit spins |S_i| = 1, using the same half-sum or unique-pair convention as J_ij.',
-                '针对归一化单位自旋以 [meV] 输入，求和因子约定与海森堡交换项 J_ij 自动保持同步。',
+                'Entered in [meV] per bond for unit spins |S_i| = 1, following the active 1/2 \u2211 (single-bond) or \u2211 without 1/2 (ordered-pair double-sum, 2\u00d7 continuum D) toggle.',
+                '针对归一化单位自旋 |S_i| = 1 以 [meV] 输入，自动跟随当前选中的 1/2 \u2211 单计键或无 1/2 有序对双计键约定（双计键下连续介质 D 精确为 2 倍）。',
             ),
         },
         in_k_u: {
@@ -2617,16 +2617,16 @@ export const DERIVED_QUANTITY_INFO: Readonly<Record<DerivedInfoId, DerivedQuanti
                 <span>
                     <MathSym symbol="D_ind" /> (<MathSym symbol="C_nv" /> N{'\u00e9'}el) vs{' '}
                     <MathSym symbol="D_bulk" /> (<var class="cf-math-base">T</var>/<var class="cf-math-base">O</var>{' '}
-                    Bloch)
+                    Bloch) [<ChemUnit unit="J/m^2" />]
                 </span>
             ),
             meaning: biCopy(
-                'Selects the active crystallographic DMI symmetry channel: interfacial C_nv (stabilizing radial N\u00e9el textures) or chiral bulk T/O (stabilizing Bloch helices).',
-                '选择主导晶体对称性 DMI 通道：界面反演破缺型 D_ind（稳定径向 N\u00e9el 织构）或手性体相型 D_bulk（稳定环向 Bloch 螺旋）。',
+                'Selects the active crystallographic DMI symmetry channel (and target mapping for microscopic d_ij): interfacial D_ind (C_nv inversion-broken interfaces stabilizing radial N\u00e9el textures) or bulk D_bulk (chiral T/O crystals stabilizing Bloch helices).',
+                '选择主导晶体对称性 DMI 通道（及微观 DM 矢量 d_ij 的连续介质写入目标）：界面反演破缺型 D_ind（C_nv 对称性，稳定径向 N\u00e9el 织构）或手性体相型 D_bulk（B20 等 T/O 手性晶体，稳定环向 Bloch 螺旋）。',
             ),
             convention: biCopy(
-                'Stock MuMax3 engine/exchange.go forbids non-zero Dind and Dbulk simultaneously; keep the inactive channel at 0 when exporting .mx3 scripts.',
-                '标准 MuMax3 内核 engine/exchange.go 禁止同时启用非零 Dind 与 Dbulk；导出脚本前请保持非主导通道为 0。',
+                'Stock MuMax3 engine/exchange.go enforces single-channel exclusivity (forbidding non-zero Dind and Dbulk simultaneously); switching or applying a target automatically zeroes the inactive DMI channel.',
+                '标准 MuMax3 内核 engine/exchange.go 要求单通道互斥（禁止同时启用非零 Dind 与 Dbulk）；切换对称性或从晶格映射写入目标通道时会自动将另一 DMI 通道置 0。',
             ),
         },
         in_gamma_mode: {

@@ -375,6 +375,8 @@ export function decodePermalinkQuery(rawSearch: string): DecodedPermalinkResult 
             demagMode = 'aharoni-prism';
         } else if (dmVal === 'film' || dmVal === 'thin-film') {
             demagMode = 'thin-film';
+        } else if (dmVal === 'auto') {
+            demagMode = undefined;
         } else {
             skippedInvalidKeys.push('dm');
         }
@@ -570,7 +572,23 @@ export function writePermalinkToHistory(
     const searchPart = query.length > 0 ? `?${query}` : '';
     const nextUrl = `${loc.pathname}${searchPart}${loc.hash || ''}`;
 
+    // Privacy guardrail: when updating the real browser `window.history`, prefer the
+    // pre-`gtag.js` native `replaceState` captured in `BaseLayout.astro` so GA4 Enhanced
+    // Measurement history listeners never intercept `/calculator/?v=1&...` query updates.
+    const preGtagNativeReplace =
+        options?.historyRef === undefined && typeof window !== 'undefined'
+            ? (
+                  window as unknown as {
+                      __portfolioNativeReplaceState?: History['replaceState'] | null;
+                  }
+              ).__portfolioNativeReplaceState
+            : undefined;
+
     // CRITICAL: Always pass `hist.state` as first argument for `<ClientRouter />` compatibility
-    hist.replaceState(hist.state, '', nextUrl);
+    if (typeof preGtagNativeReplace === 'function') {
+        preGtagNativeReplace.call(hist, hist.state, '', nextUrl);
+    } else {
+        hist.replaceState(hist.state, '', nextUrl);
+    }
     return nextUrl;
 }

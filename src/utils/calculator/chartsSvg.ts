@@ -1334,7 +1334,7 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
             positionPx: mapLinearX(kappaOneCrossTr, xDomain, box),
             strokeToken: 'muted',
             dashStyle: 'dotted',
-            label: 'kappa(T) = 1',
+            label: '\u03ba(T) = 1',
         });
         const crossY =
             kappaOneCrossM === 0
@@ -1353,7 +1353,7 @@ export function buildCallenCallenPlot(input: CallenCallenPlotInput): SvgPlotDocu
             radiusPx: 4,
             strokeToken: 'foreground',
             fillToken: 'background',
-            label: `kappa = 1 (T/T_C = ${kappaOneCrossTr.toFixed(2)}, m = ${kappaOneCrossM.toFixed(2)})`,
+            label: `\u03ba = 1 (T/T_C = ${kappaOneCrossTr.toFixed(2)}, m = ${kappaOneCrossM.toFixed(2)})`,
         });
     }
 

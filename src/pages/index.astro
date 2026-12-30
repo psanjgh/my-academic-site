@@ -3,6 +3,7 @@ import { getEntry, render } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { PAGES, PAGES_ZH } from "../config";
 import { hasLatexMath } from "../utils/adapters";
+import { buildHomeStructuredData } from "../utils/schema";
 
 // Load bio content
 const bioEntry = await getEntry("bio", "bio");
@@ -10,9 +11,17 @@ const { Content: BioContent } = bioEntry
 	? await render(bioEntry)
 	: { Content: null };
 const hasMath = hasLatexMath(bioEntry?.body);
+const homeStructuredData = buildHomeStructuredData(Astro.site);
 ---
 
-<BaseLayout title={PAGES.home.title} hasMath={hasMath}>
+<BaseLayout
+	title="PeiYu Cai | Computational Magnetism & 2D Spintronics"
+	titleZh="蔡培煜 | 计算磁学与二维自旋电子学"
+	description={PAGES.home.description}
+	descriptionZh={PAGES_ZH.home?.description}
+	hasMath={hasMath}
+	structuredData={homeStructuredData}
+>
 	<div class="container-narrow">
 		{
 			(PAGES.home.title || PAGES.home.subtitle) && (
@@ -20,8 +29,11 @@ const hasMath = hasLatexMath(bioEntry?.body);
 					{PAGES.home.title && (
 						<h1 class="page-title"><span class="lang-en" lang="en">{PAGES.home.title}</span><span class="lang-zh" lang="zh-CN">{PAGES_ZH.home?.title || '关于我'}</span></h1>
 					)}
-					{PAGES.home.subtitle && (
-						<p class="page-subtitle">{PAGES.home.subtitle}</p>
+					{(PAGES.home.subtitle || PAGES_ZH.home?.subtitle) && (
+						<p class="page-subtitle">
+							<span class="lang-en" lang="en">{PAGES.home.subtitle}</span>
+							<span class="lang-zh" lang="zh-CN">{PAGES_ZH.home?.subtitle || PAGES.home.subtitle}</span>
+						</p>
 					)}
 				</header>
 			)
