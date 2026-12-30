@@ -49,10 +49,12 @@ const bio = defineCollection({
     loader: glob({ pattern: "bio.md", base: "./src/content" }),
     schema: ({ image }) => z.object({
         name: z.string(),
+        name_zh: z.string().optional(),
         avatar: image(),
         shortBio: z.string().optional(),
         shortBio_zh: z.string().optional(),
         institution: z.string().optional(),
+        institution_zh: z.string().optional(),
     }),
 });
 
@@ -73,6 +75,7 @@ const cv = defineCollection({
     loader: glob({ pattern: "cv.md", base: "./src/content" }),
     schema: z.object({
         name: z.string(),
+        name_zh: z.string().optional(),
         title: z.string(),
         experience: z.array(z.object({
             role: z.string(),

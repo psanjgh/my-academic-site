@@ -1,0 +1,281 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CalcFinalApp from "../components/calculator/final/CalcFinalApp.tsx";
+import { PAGES, PAGES_ZH, SITE } from "../config";
+import { buildCalculatorStructuredData } from "../utils/schema";
+import { toBaseHref } from "../utils/url";
+
+const pageMeta = PAGES.calculator;
+const pageMetaZh = PAGES_ZH.calculator;
+const siteSuffix = SITE.title.includes(" | ") ? (SITE.title.split(" | ")[0] || SITE.author) : SITE.title;
+const siteSuffixZh = SITE.authorZh || "蔡培煜";
+
+const calculatorJsonLd = buildCalculatorStructuredData({
+    name: pageMeta.title,
+    alternateName: pageMetaZh.title,
+    description: pageMeta.description ?? "",
+    softwareVersion: "3.0.0",
+    site: Astro.site,
+});
+
+const localeDocumentMeta = {
+    titleEn: `${pageMeta.title} | ${siteSuffix}`,
+    titleZh: `${pageMetaZh.title} | ${siteSuffixZh}`,
+    descriptionEn: pageMeta.description ?? "",
+    descriptionZh: pageMetaZh.description ?? "",
+};
+
+const bibtexSnippet = `@software{cai2026micromagcalc,
+  author  = {Cai, PeiYu},
+  title   = {Micromagnetic \\& {MuMax3} Calculator},
+  year    = {2026},
+  version = {3.0.0},
+  url     = {https://peiyucai.com/calculator/},
+  note    = {Open-source browser-local micromagnetic simulation and magnetometry workspace (MIT License)}
+}`;
+---
+
+<BaseLayout
+    title={pageMeta.title}
+    titleZh={pageMetaZh.title}
+    description={pageMeta.description}
+    descriptionZh={pageMetaZh.description}
+    ogImage="calculator-og.png"
+    ogImageAlt="Micromagnetic & MuMax3 Calculator by PeiYu Cai"
+    twitterCard="summary_large_image"
+    hasMath={false}
+    structuredData={calculatorJsonLd}
+>
+    <Fragment slot="head">
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+    </Fragment>
+
+    <div class="cf-page-shell lg:-mt-2 space-y-1.5 min-w-0 max-w-full">
+        <header class="border-b border-border pb-1 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-0.5">
+            <div class="flex items-baseline gap-2 flex-wrap min-w-0">
+                <h1 class="text-base sm:text-lg font-bold tracking-tight text-foreground m-0">
+                    <span class="lang-en" lang="en">{pageMeta.title}</span>
+                    <span class="lang-zh" lang="zh-CN">{pageMetaZh.title}</span>
+                </h1>
+                <span class="text-xs text-text-muted">
+                    <span class="lang-en" lang="en">{pageMeta.subtitle}</span>
+                    <span class="lang-zh" lang="zh-CN">{pageMetaZh.subtitle}</span>
+                </span>
+            </div>
+        </header>
+
+        <CalcFinalApp client:load localeDocumentMeta={localeDocumentMeta} />
+
+        <!-- Static Pre-Hydration Methodological Scope & Academic Citation Reference Strip (0 B framework JS) -->
+        <div class="cf-reference-notes mt-4 pt-2.5 border-t border-border min-w-0">
+            <div class="cf-ref-bar">
+                <span class="cf-ref-meta">
+                    <span class="lang-en" lang="en">100% browser-local · SI base units · MIT License</span>
+                    <span class="lang-zh" lang="zh-CN">100% 浏览器本地计算 · SI 国际单位基准 · MIT 开源许可</span>
+                </span>
+                <div class="cf-ref-actions">
+                    <a
+                        href={toBaseHref("/CITATION.cff")}
+                        target="_blank"
+                        rel="noopener"
+                        data-astro-reload
+                        class="cf-ref-link link"
+                    >
+                        <code>CITATION.cff</code> ↗
+                    </a>
+                    <button
+                        type="button"
+                        id="calc-copy-bibtex-btn"
+                        data-label-en="Copy BibTeX"
+                        data-label-zh="复制 BibTeX"
+                        data-copied-en="Copied BibTeX"
+                        data-copied-zh="已复制 BibTeX"
+                        class="cf-ref-copy-btn"
+                    >
+                        <span class="lang-en" lang="en" data-bibtex-btn-en>Copy BibTeX</span>
+                        <span class="lang-zh" lang="zh-CN" data-bibtex-btn-zh>复制 BibTeX</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="cf-ref-disclosures">
+                <details class="cf-ref-details" data-ref-details="methodology">
+                    <summary class="cf-ref-summary">
+                        <span class="lang-en" lang="en">Methodological Scope &amp; Physical Conventions</span>
+                        <span class="lang-zh" lang="zh-CN">物理模型口径与符号约定</span>
+                    </summary>
+                    <section
+                        aria-labelledby="calc-methodology-heading"
+                        class="cf-ref-panel space-y-2.5"
+                    >
+                        <div class="pb-1.5 border-b border-border flex items-center justify-between gap-2 flex-wrap">
+                            <h2 id="calc-methodology-heading" class="text-xs font-semibold tracking-tight text-foreground m-0">
+                                <span class="lang-en" lang="en">Methodological Scope, Physical Conventions &amp; Local Privacy</span>
+                                <span class="lang-zh" lang="zh-CN">物理模型口径、符号约定与本地隐私说明</span>
+                            </h2>
+                            <span class="text-[11px] text-text-muted">
+                                <span class="lang-en" lang="en">Zero server uploads · All files stay in browser memory</span>
+                                <span class="lang-zh" lang="zh-CN">零服务器上传 · 导入文件仅在本地浏览器内存中处理</span>
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed text-foreground">
+                            <div class="space-y-1">
+                                <h3 class="text-xs font-semibold text-foreground m-0">
+                                    <span class="lang-en" lang="en">Characteristic Scales &amp; 7-Smooth cuFFT Grids</span>
+                                    <span class="lang-zh" lang="zh-CN">微磁特征尺度与 7-Smooth cuFFT 网格诊断</span>
+                                </h3>
+                                <p class="text-xs text-text-muted m-0 leading-relaxed">
+                                    <span class="lang-en" lang="en">
+                                        Evaluates magnetostatic exchange length (<span class="cf-ref-math"><var>l</var><sub>ex</sub></span>), Bloch/N&eacute;el domain-wall parameter (<span class="cf-ref-math"><var>&Delta;</var><sub>eff</sub></span>), effective perpendicular anisotropy (<span class="cf-ref-math"><var>K</var><sub>eff</sub></span> under thin-film or 3D Aharoni prism demagnetization), quality factor <span class="cf-ref-math"><var>Q</var></span>, critical DMI threshold <span class="cf-ref-math"><var>D</var><sub>c</sub></span>, and chiral stability ratio <span class="cf-ref-math"><var>&kappa;</var> = |<var>D</var>|/<var>D</var><sub>c</sub></span>. Checks MuMax3 &#123;2, 3, 5, 7&#125; 7-smooth cuFFT grid factorization, neighbor spin angles (<span class="cf-ref-math">&Delta;<var>&theta;</var><sub>max</sub> &lt; <span class="cf-ref-unit">20&deg;</span></span>), single-layer <span class="cf-ref-math"><var>N</var><sub>z</sub> = 1</span> discretization, GPU VRAM footprint, and OVF frame sizes.
+                                    </span>
+                                    <span class="lang-zh" lang="zh-CN">
+                                        实时评估静磁交换长度 (<span class="cf-ref-math"><var>l</var><sub>ex</sub></span>)、有效畴壁宽度参数 (<span class="cf-ref-math"><var>&Delta;</var><sub>eff</sub></span>)、有效垂直各向异性 <span class="cf-ref-math"><var>K</var><sub>eff</sub></span>（支持二维薄板极限与三维 Aharoni 棱柱退磁因子）、品质因子 <span class="cf-ref-math"><var>Q</var></span>、热力学临界 DMI <span class="cf-ref-math"><var>D</var><sub>c</sub></span> 与手性失稳比 <span class="cf-ref-math"><var>&kappa;</var> = |<var>D</var>|/<var>D</var><sub>c</sub></span>；自动校验 MuMax3 &#123;2, 3, 5, 7&#125; 7-Smooth cuFFT 网格质因数、相邻晶格最大自旋夹角 (<span class="cf-ref-math">&Delta;<var>&theta;</var><sub>max</sub> &lt; <span class="cf-ref-unit">20&deg;</span></span>)、单层 <span class="cf-ref-math"><var>N</var><sub>z</sub> = 1</span> 离散口径、显存占用与单帧 OVF 体积。
+                                    </span>
+                                </p>
+                            </div>
+
+                            <div class="space-y-1">
+                                <h3 class="text-xs font-semibold text-foreground m-0">
+                                    <span class="lang-en" lang="en">SQUID / VSM Magnetometry &amp; Multiscale Bridging</span>
+                                    <span class="lang-zh" lang="zh-CN">SQUID / VSM 实验磁矩换算与跨尺度映射</span>
+                                </h3>
+                                <p class="text-xs text-text-muted m-0 leading-relaxed">
+                                    <span class="lang-en" lang="en">
+                                        Converts experimental magnetometry observables across CGS and SI conventions: mass magnetization (<span class="cf-ref-unit">emu/g</span>) with XRD crystal density, unit-cell magnetic moment (<span class="cf-ref-unit">&mu;<sub>B</sub>/f.u.</span> via a 118-element IUPAC chemical formula parser), and thin-flake total moment (<span class="cf-ref-unit">emu</span>) into <span class="cf-ref-math"><var>M</var><sub>s</sub></span> (<span class="cf-ref-unit">A/m</span>, <span class="cf-ref-unit">emu/cm<sup>3</sup></span>, <span class="cf-ref-math"><var>&mu;</var><sub>0</sub><var>M</var><sub>s</sub></span> in <span class="cf-ref-unit">T</span>, and <span class="cf-ref-math">4&pi;<var>M</var><sub>s</sub></span> in <span class="cf-ref-unit">G</span>). Bridges DFT Heisenberg <span class="cf-ref-math"><var>J</var></span>, Moriya <span class="cf-ref-math"><var>d</var></span>, and single-ion anisotropy onto continuum micromagnetics across square, cubic, triangular, and honeycomb lattices.
+                                    </span>
+                                    <span class="lang-zh" lang="zh-CN">
+                                        支持实验磁测量 CGS 与 SI 双向闭环换算：结合 118 元素 IUPAC 化学式解析器，将质量磁化强度 (<span class="cf-ref-unit">emu/g</span>)、晶胞磁矩 (<span class="cf-ref-unit">&mu;<sub>B</sub>/f.u.</span>) 与二维薄片总磁矩 (<span class="cf-ref-unit">emu</span>) 精确映射为饱和磁化强度 <span class="cf-ref-math"><var>M</var><sub>s</sub></span>（<span class="cf-ref-unit">A/m</span>、<span class="cf-ref-unit">emu/cm<sup>3</sup></span>、<span class="cf-ref-math"><var>&mu;</var><sub>0</sub><var>M</var><sub>s</sub></span> [<span class="cf-ref-unit">T</span>] 及 <span class="cf-ref-math">4&pi;<var>M</var><sub>s</sub></span> [<span class="cf-ref-unit">G</span>]），并将正方、立方、三角与蜂窝晶格的 DFT 海森堡交换 <span class="cf-ref-math"><var>J</var></span>、Moriya 矢量 <span class="cf-ref-math"><var>d</var></span> 与单离子各向异性映射至连续介质刚度参数。
+                                    </span>
+                                </p>
+                            </div>
+
+                            <div class="space-y-1">
+                                <h3 class="text-xs font-semibold text-foreground m-0">
+                                    <span class="lang-en" lang="en">DMI Sign Conventions, Skyrmions &amp; Tilted L-TEM</span>
+                                    <span class="lang-zh" lang="zh-CN">DMI 符号约定、斯格明子变分求解与倾角 L-TEM</span>
+                                </h3>
+                                <p class="text-xs text-text-muted m-0 leading-relaxed">
+                                    <span class="lang-en" lang="en">
+                                        Includes 33 single-source literature presets with DOI provenance covering Permalloy, Pt/Co, YIG, and 2D van der Waals ferromagnets (<span class="cf-ref-chem">Fe<sub>3</sub>GaTe<sub>2</sub></span>, <span class="cf-ref-chem">Fe<sub>3</sub>GeTe<sub>2</sub></span>), with explicit mapping between MuMax3 Lifshitz <code>Dind</code> and Damon-Eshbach BLS cycloid <span class="cf-ref-math"><var>D</var></span> sign conventions. Runs a Web-Worker-isolated finite-thickness axisymmetric skyrmion variational solver (nonlocal Hankel magnetostatics) alongside 2D topological spin-texture rendering, discrete Berg-L&uuml;scher charge <span class="cf-ref-math"><var>Q</var><sub>BL</sub></span>, and thin-sample tilted Fresnel Lorentz TEM phase contrast.
+                                    </span>
+                                    <span class="lang-zh" lang="zh-CN">
+                                        内置 33 组带 DOI 文献溯源的单源材料预设（覆盖 Permalloy、Pt/Co、YIG 及二维范德瓦尔斯铁磁体 <span class="cf-ref-chem">Fe<sub>3</sub>GaTe<sub>2</sub></span>、<span class="cf-ref-chem">Fe<sub>3</sub>GeTe<sub>2</sub></span>），支持 MuMax3 Lifshitz <code>Dind</code> 与 Damon-Eshbach BLS 旋轮线 <span class="cf-ref-math"><var>D</var></span> 符号约定显式切换；在独立 Web Worker 线程中求解含非局域 Hankel 静磁核的有限厚度斯格明子变分平衡半径，并提供二维拓扑自旋织构、离散 Berg-L&uuml;scher 拓扑荷 <span class="cf-ref-math"><var>Q</var><sub>BL</sub></span> 及样品倾角 Fresnel 洛伦兹电镜衬度模拟。
+                                    </span>
+                                </p>
+                            </div>
+
+                            <div class="space-y-1">
+                                <h3 class="text-xs font-semibold text-foreground m-0">
+                                    <span class="lang-en" lang="en">FMR, Spintronics &amp; Local <code>.mx3</code> / <code>.ovf</code> Tools</span>
+                                    <span class="lang-zh" lang="zh-CN">铁磁共振、自旋力矩及本地 <code>.mx3</code> / <code>.ovf</code> 工具</span>
+                                </h3>
+                                <p class="text-xs text-text-muted m-0 leading-relaxed">
+                                    <span class="lang-en" lang="en">
+                                        Models Kittel ferromagnetic resonance (FMR) dispersion and Gilbert linewidth, broadband sinc-pulse FFT Nyquist windows, interfacial spin-orbit torque (native Slonczewski vs. decoupled custom field terms), bulk Zhang-Li spin-transfer torque (including <code>g != 2</code> drift-velocity checks), and Thiele skyrmion Hall drift. All dropped <code>.mx3</code> scripts (19-code static audit &amp; one-click mesh repair) and <code>.ovf</code> magnetization files (OVF 1.0/2.0 text/binary conversion) stay strictly in local browser memory.
+                                    </span>
+                                    <span class="lang-zh" lang="zh-CN">
+                                        涵盖 Kittel 铁磁共振频散与 Gilbert 线宽、宽带 sinc 脉冲 FFT 奈奎斯特窗口诊断、界面自旋轨道力矩（原生 Slonczewski 与解耦自定义场双模式）、体相 Zhang-Li 自旋转移力矩（含 <code>g != 2</code> 漂移速度修正提示）及 Thiele 斯格明子霍尔漂移解析。所有导入的 <code>.mx3</code> 脚本（19 项静态物理审计与一键网格修复）与 <code>.ovf</code> 磁化场文件（OVF 1.0/2.0 文本/二进制互转）均严格在本地浏览器内存中处理。
+                                    </span>
+                                </p>
+                            </div>
+                        </div>
+                    </section>
+                </details>
+
+                <details class="cf-ref-details" data-ref-details="citation">
+                    <summary class="cf-ref-summary">
+                        <span class="lang-en" lang="en">Academic Citation &amp; BibTeX</span>
+                        <span class="lang-zh" lang="zh-CN">学术引用格式与 BibTeX</span>
+                    </summary>
+                    <section
+                        aria-labelledby="calc-citation-heading"
+                        class="cf-ref-panel space-y-2 text-xs"
+                    >
+                        <h2 id="calc-citation-heading" class="text-xs font-semibold tracking-tight text-foreground m-0 pb-1.5 border-b border-border">
+                            <span class="lang-en" lang="en">Academic Citation &amp; Software License</span>
+                            <span class="lang-zh" lang="zh-CN">学术引用格式与开源许可</span>
+                        </h2>
+                        <p class="text-xs text-text-muted m-0 leading-relaxed">
+                            <span class="lang-en" lang="en">
+                                If this tool assists your simulation design, magnetometry analysis, or teaching, please cite: <strong>PeiYu Cai</strong>, <em>Micromagnetic &amp; MuMax3 Calculator</em> (v3.0.0, 2026), <a href="https://peiyucai.com/calculator/" class="link">https://peiyucai.com/calculator/</a> (MIT-licensed software; machine-readable metadata in <code>CITATION.cff</code>; always cite primary literature DOIs when using Materials Explorer presets).
+                            </span>
+                            <span class="lang-zh" lang="zh-CN">
+                                若本工具对您的微磁仿真设计、实验磁矩换算或教学有所助益，欢迎引用：<strong>蔡培煜</strong>，<em>Micromagnetic &amp; MuMax3 Calculator</em> (v3.0.0, 2026)，<a href="https://peiyucai.com/calculator/" class="link">https://peiyucai.com/calculator/</a>（软件源码遵循 MIT 开源许可，机器可读元数据见 <code>CITATION.cff</code>；使用材料预设库时请同时引用对应原始文献 DOI）。
+                            </span>
+                        </p>
+                        <pre class="cf-ref-pre m-0 p-2.5 rounded border border-border overflow-x-auto text-[11px] leading-snug"><code id="calc-bibtex-code" class="text-[11px] text-foreground">{bibtexSnippet}</code></pre>
+                    </section>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <script is:inline>
+        if (!window.__calcBibtexCopyBound) {
+            window.__calcBibtexCopyBound = true;
+            const copyTextWithFallback = async (text) => {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        return true;
+                    } catch {}
+                }
+                if (!document.body) return false;
+                const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                const ta = document.createElement("textarea");
+                ta.value = text;
+                ta.setAttribute("readonly", "");
+                ta.setAttribute("aria-hidden", "true");
+                ta.tabIndex = -1;
+                ta.style.position = "fixed";
+                ta.style.top = "-9999px";
+                ta.style.left = "-9999px";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                try {
+                    ta.focus({ preventScroll: true });
+                    ta.select();
+                    ta.setSelectionRange(0, text.length);
+                    const legacyExec = Reflect.get(document, "execCommand");
+                    return typeof legacyExec === "function" ? Boolean(legacyExec.call(document, "copy")) : false;
+                } catch {
+                    return false;
+                } finally {
+                    ta.remove();
+                    if (prevActive) prevActive.focus({ preventScroll: true });
+                }
+            };
+            document.addEventListener("click", (ev) => {
+                const rawTarget = ev.target;
+                const el =
+                    rawTarget instanceof Element
+                        ? rawTarget
+                        : rawTarget && rawTarget.parentElement
+                          ? rawTarget.parentElement
+                          : null;
+                const target = el ? el.closest("#calc-copy-bibtex-btn") : null;
+                if (!target) return;
+                const codeEl = document.getElementById("calc-bibtex-code");
+                const rawText = codeEl ? codeEl.textContent || "" : "";
+                if (!rawText) return;
+                const enSpan = target.querySelector("[data-bibtex-btn-en]");
+                const zhSpan = target.querySelector("[data-bibtex-btn-zh]");
+                copyTextWithFallback(rawText).then((ok) => {
+                    if (!ok) return;
+                    if (window.__calcBibtexTimer) {
+                        clearTimeout(window.__calcBibtexTimer);
+                    }
+                    if (enSpan) enSpan.textContent = target.getAttribute("data-copied-en") || "Copied BibTeX";
+                    if (zhSpan) zhSpan.textContent = target.getAttribute("data-copied-zh") || "已复制 BibTeX";
+                    window.__calcBibtexTimer = setTimeout(() => {
+                        window.__calcBibtexTimer = null;
+                        if (enSpan) enSpan.textContent = target.getAttribute("data-label-en") || "Copy BibTeX";
+                        if (zhSpan) zhSpan.textContent = target.getAttribute("data-label-zh") || "复制 BibTeX";
+                    }, 1800);
+                });
+            });
+        }
+    </script>
+</BaseLayout>

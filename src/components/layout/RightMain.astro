@@ -4,8 +4,10 @@ import Footer from "./Footer.astro";
 ---
 
 <div class="main-content">
-    <Navbar />
-    <main class="main-body">
+    <header class="site-header">
+        <Navbar />
+    </header>
+    <main id="main-content" tabindex="-1" class="main-body">
         <slot />
     </main>
     <Footer />

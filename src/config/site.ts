@@ -3,6 +3,7 @@ import type { SiteConfig, ThemeConfig, AnalyticsConfig } from "../types";
 export const SITE: SiteConfig = {
     website: "https://peiyucai.com",
     author: "PeiYu Cai",
+    authorZh: "蔡培煜",
     desc: "PeiYu Cai is a University of Edinburgh PhD researcher specializing in computational magnetism, 2D van der Waals spintronics, and skyrmion dynamics.",
     title: "PeiYu Cai | Academic Portfolio",
     ogImage: "ogImage.jpg",

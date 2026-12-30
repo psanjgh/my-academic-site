@@ -6,6 +6,7 @@ export interface SiteVerificationConfig {
 export interface SiteConfig {
     website: string;
     author: string;
+    authorZh?: string;
     desc: string;
     title: string;
     ogImage: string;
@@ -29,12 +30,14 @@ export interface NavLink {
     href: string;
     label: string;
     isActive: boolean;
+    kind?: "academic" | "tool";
 }
 
 export interface SocialLink {
     name: string;
     href: string;
     linkTitle: string;
+    linkTitleZh?: string;
     isActive: boolean;
 }
 

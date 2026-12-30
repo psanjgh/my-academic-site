@@ -1,0 +1,1033 @@
+/*
+ * Stage 4 Unified Production Candidate Stylesheet (`src/components/calculator/final/calc-final.css`)
+ *
+ * Scoped strictly to `.cf-root` so zero rules bleed onto any other page or component.
+ * Zero external webfont requests (0 KB external):
+ * - UI & CJK labels: site-bundled Inter (400-600) + native OS CJK sans (PingFang SC, Microsoft YaHei, Noto Sans SC)
+ * - Live numbers, inputs & KPIs: site-bundled Inter (500 inputs; 600 Light / 500 Dark KPIs) with tabular-nums lining-nums
+ * - Physics math symbols (<var>): screen-hinted serif true italic (Georgia, "Times New Roman", Times, serif) at 1.05x
+ * - .mx3 code & copyable SI strings: site-bundled JetBrains Mono (400) at 0.92x
+ */
+
+.cf-root {
+    --cf-ui-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --cf-cjk-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --cf-popover-font: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --cf-num-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --cf-math-font: Georgia, "Times New Roman", Times, serif;
+    --cf-code-font: "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    /* WCAG-AA-verified 3-tier surface hierarchy (resolves flat `--surface === --background` themes):
+     * 1. Page canvas backdrop: var(--background) (#f9fafb Light / #241f1c Dark)
+     * 2. Elevated functional cards & editable inputs: var(--cf-card-bg) (#ffffff Light / #241f1c Dark)
+     * 3. Recessed container wells, card headers & decks: var(--cf-well-bg) (#f9fafb Light / #1c1815 Dark) */
+    --cf-card-bg: #ffffff;
+    --cf-well-bg: var(--surface);
+    --cf-plot-series-2: #b22222;
+    --cf-plot-series-3: #0f766e;
+    --cf-delta-up-fg: #047857;
+    --cf-delta-up-bg: rgba(4, 120, 87, 0.09);
+    --cf-delta-down-fg: #b91c1c;
+    --cf-delta-down-bg: rgba(185, 28, 28, 0.09);
+    font-family: var(--cf-ui-font);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--foreground);
+    font-kerning: normal;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cf-root {
+        --cf-card-bg: var(--background);
+        --cf-well-bg: #1c1815;
+        --cf-plot-series-2: #7dd3fc;
+        --cf-plot-series-3: #6ee7b7;
+        --cf-delta-up-fg: #6ee7b7;
+        --cf-delta-up-bg: rgba(110, 231, 183, 0.12);
+        --cf-delta-down-fg: #fca5a5;
+        --cf-delta-down-bg: rgba(252, 165, 165, 0.12);
+    }
+}
+
+[data-theme="dark"] .cf-root {
+    --cf-card-bg: var(--background);
+    --cf-well-bg: #1c1815;
+    --cf-plot-series-2: #7dd3fc;
+    --cf-plot-series-3: #6ee7b7;
+    --cf-delta-up-fg: #6ee7b7;
+    --cf-delta-up-bg: rgba(110, 231, 183, 0.12);
+    --cf-delta-down-fg: #fca5a5;
+    --cf-delta-down-bg: rgba(252, 165, 165, 0.12);
+}
+
+/* WCAG AA safeguard: prevent global `p { opacity: 0.92 }` from dimming muted or foreground text */
+.cf-root p,
+.cf-root .cf-label,
+.cf-root .cf-sublabel,
+.cf-root .cf-unit,
+.cf-root .cf-pill,
+.cf-root .cf-hint {
+    opacity: 1;
+}
+
+/* Keep subscripts and superscripts crisp without inflating line height */
+.cf-root sub,
+.cf-root sup,
+.cf-page-shell .cf-reference-notes sub,
+.cf-page-shell .cf-reference-notes sup {
+    font-size: 0.74em;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+}
+
+.cf-root sup,
+.cf-page-shell .cf-reference-notes sup {
+    top: -0.44em;
+}
+
+.cf-root sub,
+.cf-page-shell .cf-reference-notes sub {
+    bottom: -0.22em;
+}
+
+/* Route-scoped static pre-hydration compact reference & citation strip below .cf-root */
+.cf-page-shell .cf-reference-notes {
+    --cf-ref-card-bg: #ffffff;
+    --cf-ref-well-bg: var(--surface);
+    font-family: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cf-page-shell .cf-reference-notes {
+        --cf-ref-card-bg: var(--background);
+        --cf-ref-well-bg: #1c1815;
+    }
+}
+
+[data-theme="dark"] .cf-page-shell .cf-reference-notes {
+    --cf-ref-card-bg: var(--background);
+    --cf-ref-well-bg: #1c1815;
+}
+
+.cf-page-shell .cf-reference-notes p {
+    opacity: 1;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+    min-width: 0;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-link {
+    font-size: 0.6875rem;
+    line-height: 1.35;
+    color: var(--text-muted);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-link:hover {
+    color: var(--accent);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-link > code {
+    font-family: "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.96em;
+    font-weight: 400;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: inherit;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.375rem;
+    padding: 0 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background-color: var(--cf-ref-card-bg);
+    color: var(--foreground);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-copy-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-disclosures {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.25rem 1.125rem;
+    margin-top: 0.2rem;
+    min-width: 0;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-details {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-details[open] {
+    flex: 1 1 100%;
+    width: 100%;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: fit-content;
+    max-width: 100%;
+    list-style: none;
+    font-size: 0.71875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    border-radius: 0.2rem;
+    transition: color 120ms ease;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary::-webkit-details-marker {
+    display: none;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary::marker {
+    content: "";
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary::before {
+    content: "";
+    display: inline-block;
+    width: 0.35rem;
+    height: 0.35rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateX(-0.04rem) rotate(-45deg);
+    flex-shrink: 0;
+    transition: transform 120ms ease, color 120ms ease;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary:hover {
+    color: var(--accent);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-details[open] > .cf-ref-summary {
+    color: var(--foreground);
+    font-weight: 600;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-details[open] > .cf-ref-summary::before {
+    color: var(--accent);
+    transform: translateY(-0.08rem) rotate(45deg);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-summary:focus-visible,
+.cf-page-shell .cf-reference-notes .cf-ref-copy-btn:focus-visible,
+.cf-page-shell .cf-reference-notes .cf-ref-link:focus-visible {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-panel {
+    margin-top: 0.4rem;
+    margin-bottom: 0.25rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background-color: var(--cf-ref-card-bg);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-pre {
+    background-color: var(--cf-ref-well-bg);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-pre > code {
+    font-family: "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 400;
+    line-height: inherit;
+    font-variant-ligatures: none;
+}
+
+.cf-page-shell .cf-reference-notes :not(pre):not(a) > code {
+    font-family: "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 400;
+    font-size: 0.92em;
+    background-color: var(--cf-ref-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.2rem;
+    padding: 0.03rem 0.26rem;
+    color: var(--foreground);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-math {
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-style: normal;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+    white-space: nowrap;
+    color: var(--foreground);
+}
+
+.cf-page-shell .cf-reference-notes var {
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.05em;
+    padding-right: 0.02em;
+    color: var(--foreground);
+}
+
+.cf-page-shell .cf-reference-notes .cf-ref-unit,
+.cf-page-shell .cf-reference-notes .cf-ref-chem {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-style: normal;
+    font-weight: 400;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1, "cv05" 1;
+    white-space: nowrap;
+    color: var(--foreground);
+}
+
+/* Section headers & column headers */
+.cf-root .cf-section-title {
+    font-family: var(--cf-ui-font);
+    font-weight: 600;
+    font-size: 0.90625rem;
+    letter-spacing: -0.01em;
+    line-height: 1.35;
+}
+
+.cf-root .cf-col-head,
+.cf-root .cf-col-head th {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+    line-height: 1.35;
+}
+
+/* Comfortable 1.00x UI parameter labels (13px) */
+.cf-root .cf-label {
+    font-family: var(--cf-ui-font);
+    font-weight: 400;
+    font-size: 0.8125rem;
+    line-height: 1.38;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-sublabel {
+    font-family: var(--cf-ui-font);
+    font-weight: 400;
+    font-size: 0.75rem;
+    line-height: 1.42;
+    letter-spacing: 0;
+}
+
+/* Ensure both <html lang="en*"> and <html lang="zh*"> toggle cleanly across calc-final header and .cf-root */
+html[lang^="en"] .cf-page-shell .lang-zh,
+html[lang^="en"] .cf-root .lang-zh {
+    display: none;
+}
+
+html[lang^="zh"] .cf-page-shell .lang-en,
+html[lang^="zh"] .cf-root .lang-en {
+    display: none;
+}
+
+/* CJK rhythm tuning for PingFang SC & Microsoft YaHei */
+.cf-root .cf-label .lang-zh,
+html[lang^="zh"] .cf-root .cf-label {
+    font-family: var(--cf-cjk-font);
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: 0.012em;
+}
+
+.cf-root .cf-sublabel .lang-zh,
+html[lang^="zh"] .cf-root .cf-sublabel {
+    font-family: var(--cf-cjk-font);
+    font-weight: 400;
+    line-height: 1.46;
+    letter-spacing: 0.012em;
+}
+
+.cf-root .cf-section-title .lang-zh,
+html[lang^="zh"] .cf-root .cf-section-title {
+    font-family: var(--cf-cjk-font);
+    font-weight: 600;
+    letter-spacing: 0.018em;
+    line-height: 1.4;
+}
+
+/* Unified (i) parameter popover typography: identical font family across titles & body prose */
+.cf-root .cf-info-popover,
+.cf-root .cf-info-popover .cf-popover-heading,
+.cf-root .cf-info-popover .cf-popover-body,
+.cf-root .cf-info-popover .lang-en,
+.cf-root .cf-info-popover .lang-zh {
+    font-family: var(--cf-popover-font);
+    opacity: 1;
+}
+
+.cf-root .cf-info-popover .cf-popover-heading {
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover .cf-popover-eq {
+    font-family: var(--cf-popover-font);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.cf-root .cf-info-popover .cf-popover-body {
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.48;
+    letter-spacing: 0.008em;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover {
+    background-color: var(--cf-well-bg);
+}
+
+.cf-root .cf-floating-popover {
+    background-color: var(--cf-card-bg);
+    border: 1px solid var(--accent);
+    border-radius: 0.375rem;
+}
+
+.cf-root .cf-floating-popover > .cf-info-popover {
+    margin-top: 0;
+    border: 0;
+    background-color: var(--cf-well-bg);
+}
+
+.cf-root .cf-inline-code {
+    font-size: 0.875em;
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.2rem;
+    padding: 0.03rem 0.26rem;
+    color: var(--foreground);
+}
+
+.cf-root .cf-info-popover .cf-inline-code,
+.cf-root .bg-surface .cf-inline-code {
+    background-color: var(--cf-card-bg);
+}
+
+/* 1.05x Optical Ratio Math Variables (true screen-hinted serif italic) */
+.cf-root .cf-math-var {
+    display: inline;
+    white-space: nowrap;
+    font-family: var(--cf-math-font);
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+    line-height: 1.2;
+}
+
+.cf-root .cf-math-base {
+    font-family: var(--cf-math-font);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.05em;
+    padding-right: 0.02em;
+}
+
+.cf-root .cf-math-roman {
+    font-family: var(--cf-math-font);
+    font-style: normal;
+    font-weight: 400;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+}
+
+.cf-root .cf-math-sub,
+.cf-root .cf-math-sup {
+    font-family: var(--cf-math-font);
+    font-style: normal;
+    font-weight: 400;
+    font-size: 0.74em;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
+}
+
+/* Mandatory tabular lining numerals on all live inputs, readouts, tables & deltas */
+.cf-root .cf-input,
+.cf-root .cf-kpi-value,
+.cf-root .cf-tabular,
+.cf-root .cf-delta {
+    font-family: var(--cf-num-font);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
+}
+
+/* Numeric inputs: comfortable 15px at weight 500 */
+.cf-root .cf-input {
+    font-weight: 500;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+}
+
+/* Primary KPI readouts: 15.5px, weight 600 in Light mode softening to 500 in Dark mode */
+.cf-root .cf-kpi-value {
+    font-weight: 600;
+    font-size: 0.96875rem;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cf-root .cf-kpi-value {
+        font-weight: 500;
+    }
+}
+
+[data-theme="dark"] .cf-root .cf-kpi-value {
+    font-weight: 500;
+}
+
+.cf-root .cf-tabular {
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+.cf-root .cf-delta {
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+.cf-root .cf-delta-up {
+    color: var(--cf-delta-up-fg);
+    background-color: var(--cf-delta-up-bg);
+    border: 1px solid currentColor;
+    border-radius: 0.25rem;
+    padding: 0.06rem 0.35rem;
+}
+
+.cf-root .cf-delta-down {
+    color: var(--cf-delta-down-fg);
+    background-color: var(--cf-delta-down-bg);
+    border: 1px solid currentColor;
+    border-radius: 0.25rem;
+    padding: 0.06rem 0.35rem;
+}
+
+.cf-root .cf-delta-flat {
+    color: var(--text-muted);
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0.06rem 0.35rem;
+}
+
+.cf-root .cf-delta.cf-delta-compact {
+    font-size: 0.65625rem;
+    line-height: 1.15;
+    padding: 0.04rem 0.28rem;
+    white-space: nowrap;
+}
+
+.cf-root .cf-regime-value {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.84375rem;
+    line-height: 1.38;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.cf-root .cf-unit {
+    font-family: var(--cf-num-font);
+    font-weight: 400;
+    font-size: 0.78125rem;
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1, "cv05" 1;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-pill {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+.cf-root .cf-btn,
+.cf-root .cf-seg-btn {
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+}
+
+.cf-root .cf-btn[aria-pressed="true"],
+.cf-root .cf-seg-btn[aria-pressed="true"],
+.cf-root .cf-btn.bg-accent,
+.cf-root .cf-seg-btn.bg-accent {
+    font-weight: 600;
+}
+
+/* 0.95x Optical Ratio JetBrains Mono (strictly weight 400) for .mx3 code & copyable SI strings */
+.cf-root .cf-code {
+    font-family: var(--cf-code-font);
+    font-weight: 400;
+    font-size: 0.95em;
+    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "calt" 0;
+}
+
+.cf-root .cf-code-scroll-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.cf-root pre.cf-code,
+.cf-root textarea.cf-code {
+    font-size: 0.805rem;
+    line-height: 1.55;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.cf-root pre.cf-code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow-x: hidden;
+}
+
+/* Pure-CSS Grid Logical-Line Soft-Wrap Code View (0px horizontal scroll, 0 JS height measurement) */
+.cf-root .cf-mx3-softwrap-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background-color: var(--cf-card-bg);
+    overflow: hidden;
+}
+
+.cf-root .cf-mx3-softwrap-shell:focus-within {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.cf-root .cf-mx3-softwrap-scroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    contain: content;
+}
+
+.cf-root .cf-mx3-logical-row {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+}
+
+.cf-root .cf-mx3-logical-row:last-child {
+    border-bottom: 0;
+}
+
+.cf-root .cf-mx3-row-gutter {
+    font-family: var(--cf-code-font);
+    font-weight: 400;
+    font-size: 0.805rem;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums lining-nums;
+    background-color: var(--cf-well-bg);
+    color: var(--text-muted);
+    border-right: 1px solid var(--border);
+    padding: 0.12rem 0.45rem 0.12rem 0.25rem;
+    text-align: right;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.cf-root .cf-mx3-row-code {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    min-height: calc(0.805rem * 1.55 + 0.24rem);
+    padding: 0.12rem 0.65rem 0.12rem calc(0.65rem + 2ch);
+    text-indent: -2ch;
+    font-family: var(--cf-code-font);
+    font-weight: 400;
+    font-size: 0.805rem;
+    line-height: 1.55;
+    font-variant-ligatures: none;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "calt" 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow-x: clip;
+    color: var(--foreground);
+}
+
+.cf-root textarea.cf-mx3-softwrap-textarea {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 0.625rem 0.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow-x: hidden;
+    overflow-y: auto;
+    resize: vertical;
+}
+
+.cf-root .cf-mx3-audit-left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+}
+
+@media (min-width: 80rem) {
+    .cf-root .cf-mx3-audit-editor-slot {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .cf-root .cf-mx3-softwrap-shell.cf-mx3-stretch-xl {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .cf-root .cf-mx3-stretch-xl > .cf-mx3-stretch-viewport {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 280px;
+    }
+
+    .cf-root .cf-mx3-stretch-xl > .cf-mx3-stretch-viewport::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 2.75rem;
+        box-sizing: border-box;
+        background-color: var(--cf-well-bg);
+        border-right: 1px solid var(--border);
+        pointer-events: none;
+    }
+
+    .cf-root .cf-mx3-stretch-xl > .cf-mx3-stretch-viewport > .cf-mx3-softwrap-scroll {
+        position: absolute;
+        inset: 0;
+        max-height: none;
+    }
+
+    .cf-root .cf-mx3-stretch-xl .cf-mx3-logical-row:last-child {
+        border-bottom: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+    }
+
+    .cf-root .cf-mx3-stretch-xl > textarea.cf-mx3-softwrap-textarea {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 280px;
+    }
+}
+
+.cf-root .cf-code .cf-unit {
+    font-family: var(--cf-code-font);
+    font-size: 1em;
+}
+
+/* Cross-browser (Blink / Gecko / WebKit) form control baseline, appearance & dark-mode option parity */
+.cf-root input,
+.cf-root select,
+.cf-root button,
+.cf-root textarea {
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.cf-root select.cf-select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    line-height: 1.3;
+    padding-right: 1.45rem;
+    background-clip: padding-box;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.42rem center;
+    background-size: 0.6rem auto;
+}
+
+.cf-root button::-moz-focus-inner,
+.cf-root input::-moz-focus-inner,
+.cf-root select::-moz-focus-inner {
+    border: 0;
+    padding: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cf-root select.cf-select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a8a29e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+}
+
+[data-theme="dark"] .cf-root select.cf-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a8a29e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.cf-root select.cf-select:not(.rounded) {
+    border-radius: 0;
+}
+
+.cf-root select option {
+    background-color: var(--background);
+    color: var(--foreground);
+}
+
+.cf-root input::placeholder,
+.cf-root textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 0.78;
+}
+
+.cf-root [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+.cf-root [data-materials-modal] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) {
+    font-size: 1rem;
+}
+
+/* Prevent iOS Safari viewport auto-zoom on focus across touch/mobile viewports (>= 16px inputs) */
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+    .cf-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+    .cf-root select,
+    .cf-root select.cf-select,
+    .cf-root select.cf-unit,
+    .cf-root textarea,
+    .cf-root textarea.cf-code,
+    .cf-root .cf-input {
+        font-size: 16px;
+    }
+}
+
+/* Safeguard 2D spin-texture & Fresnel L-TEM <canvas> against iOS Safari Adaptive Dark Mode filters */
+.cf-root canvas {
+    color-scheme: light dark;
+    filter: none;
+    -webkit-filter: none;
+}
+
+/* Crisp 3-tier card/well/input surface layering across Light & Dark themes */
+.cf-root .bg-surface,
+.cf-root .cf-well-surface {
+    background-color: var(--cf-well-bg);
+}
+
+.cf-root .bg-background,
+.cf-root [data-field-row],
+.cf-root [data-readout-row],
+.cf-root [data-kpi-box],
+.cf-root [data-mesh-cell],
+.cf-root .cf-card-surface,
+.cf-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.cf-root select,
+.cf-root textarea {
+    background-color: var(--cf-card-bg);
+}
+
+.cf-root select option {
+    background-color: var(--cf-card-bg);
+    color: var(--foreground);
+}
+
+/* Top-Level Modular Workspace Navigation Deck (Core + 5 Specialized Labs) */
+.cf-root .cf-workspace-deck {
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+}
+
+.cf-root .cf-workspace-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.1rem;
+    text-align: left;
+    border-radius: 0.3125rem;
+    padding: 0.32rem 0.52rem;
+    background-color: var(--cf-card-bg);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    transition: border-color 120ms ease;
+}
+
+.cf-root .cf-workspace-card:hover {
+    border-color: var(--accent);
+}
+
+.cf-root .cf-workspace-card[aria-selected="true"] {
+    border-color: var(--accent);
+    border-left-width: 3px;
+    padding-left: calc(0.52rem - 2px);
+}
+
+/* Unified cross-module jump CTA & conversion pill language (zero mixed black vs blue links) */
+.cf-root .cf-convert-link,
+.cf-root .cf-jump-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-family: var(--cf-ui-font);
+    font-weight: 500;
+    line-height: 1.25;
+    border-radius: 0.25rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    background-color: var(--cf-well-bg);
+    color: var(--accent);
+    white-space: nowrap;
+    transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.cf-root .cf-convert-link {
+    font-size: 0.6875rem;
+    padding: 0.15rem 0.44rem;
+}
+
+.cf-root .cf-jump-link {
+    font-size: 0.75rem;
+    padding: 0.26rem 0.62rem;
+    min-height: 1.75rem;
+}
+
+.cf-root .cf-convert-link:hover,
+.cf-root .cf-jump-link:hover {
+    border-color: var(--accent);
+    background-color: var(--cf-card-bg);
+    color: var(--accent);
+}
+
+.cf-root .cf-target-highlight {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+/* Architectural Sub-Tool Workspace Module Deck (distinct from inline form option toggles) */
+.cf-root .cf-module-deck {
+    background-color: var(--cf-well-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+}
+
+.cf-root .cf-module-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.25rem;
+    text-align: left;
+    border-radius: 0.3125rem;
+    padding: 0.55rem 0.75rem;
+    background-color: var(--cf-card-bg);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    transition: border-color 120ms ease;
+}
+
+.cf-root .cf-module-card:hover {
+    border-color: var(--accent);
+}
+
+.cf-root .cf-module-card[aria-selected="true"] {
+    border-color: var(--accent);
+    border-left-width: 3px;
+    padding-left: calc(0.75rem - 2px);
+}
+
+/* Zero-CLS loading skeleton pulse for in-flight lazy Specialized Lab chunks */
+@keyframes cf-skeleton-pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.52;
+    }
+}
+
+.cf-root .cf-skeleton-pulse {
+    animation: cf-skeleton-pulse 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cf-root .cf-workspace-card,
+    .cf-root .cf-convert-link,
+    .cf-root .cf-module-card,
+    .cf-page-shell .cf-reference-notes .cf-ref-summary,
+    .cf-page-shell .cf-reference-notes .cf-ref-summary::before,
+    .cf-page-shell .cf-reference-notes .cf-ref-copy-btn {
+        transition: none;
+    }
+    .cf-root .cf-skeleton-pulse {
+        animation: none;
+    }
+}

@@ -1,5 +1,6 @@
 ---
 name: "PeiYu Cai"
+name_zh: "蔡培煜"
 title: "PhD Candidate in Condensed Matter Physics | Computational Magnetism & 2D Spintronics"
 experience:
   - role: "Doctoral Researcher"
@@ -107,7 +108,7 @@ awards:
 
 ## Scientific & Technical Skills
 
-- **Spin Dynamics & Modeling:** Multi-scale spin dynamics; atomistic simulations (VAMPIRE, stochastic LLG, GNEB); GPU-accelerated continuum micromagnetics (MUMAX3, MUMAX+, OOMMF); custom C++/CUDA kernel extensions; LTEM phase contrast & SITIE reconstruction (PyLorentz)
+- **Spin Dynamics & Modeling:** Multi-scale spin dynamics; atomistic simulations (VAMPIRE, stochastic LLG, GNEB); GPU-accelerated continuum micromagnetics (MUMAX3, MUMAX+, OOMMF); custom C++/CUDA kernel extensions; LTEM phase contrast & SITIE reconstruction (PyLorentz); creator of the open-source [Micromagnetic & MuMax3 Calculator](/calculator/)
 - **High-Performance Computing (HPC):** Large-scale parallel workload deployment (Slurm, PBS, SGE) on national supercomputers — ARCHER2 (HPE Cray EX), Cirrus, DiRAC, Edinburgh Eddie, Argonne Swing, and Imperial College HPC; Linux environment administration (Arch Linux, Ubuntu, Zsh)
 - **Programming & Numerics:** Python (NumPy, SciPy, pandas, Matplotlib, discretisedfield), C / C++, CUDA, Wolfram Mathematica, MATLAB, Java, Bash shell scripting, Git, and LaTeX (REVTeX, PGFPlots, TikZ)
 - **Scientific Visualization:** Post-processing of 3D magnetization vector arrays; ray-traced rendering via ParaView (pvpython, OSPRay), POV-Ray, Blender, Gnuplot, and FFmpeg
@@ -135,7 +136,7 @@ I actively collaborate with international groups at Argonne National Laboratory,
 
 ## 科研与技术技能
 
-- **自旋动力学与数值建模：** 多尺度自旋动力学；原子级自旋模拟（VAMPIRE、随机 LLG、GNEB）；GPU 加速连续介质微磁学模拟（MUMAX3、MUMAX+、OOMMF）；自定义 C++/CUDA 核函数扩展；洛伦兹透射电镜相位衬度与 SITIE 重构（PyLorentz）
+- **自旋动力学与数值建模：** 多尺度自旋动力学；原子级自旋模拟（VAMPIRE、随机 LLG、GNEB）；GPU 加速连续介质微磁学模拟（MUMAX3、MUMAX+、OOMMF）；自定义 C++/CUDA 核函数扩展；洛伦兹透射电镜相位衬度与 SITIE 重构（PyLorentz）；开源在线工具[微磁学与 MuMax3 仿真计算器](/calculator/)作者
 - **高性能计算（HPC）：** 国家级超算平台（含 ARCHER2、Cirrus、DiRAC、爱丁堡 Eddie、阿贡国家实验室 Swing 及帝国理工学院超算节点）大规模并行作业部署与调度（Slurm、PBS、SGE）；Linux 系统环境管理（Arch Linux、Ubuntu、Zsh）
 - **编程与科学计算：** Python（NumPy、SciPy、pandas、Matplotlib、discretisedfield）、C / C++、CUDA、Wolfram Mathematica、MATLAB、Java、Bash 脚本、Git 及 LaTeX（REVTeX、PGFPlots、TikZ）
 - **科学可视化：** 三维磁化矢量场后处理；基于 ParaView（pvpython、OSPRay）、POV-Ray、Blender、Gnuplot 及 FFmpeg 的光线追踪渲染与动态可视化

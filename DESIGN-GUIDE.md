@@ -2,7 +2,7 @@
 
 ## Design Philosophy
 
-Follows this core aesthetic principles: **clean, minimal, content-first**. The design should never compete with the content-everything exists to serve readability.
+Core aesthetic principles are **clean, minimal, and content-first**. The design never competes with the content; every element exists to serve readability.
 
 Inspired by [AstroPaper](https://github.com/satnaing/astro-paper).
 
@@ -10,7 +10,7 @@ Inspired by [AstroPaper](https://github.com/satnaing/astro-paper).
 
 ## Unified CSS Class System
 
-All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed in components.
+All styles are defined in `src/styles/global.css`. No inline `<style>` allowed in components.
 
 ### Typography Classes
 | Class | Description |
@@ -24,6 +24,9 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | Class | Description |
 |-------|-------------|
 | `container-narrow` | Max-width 800px |
+| `page-header` / `page-title` / `page-subtitle` | Page header block, 1.5rem 800-weight heading, and muted subtitle |
+| `section` / `section-title` | Section wrapper and 1.2rem 700-weight heading |
+| `item-list` | Vertical card stack (`gap: 2rem`) |
 
 ### Component Classes
 | Class | Description |
@@ -38,10 +41,12 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | `btn-icon` | Icon-only circular button |
 | `social-link` | Social icon links |
 | `link` | Text link with underline |
+| `back-link` | Muted back-navigation link |
 
 ### Layout Section Classes
 | Class | Description |
 |-------|-------------|
+| `skip-link` | Off-screen keyboard skip-to-content link revealed on focus |
 | `sidebar` | 280px sticky profile sidebar |
 | `sidebar-avatar` | 160px circular avatar (112px tablet, 80px mobile) |
 | `sidebar-name` | Name heading (`<p>`) |
@@ -50,6 +55,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 | `navbar` | Top navigation bar |
 | `nav-links` | Nav link list |
 | `nav-link` | Nav link with active indicator |
+| `nav-tool-item` / `nav-tool-pill` | Left-divider container and 1px accent-bordered pill for the `/calculator/` navbar tool link |
 | `main-content` | Right content area wrapper |
 | `main-body` | Content padding container (`<main>`) |
 | `footer` | Site footer |
@@ -106,14 +112,14 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Typography
 
 ### Font Stack
-- **Body/Headings:** Inter (Latin subset via `@fontsource/inter`)
-- **Code/Tags/Metadata:** JetBrains Mono (Latin subset via `@fontsource/jetbrains-mono`)
-- No external web fonts—self-host via fontsource packages
+- **UI/Body/Headings/Tags/Metadata:** Inter (Latin subset via `@fontsource/inter`, `400` weight preloaded in `BaseLayout.astro`)
+- **Inline & Block Code:** JetBrains Mono (Latin subset via `@fontsource/jetbrains-mono`)
+- Self-hosted via Fontsource packages (no external font requests)
 
 ### Hierarchy
-- **Page title:** 1.5rem, font-weight 800, letter-spacing -0.02em, line-height 1.2
-- **Section heading (h2):** 1.25rem, font-weight 700, border-bottom 1px solid border
-- **Body text:** 0.95rem, line-height 1.65, opacity 0.92
+- **Page title (`h1` / `.page-title`):** 1.5rem, font-weight 800, letter-spacing -0.02em, line-height 1.2
+- **Section heading (`h2` / `.section-title` / `.prose h2`):** 1.25rem base (`1.2rem` in sections/prose), font-weight 700 (bottom border added locally on `/cv/` via `border-b border-border`)
+- **Body text:** 0.95rem (1rem in `.prose`), line-height 1.65-1.7, opacity 0.92
 
 ---
 
@@ -141,6 +147,12 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 - stroke-width: 1.5px.
 - Sizes: 24px (standard).
 
+### Route-Scoped Calculator Conventions (`/calculator/`)
+- **Strict CSS Isolation:** Calculator-specific styles live in `src/components/calculator/final/calc-final.css` and are scoped strictly under `.cf-root` (and `.cf-page-shell` / `.cf-reference-notes` for locale toggling and static reference cards) so `0 KB` of calculator CSS loads on non-calculator pages.
+- **3-Tier Flat Surface Hierarchy:** Preserves the zero-shadow 1px-border aesthetic via `--cf-card-bg` (elevated inputs/cards) and `--cf-well-bg` (recessed headers/decks) paired with `var(--background)` across both light and dark themes at WCAG AA/AAA contrast.
+- **Scientific & Numeric Typography:** Live numeric inputs, KPI readouts, and A/B deltas enforce `tabular-nums lining-nums` (`.cf-input`, `.cf-kpi-value`, `.cf-tabular`, `.cf-delta`); mathematical symbols use 1.05x screen-hinted serif italic `<var>` tokens (`.cf-math-var`); `.mx3` scripts use `JetBrains Mono` inside zero-horizontal-scroll soft-wrapped logical-line grids (`.cf-mx3-softwrap-shell`).
+- **Optional Wide Shell:** `[data-calculator-shell="true"]` defaults to `max-w-6xl` and expands cleanly when Wide Layout is toggled on `/calculator/`, restoring `max-w-6xl` on `astro:before-swap` for zero-jump View Transitions.
+
 ---
 
 ## Accessibility
@@ -154,7 +166,7 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 
 ## Implementation Notes
 
-- **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; routing and asset exclusions live in `public/_redirects` and `public/.assetsignore`.
+- **Cloudflare Pages Deployment:** Build command `npm run typecheck && npm run build`; security headers, redirects, and asset exclusions live in `public/_headers`, `public/_redirects`, and `public/.assetsignore`.
 - **No `<style>` in `.astro` files.** All styles live in `src/styles/global.css` or via Tailwind utility classes.
 - **Tailwind v4 & Cascade Layers:** Bundled via `@tailwindcss/vite` (no `tailwind.config.js`). Custom rules in `src/styles/global.css` are scoped inside `@layer base` and `@layer components` so `@layer utilities` always takes precedence cleanly.
 - Use CSS variables (e.g., `var(--foreground)`, `var(--accent)`) for theming.
@@ -164,16 +176,20 @@ All styles are defined in `@src/styles/global.css`. No inline `<style>` allowed 
 ## Directory Overview
 
 ```
-public/          Static root files, Cloudflare _redirects & .assetsignore
+public/              Static root files (favicon, ogImage, robots.txt, llms.txt, CITATION.cff, _headers, _redirects, .assetsignore)
+CITATION.cff         Citation File Format metadata for academic software citation
 src/
-├── assets/      Central SVG icon registry (icons.ts) & astro:assets images
-├── components/  Layout sections (layout/) & reusable UI primitives (ui/)
-├── config/      Site, theme, navigation, page, and social configuration (barrel-exported)
-├── content/     Markdown singletons (bio.md, cv.md) & content collections
-├── i18n/        Bilingual UI label dictionary
-├── layouts/     BaseLayout, BaseListing, and BaseDetail page shells
-├── pages/       Astro file-based routes
-├── styles/      Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
-├── types/       TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
-└── utils/       Content adapters, theme resolution, and base-URL utilities
+├── assets/          Central SVG icon registry (icons.ts) & astro:assets images
+├── components/
+│   ├── calculator/  Route-scoped Preact calculator views & .cf-root stylesheet (final/calc-final.css)
+│   ├── layout/      Layout sections (LeftSidebar, Navbar, RightMain, Footer)
+│   └── ui/          Reusable static UI primitives
+├── config/          Site, theme, navigation, page, and social configuration (barrel-exported)
+├── content/         Markdown singletons (bio.md, cv.md) & content collections
+├── i18n/            Bilingual UI label dictionary
+├── layouts/         BaseLayout, BaseListing, and BaseDetail page shells
+├── pages/           Astro file-based routes (including calculator.astro)
+├── styles/          Layered Tailwind v4 design system (global.css) & language toggle (i18n.css)
+├── types/           TypeScript interfaces & CollectionEntry-derived types (barrel-exported)
+└── utils/           Pure-TS micromag physics (micromag/), headless calculator store/worker (calculator/), Schema.org builders (schema.ts), adapters, theme, and URL utilities
 ```

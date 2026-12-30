@@ -11,7 +11,7 @@ This MIT License applies to all Astro layouts and components, TypeScript modules
 MIT License
 
 Copyright (c) 2026 Rubén Gijón
-Copyright (c) 2026 PeiYu Cai
+Copyright (c) 2026-2027 PeiYu Cai
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -35,7 +35,7 @@ SOFTWARE.
 Part 2: Personal Content and Media (All Rights Reserved)
 ================================================================================
 
-Copyright (c) 2026 PeiYu Cai. All rights reserved.
+Copyright (c) 2026-2027 PeiYu Cai. All rights reserved.
 
 All personal, biographical, and academic materials in this repository, including but not limited to:
 - Markdown documents and frontmatter metadata under `src/content/` (biography, curriculum vitae, publication notes, talk abstracts, teaching descriptions, blog posts, and project write-ups)
