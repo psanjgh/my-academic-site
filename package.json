@@ -25,7 +25,7 @@
     "@astrojs/markdown-remark": "^7.4.0",
     "@astrojs/preact": "^6.1.7",
     "@astrojs/sitemap": "^3.7.8",
-    "@fontsource/inter": "^5.3.2",
+    "@fontsource/inter": "^6.0.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@preact/signals": "^2.12.0",
     "@preact/signals-core": "^1.15.0",
